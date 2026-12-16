@@ -1,0 +1,13 @@
+**/target/
+.idea/
+*.iml
+.env
+.env.*
+!.env.example
+.keys/
+*.p12
+*.pem
+logs/
+
+__pycache__/
+*.pyc

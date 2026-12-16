@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CircleUp Studio | Backend demo</title>
+<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<header class="top"><a class="brand" href="/"><span class="logo" aria-hidden="true"></span> CircleUp <b>Studio</b></a><span id="health" class="badge" role="status">Checking gateway…</span></header>
+<main>
+<section class="hero">
+  <p class="eyebrow"><span class="dot"></span> LOCAL DEVELOPER DEMO</p>
+  <h1>See CircleUp<br>behind the scenes.</h1>
+  <p class="lede">Follow a real request from this screen through the API Gateway to the services you built. No mock responses.</p>
+  <div class="actions"><button id="demo" type="button">Run guided demo <span aria-hidden="true">↗</span></button><a href="#manual">Try it yourself ↓</a></div>
+  <p class="muted small">The guided demo creates fictional accounts and shares sample coordinates only.</p>
+</section>
+<div class="flow" aria-label="Architecture">
+ <span>01 · Browser</span><i>→</i><span>02 · API Gateway</span><i>→</i><span>03 · Spring services</span><i>→</i><span>04 · PostgreSQL</span>
+</div>
+<div class="workspace">
+<section id="manual" aria-labelledby="manual-title">
+ <p class="eyebrow">WORKBENCH</p><h2 id="manual-title">Try the API yourself</h2>
+ <article class="card"><h3>01 <span>Identity &amp; access</span></h3><p>Register and sign in. The browser keeps your tokens in memory only.</p>
+ <form id="account"><div class="fields"><label>Name<input name="displayName" value="Demo Member" maxlength="60"></label><label>Email<input required type="email" name="email" placeholder="you@example.test"></label><label>Password<input required type="password" name="password" minlength="12" placeholder="12+ characters" autocomplete="off"></label><label>Fictional birth date<input name="dateOfBirth" type="date" value="2000-01-15"></label></div><div class="buttons"><button value="register">Register &amp; sign in</button><button value="login" class="secondary">Sign in</button><button id="logout" type="button" class="secondary protected" disabled>Sign out</button></div></form>
+ <p class="foot" id="profile" role="status">Not signed in.</p></article>
+ <article class="card"><h3>02 <span>Group service</span></h3><p>Create a group, then choose it for the location test.</p>
+ <form id="create"><div class="row"><label>Group name<input name="name" required maxlength="60" placeholder="Weekend ride"></label><button class="protected" disabled>Create group</button></div></form>
+ <div class="row"><label>Your groups<select id="groups" disabled><option value="">Sign in first</option></select></label><button class="secondary protected" id="reload" disabled>Reload</button></div></article>
+ <article class="card"><h3>03 <span>Location &amp; policy</span></h3><p>Share a sample point for three minutes or check what a regular member can access.</p>
+ <div class="buttons"><button class="needs-group" id="share" disabled>Share sample point</button><button class="secondary needs-group" id="latest" disabled>Read latest</button><button class="secondary" id="stop" disabled>Stop sharing</button><button class="secondary protected" id="policy" disabled>Check admin access</button></div>
+ <p class="foot" id="position">No point loaded.</p></article>
+</section>
+<aside class="monitor" aria-labelledby="trace-title"><div class="monitor-head"><div><p class="eyebrow">LIVE REQUESTS</p><h2 id="trace-title">API trace</h2></div><button id="clear" class="secondary" type="button">Clear</button></div><p id="notice" role="status">Run the guided demo or try a button to see the request and HTTP status here.</p><ol id="trace" aria-label="API requests"></ol><p class="trace-note">Passwords, JWTs and invitation tokens are hidden from the trace.</p></aside>
+</div>
+</main>
+<footer>CircleUp Studio <span>Local only · No GPS or external tracking</span></footer>
+</body></html>

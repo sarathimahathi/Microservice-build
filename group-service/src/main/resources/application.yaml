@@ -1,0 +1,32 @@
+server:
+  port: ${SERVER_PORT:8082}
+  error:
+    include-message: never
+spring:
+  application:
+    name: group-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/circleup_group}
+    username: ${DB_USER:circleup}
+    password: ${DB_PASSWORD:}
+  sql:
+    init:
+      mode: always
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER:http://localhost:8081}
+          jwk-set-uri: ${JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          audiences: circleup-api
+group:
+  identity-url: ${IDENTITY_URL:http://localhost:8081}
+  policy-url: ${POLICY_URL:http://localhost:8083}
+  internal-api-key: ${INTERNAL_API_KEY:}
+  dependency-timeout: ${GROUP_DEPENDENCY_TIMEOUT:PT2S}
+  invitation-lifetime: ${INVITATION_LIFETIME:PT24H}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
