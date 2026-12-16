@@ -1,0 +1,30 @@
+<<<<<<< HEAD
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Maven build files
+target/
+*.class
+
+# Logs
+*.log
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+**/target/
+.keys/
+*.p12
+*.pem
+logs/
+
+__pycache__/
+*.pyc
+>>>>>>> origin/main

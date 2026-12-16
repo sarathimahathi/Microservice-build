@@ -1,0 +1,30 @@
+server:
+  address: ${BIND_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+spring:
+  application:
+    name: circleup-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER:http://localhost:8081}
+          jwk-set-uri: ${JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          audiences: circleup-api
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+circleup:
+  upstream:
+    identity: ${IDENTITY_URL:http://localhost:8081}
+    group: ${GROUP_URL:http://localhost:8082}
+    policy: ${POLICY_URL:http://localhost:8083}
+    location: ${LOCATION_URL:http://localhost:8084}
