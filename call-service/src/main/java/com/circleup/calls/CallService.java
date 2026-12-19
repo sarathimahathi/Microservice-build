@@ -1,93 +1,107 @@
 package com.circleup.calls;
 
-import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-
 import static org.springframework.http.HttpStatus.*;
 
 @Service
+@Transactional
 public class CallService {
     private static final int MAX_PARTICIPANTS = 8;
-    private final Map<UUID, Call> calls = new HashMap<>();
+    private final CallRepository repo;
+    private final LiveKit media;
 
-    // Lock each operation so two simultaneous requests cannot take the last slot.
-    public synchronized Call start(long groupId, long userId, Call.Type type) {
-        if (groupId <= 0 || type == null) {
-            throw new ResponseStatusException(BAD_REQUEST, "Provide a positive group ID and call type");
-        }
-        if (calls.values().stream().anyMatch(c -> c.groupId() == groupId && c.isActive())) {
-            throw new ResponseStatusException(CONFLICT, "Group already has an active call");
-        }
-        Call call = new Call(UUID.randomUUID(), groupId, userId, type, Instant.now(),
-                             null, Map.of(userId, false));
-        calls.put(call.id(), call);
-        return call;
+    CallService(CallRepository repo, LiveKit media) {
+        this.repo = repo;
+        this.media = media;
     }
 
-    public synchronized Call get(UUID id) {
-        Call call = calls.get(id);
-        if (call == null) {
-            throw new ResponseStatusException(NOT_FOUND, "Call not found");
-        }
-        return call;
+    public Call start(long groupId, long user, Call.Type type) {
+        if (groupId <= 0 || type == null) throw new ResponseStatusException(BAD_REQUEST, "Check group ID and call type");
+        UUID id = UUID.randomUUID();
+        int inserted = repo.db().update("INSERT INTO call_rooms(id,group_id,host_id,kind) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
+                id,groupId,user,type.name());
+        if (inserted == 0) throw new ResponseStatusException(CONFLICT, "Group already has an active call");
+        repo.add(id,user);
+        return get(id);
     }
 
-    public synchronized Call join(UUID id, long userId) {
-        Call call = activeCall(id);
-        if (call.mutedByUser().containsKey(userId)) return call;
-        if (call.mutedByUser().size() >= MAX_PARTICIPANTS) {
-            throw new ResponseStatusException(CONFLICT, "Call is full");
-        }
-        var participants = new HashMap<>(call.mutedByUser());
-        participants.put(userId, false);
-        return update(call, participants);
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public Call get(UUID id) { return repo.load(id,false); }
+
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public List<Call> history(long groupId) {
+        return repo.db().queryForList("SELECT id FROM call_rooms WHERE group_id=? ORDER BY started_at DESC LIMIT 10",
+                UUID.class,groupId).stream().map(this::get).toList();
     }
 
-    public synchronized Call mute(UUID id, long userId, boolean muted) {
-        Call call = participantCall(id, userId);
-        var participants = new HashMap<>(call.mutedByUser());
-        participants.put(userId, muted);
-        return update(call, participants);
+    // All writers lock the same room row before changing membership.
+    private Call active(UUID id) {
+        Call c = repo.load(id,true);
+        if (!c.isActive()) throw new ResponseStatusException(CONFLICT, "Call has ended");
+        return c;
     }
 
-    public synchronized Call leave(UUID id, long userId) {
-        Call call = participantCall(id, userId);
-        var participants = new HashMap<>(call.mutedByUser());
-        participants.remove(userId);
-        return update(call, participants);
+    private Call participant(UUID id, long user) {
+        Call c = active(id);
+        if (!c.mutedByUser().containsKey(user)) throw new ResponseStatusException(FORBIDDEN, "Join the call first");
+        return c;
     }
 
-    public synchronized Call end(UUID id, long userId) {
-        Call call = activeCall(id);
-        if (call.hostId() != userId) {
-            throw new ResponseStatusException(FORBIDDEN, "Only the host can end the call");
-        }
-        return update(call, Map.of());
+    public Call join(UUID id, long user) {
+        Call c = active(id);
+        if (c.mutedByUser().containsKey(user)) return c;
+        if (c.mutedByUser().size() >= MAX_PARTICIPANTS) throw new ResponseStatusException(CONFLICT, "Call is full");
+        repo.add(id,user);
+        return get(id);
     }
 
-    private Call activeCall(UUID id) {
-        Call call = get(id);
-        if (!call.isActive()) throw new ResponseStatusException(CONFLICT, "Call has ended");
-        return call;
+    public Call mute(UUID id, long user, boolean muted) {
+        participant(id,user);
+        repo.db().update("UPDATE call_sessions SET muted=? WHERE call_id=? AND user_id=? AND left_at IS NULL",muted,id,user);
+        return get(id);
     }
 
-    private Call participantCall(UUID id, long userId) {
-        Call call = activeCall(id);
-        if (!call.mutedByUser().containsKey(userId)) {
-            throw new ResponseStatusException(FORBIDDEN, "Join the call first");
-        }
-        return call;
+    public LiveKit.Connection token(UUID id, long user) {
+        Call c = participant(id,user);
+        if (!repo.hasMedia(id,null)) media.ensureRoom(id,MAX_PARTICIPANTS);
+        heartbeat(id,user);
+        return media.ticket(c,user);
     }
 
-    private Call update(Call call, Map<Long, Boolean> participants) {
-        Instant endedAt = participants.isEmpty() ? Instant.now() : null;
-        Call updated = new Call(call.id(), call.groupId(), call.hostId(), call.type(),
-                                call.startedAt(), endedAt, participants);
-        calls.put(call.id(), updated);
-        return updated;
+    public void heartbeat(UUID id, long user) {
+        int count = repo.db().update("""
+            UPDATE call_sessions SET media_seen=clock_timestamp()
+            WHERE call_id=? AND user_id=? AND left_at IS NULL
+            """,id,user);
+        if (count == 0) throw new ResponseStatusException(CONFLICT,"Session ended");
+    }
+
+    public Call leave(UUID id, long user) {
+        Call c = participant(id,user);
+        return close(id,c.mutedByUser().size()==1 ? null : user);
+    }
+
+    public Call end(UUID id, long user) {
+        if (active(id).hostId()!=user) throw new ResponseStatusException(FORBIDDEN,"Only the host can end the call");
+        return close(id,null);
+    }
+
+    private Call close(UUID id, Long user) {
+        if (repo.hasMedia(id,user)) media.disconnect(id,user);
+        repo.close(id,user);
+        return get(id);
+    }
+
+    public void expire(UUID id,long user) {
+        Call c = repo.load(id,true);
+        if (!c.isActive()) return;
+        Boolean stale = repo.db().queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM call_sessions WHERE call_id=? AND user_id=? AND left_at IS NULL
+            AND media_seen < now()-interval '3 minutes' FOR UPDATE)
+            """,Boolean.class,id,user);
+        if (Boolean.TRUE.equals(stale)) leave(id,user);
     }
 }

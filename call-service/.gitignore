@@ -1,3 +1,8 @@
 target/
 .idea/
 *.iml
+frontend/node_modules/
+.env
+.env.*
+*.log
+run/*.jar

@@ -1,14 +1,21 @@
 $ErrorActionPreference = 'Stop'
 $base = 'http://127.0.0.1:8081/api/v1'
-$caller = @{'X-User-Id'='1'}
-$guest = @{'X-User-Id'='2'}
-$call = Invoke-RestMethod -Method Post -Uri "$base/groups/10/calls" -Headers $caller -ContentType 'application/json' -Body '{"type":"AUDIO"}'
-$url = "$base/calls/$($call.id)"
-$call | ConvertTo-Json
+function Invoke-CircleRequest($Path, $Token, $Data, $Method='Post') {
+    $headers = @{}
+    if ($Token) { $headers.Authorization = "Bearer $Token" }
+    $body = if ($Data) { $Data | ConvertTo-Json -Compress }
+    Invoke-RestMethod -Method $Method -Uri "$base$Path" -Headers $headers -ContentType 'application/json' -Body $body
+}
+$caller = Invoke-CircleRequest '/demo/guests' $null @{name='Caller'}
+$guest = Invoke-CircleRequest '/demo/guests' $null @{name='Guest'}
+$group = Invoke-CircleRequest '/demo/groups' $caller.token @{name='API test'}
+$null = Invoke-CircleRequest '/demo/groups/join' $guest.token @{invite=$group.invite}
+$call = Invoke-CircleRequest "/groups/$($group.id)/calls" $caller.token @{type='AUDIO'}
+$path = "/calls/$($call.id)"
 try {
-    Invoke-RestMethod -Method Post -Uri "$url/join" -Headers $guest | ConvertTo-Json
-    Invoke-RestMethod -Method Patch -Uri "$url/mute" -Headers $guest -ContentType 'application/json' -Body '{"muted":true}' | ConvertTo-Json
-    Invoke-RestMethod -Method Post -Uri "$url/leave" -Headers $guest | ConvertTo-Json
+    Invoke-CircleRequest "$path/join" $guest.token $null
+    Invoke-CircleRequest "$path/mute" $guest.token @{muted=$true} 'Patch'
+    Invoke-CircleRequest "$path/leave" $guest.token $null
 } finally {
-    Invoke-RestMethod -Method Post -Uri "$url/end" -Headers $caller | ConvertTo-Json
+    Invoke-CircleRequest "$path/end" $caller.token $null
 }

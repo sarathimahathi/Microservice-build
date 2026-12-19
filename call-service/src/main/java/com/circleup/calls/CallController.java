@@ -12,18 +12,26 @@ import org.springframework.web.server.ResponseStatusException;
 public class CallController {
     private final CallService calls;
 
-    public CallController(CallService calls) {
+    private final DemoDirectory directory;
+    public CallController(CallService calls, DemoDirectory directory) {
+        this.directory = directory;
         this.calls = calls;
     }
 
     public record StartRequest(Call.Type type) {}
     public record MuteRequest(Boolean muted) {}
 
-    // Local demo only. Replace this header with the authenticated identity.
     @ModelAttribute("user")
-    public long user(@RequestHeader("X-User-Id") long id) {
-        if (id <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid user ID");
-        return id;
+    public long user(@RequestHeader(value="Authorization",required=false) String auth,
+                     @PathVariable Map<String,String> path) {
+        long user = directory.identify(auth);
+        try {
+            if (path.containsKey("groupId")) directory.requireMember(user,Long.parseLong(path.get("groupId")));
+            else directory.requireCallMember(user,UUID.fromString(path.get("id")));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid group or call ID");
+        }
+        return user;
     }
 
     @PostMapping("/groups/{groupId}/calls")
@@ -62,8 +70,20 @@ public class CallController {
         return calls.end(id, user);
     }
 
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Map<String, String>> error(ResponseStatusException ex) {
-        return ResponseEntity.status(ex.getStatusCode()).body(Map.of("message", ex.getReason()));
+    @GetMapping("/groups/{groupId}/calls")
+    public java.util.List<Call> history(@PathVariable long groupId) {
+        return calls.history(groupId);
     }
+
+    @PostMapping("/calls/{id}/token")
+    public ResponseEntity<LiveKit.Connection> token(@PathVariable UUID id, @ModelAttribute("user") long user) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(calls.token(id,user));
+    }
+
+    @PostMapping("/calls/{id}/heartbeat")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void heartbeat(@PathVariable UUID id, @ModelAttribute("user") long user) {
+        calls.heartbeat(id,user);
+    }
+
 }

@@ -16,22 +16,61 @@ class CallApiTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
+    private static final String schema = "test_" + java.util.UUID.randomUUID().toString().replace("-","");
+    private static java.sql.Connection db;
+    private static com.sun.net.httpserver.HttpServer mock;
+    private static final java.util.List<String> actions = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    static final String[] auth = new String[11];
     @BeforeAll
-    static void start() {
+    static void start() throws Exception {
+        String url = System.getenv("TEST_DB_URL");
+        Assumptions.assumeTrue(url != null, "Set TEST_DB_URL for PostgreSQL integration tests");
+        db = java.sql.DriverManager.getConnection(url,System.getenv().getOrDefault("DB_USER","postgres"),
+                System.getenv().getOrDefault("DB_PASSWORD",""));
+        db.createStatement().execute("CREATE SCHEMA " + schema);
+        mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        mock.createContext("/twirp/livekit.RoomService/", exchange -> {
+            var token = exchange.getRequestHeaders().getFirst("Authorization").substring(7);
+            var grant = com.auth0.jwt.JWT.require(com.auth0.jwt.algorithms.Algorithm.HMAC256("test-secret"))
+                    .withIssuer("test-key").build().verify(token).getClaim("video").asMap();
+            String action = exchange.getRequestURI().getPath();
+            String permission = action.endsWith("Room") ? "roomCreate" : "roomAdmin";
+            if (Boolean.TRUE.equals(grant.get(permission))) actions.add(action);
+            exchange.sendResponseHeaders(200,2);
+            exchange.getResponseBody().write("{}".getBytes());
+            exchange.close();
+        });
+        mock.start();
         server = (ServletWebServerApplicationContext)
-                SpringApplication.run(CallApplication.class, "--server.port=0");
+                SpringApplication.run(CallApplication.class, "--server.port=0",
+                        "--spring.datasource.url=" + url, "--spring.datasource.hikari.schema=" + schema,
+                        "--livekit.key=test-key","--livekit.secret=test-secret",
+                        "--livekit.url=ws://127.0.0.1:" + mock.getAddress().getPort());
         base = "http://127.0.0.1:" + server.getWebServer().getPort() + "/api/v1";
+        DemoDirectory d = server.getBean(DemoDirectory.class);
+        for(int i=1;i<=10;i++) auth[i]="Bearer "+d.register("Guest "+i).token();
+        for(int i=1;i<=70;i++) {
+            var group=d.create(1,"Group "+i);
+            if (i%10==0) for(int j=2;j<=9;j++) d.join(j,group.invite());
+        }
+        auth[0]="Bearer invalid";
     }
 
     @AfterAll
-    static void stop() {
+    static void stop() throws Exception {
         if (server != null) server.close();
+        if (mock != null) mock.stop(0);
+        if (db != null) {
+            db.createStatement().execute("DROP SCHEMA " + schema + " CASCADE");
+            db.close();
+        }
     }
 
     private JsonNode request(String method, String path, int user, String body, int status) throws Exception {
         var request = HttpRequest.newBuilder(URI.create(base + path))
                 .header("Content-Type", "application/json")
-                .header("X-User-Id", String.valueOf(user))
+                .header("Authorization",auth[user])
                 .method(method, HttpRequest.BodyPublishers.ofString(body)).build();
         var response = client.send(request, HttpResponse.BodyHandlers.ofString());
         assertEquals(status, response.statusCode(), response.body());
@@ -78,7 +117,74 @@ class CallApiTest {
         request("POST", "/groups/40/calls", 1, "{}", 400);
         request("GET", "/calls/" + java.util.UUID.randomUUID(), 1, "", 404);
         String path = startCall(40);
-        request("POST", path + "/join", 0, "", 400);
+        request("POST", path + "/join", 0, "", 401);
         request("PATCH", path + "/mute", 2, "{\"muted\":true}", 403);
+    }
+
+    @Test
+    void signedTicketsAndRoomCleanup() throws Exception {
+        String path = startCall(50);
+        request("POST",path+"/token",2,"",403);
+        request("POST",path+"/join",2,"",200);
+        request("POST",path+"/token",1,"",200);
+        var ticket = request("POST",path+"/token",2,"",200);
+        var jwt = com.auth0.jwt.JWT.require(com.auth0.jwt.algorithms.Algorithm.HMAC256("test-secret"))
+                .withIssuer("test-key").build().verify(ticket.get("token").asText());
+        assertEquals("2",jwt.getSubject());
+        var grant = jwt.getClaim("video").asMap();
+        assertEquals("circleup-"+path.substring(7),grant.get("room"));
+        assertEquals(java.util.List.of("microphone"),grant.get("canPublishSources"));
+        assertNull(grant.get("roomAdmin"));
+        request("POST",path+"/heartbeat",2,"",204);
+        request("POST",path+"/leave",2,"",200);
+        request("POST",path+"/end",1,"",200);
+        assertTrue(actions.stream().anyMatch(a -> a.endsWith("RemoveParticipant")));
+        assertTrue(actions.stream().anyMatch(a -> a.endsWith("DeleteRoom")));
+        var history = request("GET","/groups/50/calls",1,"",200);
+        assertFalse(history.get(0).required("active").asBoolean());
+    }
+
+    @Test
+    void staleSessionClosesAndVideoGrantIncludesCamera() throws Exception {
+        var call = request("POST","/groups/60/calls",1,"{\"type\":\"VIDEO\"}",201);
+        var path = "/calls/" + call.required("id").asText();
+        var ticket = request("POST",path+"/token",1,"",200);
+        var jwt = com.auth0.jwt.JWT.require(com.auth0.jwt.algorithms.Algorithm.HMAC256("test-secret"))
+                .withIssuer("test-key").build().verify(ticket.get("token").asText());
+        assertEquals(java.util.List.of("microphone","camera"),jwt.getClaim("video").asMap().get("canPublishSources"));
+        db.createStatement().execute("UPDATE " + schema + ".call_sessions SET media_seen=now()-interval '4 minutes' WHERE left_at IS NULL AND media_seen IS NOT NULL");
+        server.getBean(SessionCleanup.class).cleanup();
+        assertFalse(request("GET",path,1,"",200).get("active").asBoolean());
+    }
+
+    @Test
+    void twoUsersCompeteForLastSlot() throws Exception {
+        String path = startCall(70);
+        for (int i=2; i<=7; i++) request("POST",path+"/join",i,"",200);
+        var sends = java.util.stream.IntStream.of(8,9).mapToObj(id ->
+            client.sendAsync(HttpRequest.newBuilder(URI.create(base+path+"/join"))
+                .header("Authorization",auth[id]).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString())).toList();
+        assertEquals(java.util.List.of(200,409),sends.stream().map(f->f.join().statusCode()).sorted().toList());
+        assertEquals(8,request("GET",path,1,"",200).get("mutedByUser").size());
+    }
+
+    @Test
+    void dynamicMembershipAndIsolation() throws Exception {
+        var guest=request("POST","/demo/guests",0,"{\"name\":\"New person\"}",201);
+        assertTrue(guest.hasNonNull("token"));
+        var group=request("POST","/demo/groups",1,"{\"name\":\"Book club\"}",201);
+        int gid=group.get("id").asInt();
+        String path=startCall(gid);
+        request("GET","/groups/"+gid+"/calls",10,"",403);
+        request("GET",path,10,"",403);
+        request("POST",path+"/join",10,"",403);
+        request("POST",path+"/token",10,"",403);
+        request("POST","/demo/groups/join",10,mapper.writeValueAsString(java.util.Map.of("invite",group.get("invite"))),200);
+        request("POST",path+"/join",10,"",200);
+        request("POST",path+"/end",10,"",403);
+        request("POST",path+"/end",1,"",200);
+        var members=request("GET","/demo/groups/"+gid+"/members",10,"",200);
+        assertEquals("Guest 10",members.get("10").asText());
     }
 }

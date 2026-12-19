@@ -1,0 +1,21 @@
+CIRCLEUP   /   WINDOWS QUICK START
+
+1. Extract the full ZIP. Stop any old program using port 8081.
+2. In pgAdmin create an empty database named circleup_calls.
+3. For voice and video, open PowerShell in your extracted LiveKit server
+   folder and run .\livekit-server.exe --dev
+   Download from https://github.com/livekit/livekit/releases
+4. In a second PowerShell, open this folder and run .\start.ps1
+   Enter your PostgreSQL password. Java 21 or newer is needed.
+5. Visit http://127.0.0.1:8081. Enter a display name and Continue.
+   Create a group and Start call. Click Open guest tab. Enter another
+   name in that tab, then Continue, Join group and Join call.
+   Use headphones. Save Copy invite before you close the host tab.
+6. Open check.sql in the pgAdmin Query Tool for circleup_calls.
+   Check the call_rooms and call_sessions tables.
+
+No LiveKit yet? Skip step 3 and uncheck Use LiveKit media in the lobby.
+You can still test the API, database, mute status, leave and end controls.
+
+Read README.md for other database names, LiveKit Cloud, IntelliJ,
+automated checks, and troubleshooting. Local demo identities are simulated.
