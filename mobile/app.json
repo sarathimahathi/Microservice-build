@@ -6,7 +6,10 @@
     "scheme": "circleup",
     "android": {
       "package": "dev.circle.local",
-      "blockedPermissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "ios": {
       "bundleIdentifier": "dev.circle.local",
@@ -15,18 +18,6 @@
           "NSAllowsLocalNetworking": true
         }
       }
-    },
-    "plugins": [
-      [
-        "expo-location",
-        {
-          "locationAlwaysAndWhenInUsePermission": "Share your location with your chosen group until your timer ends.",
-          "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
-        }
-      ],
-      "expo-notifications"
-    ]
+    }
   }
 }
