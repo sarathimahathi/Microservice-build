@@ -9,7 +9,7 @@ import static org.springframework.http.HttpStatus.*;
 @Service
 @Transactional
 public class CallService {
-    private static final int MAX_PARTICIPANTS = 8;
+    static final int MAX_PARTICIPANTS = 15;
     private final CallRepository repo;
     private final LiveKit media;
 

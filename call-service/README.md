@@ -1,8 +1,10 @@
 # CircleUp · Call Service
 
-Java 21 + Spring Boot, PostgreSQL, React and LiveKit. This is a standalone localhost demo of the call service. It uses the original six REST endpoints, PostgreSQL instead of HashMap storage, and a React page served by Spring Boot. The bundled JAR includes the compiled UI. No Node, Docker or Maven installation is needed for the bundled version.
+**Calling from different devices?** Follow START-HERE.txt first. Use team.ps1 and share.ps1. The local instructions below are for same-laptop testing. The limit in both modes is 15 people per room, including the host.
 
-## First run on Windows
+Java 21 + Spring Boot, PostgreSQL, React and LiveKit. This is a standalone demo of the call service. It uses the original six REST endpoints, PostgreSQL instead of HashMap storage, and a React page served by Spring Boot. The bundled JAR includes the compiled UI. No Node, Docker or Maven installation is needed for the bundled version.
+
+## Same-device local mode on Windows
 
 1. Keep a backup of your original folder. Extract the ZIP outside your Git repo and open the folder containing start.ps1. Stop the old port 8081 application. Check that java -version shows Java 21 or newer (tested with 21).
 2. In pgAdmin connect to your PostgreSQL server. Right-click Databases → Create → Database. Enter **circleup_calls** and save. Use the account that owns this database. Spring creates five tables on startup. No database or existing tables are dropped. The database is on your laptop. You do not need to share its password.
@@ -49,7 +51,7 @@ Install JDK 21, Maven 3.9 and Node.js 22.12+ for rebuilding. From the project fo
 
 The build writes React assets into src/main/resources/static. The launcher prefers target/call-service-0.1.0.jar when present. Rebuild after changes. For hot reload, run npm run dev inside frontend while the backend is running and use the Vite URL. Keep source and package-lock.json in Git. Exclude runtime binaries and credentials.
 
-With the app running, Node dependencies installed and Google Chrome installed, run these separately from the project folder.
+In local mode with the app running, Node dependencies installed and Google Chrome installed, run these separately from the project folder.
 
     node frontend/check.mjs --api
     node frontend/check.mjs
@@ -58,7 +60,7 @@ The second check requires LiveKit. It uses two browser pages with synthetic came
 
 ## API reference
 
-Prefix /api/v1. Start with POST /demo/guests. On all subsequent requests send Authorization: Bearer <token> using the returned guest token. The old X-User-Id header is ignored. This is separate from the LiveKit media token. Use Content-Type application/json for JSON bodies.
+Prefix /api/v1. GET /api/v1/setup returns the capacity and team mode. In team mode supply X-Team-Code on all other API requests. Start with POST /demo/guests. On all subsequent requests send Authorization: Bearer <token> using the returned guest token. The old X-User-Id header is ignored. This is separate from the LiveKit media token. Use Content-Type application/json for JSON bodies.
 
 | Method | Route | Body or result |
 |---|---|---|
@@ -81,6 +83,6 @@ Prefix /api/v1. Start with POST /demo/guests. On all subsequent requests send Au
 
 - Database refused or password error → check PostgreSQL service, port, role and password. Use the PostgreSQL role password, not the pgAdmin master password.
 - 409 → a room is already active or full. Join it, or switch to the original host to close it.
-- 502/503 → check LiveKit and environment variables. Restore LiveKit before retrying leave/end. Browser media sessions expire after about 3 minutes without a heartbeat, checked every 30 seconds. API-only participants must leave or be ended manually. A suspended browser can time out. Cleanup retries when LiveKit returns.
+- 424/503 → check LiveKit and environment variables. Restore LiveKit before retrying leave/end. Browser media sessions expire after about 3 minutes without a heartbeat, checked every 30 seconds. API-only participants must leave or be ended manually. A suspended browser can time out. Cleanup retries when LiveKit returns.
 - Room and session data are persisted. No audio or video is recorded. Media flows directly between React and LiveKit. The backend uses signed grants and the LiveKit RoomService HTTP API. Muting in Postman changes the saved flag only. Use React for actual device control.
-- Local demo only. The demo directory stores guest profiles and group membership in PostgreSQL, independently of the future team services. Replace DemoDirectory with shared Identity and Group integrations before deployment. Add invite expiry and revocation, real authentication, policy and media session reconciliation. Postman mute changes metadata. Use React for microphone controls. No cross-device hosting or ringing is included.
+- Demo only. The demo directory stores guest profiles and group membership in PostgreSQL, independently of the future team services. Replace DemoDirectory with shared Identity and Group integrations before deployment. Add invite expiry and revocation, real authentication, policy and media session reconciliation. Postman mute changes metadata. Use React for microphone controls. Team mode adds an HTTPS tunnel and LiveKit Cloud. Ringing is not included.

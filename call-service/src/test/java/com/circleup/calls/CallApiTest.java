@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CallApiTest {
     private static ServletWebServerApplicationContext server;
     private static String base;
+    private static volatile int providerStatus=200;
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -21,7 +22,7 @@ class CallApiTest {
     private static com.sun.net.httpserver.HttpServer mock;
     private static final java.util.List<String> actions = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    static final String[] auth = new String[11];
+    static final String[] auth = new String[17];
     @BeforeAll
     static void start() throws Exception {
         String url = System.getenv("TEST_DB_URL");
@@ -35,6 +36,17 @@ class CallApiTest {
             var grant = com.auth0.jwt.JWT.require(com.auth0.jwt.algorithms.Algorithm.HMAC256("test-secret"))
                     .withIssuer("test-key").build().verify(token).getClaim("video").asMap();
             String action = exchange.getRequestURI().getPath();
+            if (action.endsWith("CreateRoom")) {
+                int max = new ObjectMapper().readTree(exchange.getRequestBody()).required("max_participants").asInt();
+                if (max != 15) { exchange.sendResponseHeaders(400,-1);exchange.close();return; }
+            }
+            if (providerStatus!=200) {
+                byte[] bytes = "<!DOCTYPE html>private upstream error".getBytes();
+                exchange.sendResponseHeaders(providerStatus,bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+                return;
+            }
             String permission = action.endsWith("Room") ? "roomCreate" : "roomAdmin";
             if (Boolean.TRUE.equals(grant.get(permission))) actions.add(action);
             exchange.sendResponseHeaders(200,2);
@@ -49,10 +61,10 @@ class CallApiTest {
                         "--livekit.url=ws://127.0.0.1:" + mock.getAddress().getPort());
         base = "http://127.0.0.1:" + server.getWebServer().getPort() + "/api/v1";
         DemoDirectory d = server.getBean(DemoDirectory.class);
-        for(int i=1;i<=10;i++) auth[i]="Bearer "+d.register("Guest "+i).token();
+        for(int i=1;i<=16;i++) auth[i]="Bearer "+d.register("Guest "+i).token();
         for(int i=1;i<=70;i++) {
             var group=d.create(1,"Group "+i);
-            if (i%10==0) for(int j=2;j<=9;j++) d.join(j,group.invite());
+            if (i%10==0) for(int j=2;j<=16;j++) d.join(j,group.invite());
         }
         auth[0]="Bearer invalid";
     }
@@ -108,8 +120,10 @@ class CallApiTest {
     @Test
     void roomLimit() throws Exception {
         String path = startCall(30);
-        for (int i = 2; i <= 8; i++) request("POST", path + "/join", i, "", 200);
-        request("POST", path + "/join", 9, "", 409);
+        for (int i = 2; i <= 15; i++) request("POST", path + "/join", i, "", 200);
+        request("POST", path + "/join", 16, "", 409);
+        request("POST", path + "/leave", 15, "", 200);
+        request("POST", path + "/join", 16, "", 200);
     }
 
     @Test
@@ -160,13 +174,13 @@ class CallApiTest {
     @Test
     void twoUsersCompeteForLastSlot() throws Exception {
         String path = startCall(70);
-        for (int i=2; i<=7; i++) request("POST",path+"/join",i,"",200);
-        var sends = java.util.stream.IntStream.of(8,9).mapToObj(id ->
+        for (int i=2; i<=14; i++) request("POST",path+"/join",i,"",200);
+        var sends = java.util.stream.IntStream.of(15,16).mapToObj(id ->
             client.sendAsync(HttpRequest.newBuilder(URI.create(base+path+"/join"))
                 .header("Authorization",auth[id]).POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString())).toList();
         assertEquals(java.util.List.of(200,409),sends.stream().map(f->f.join().statusCode()).sorted().toList());
-        assertEquals(8,request("GET",path,1,"",200).get("mutedByUser").size());
+        assertEquals(15,request("GET",path,1,"",200).get("mutedByUser").size());
     }
 
     @Test
@@ -186,5 +200,20 @@ class CallApiTest {
         request("POST",path+"/end",1,"",200);
         var members=request("GET","/demo/groups/"+gid+"/members",10,"",200);
         assertEquals("Guest 10",members.get("10").asText());
+    }
+
+    @Test
+    void providerErrorsRemainSafeJson() throws Exception {
+        var group=request("POST","/demo/groups",1,"{\"name\":\"Provider errors\"}",201);
+        String path=startCall(group.get("id").asInt());
+        try {
+            for(int status:new int[]{401,502,429}) {
+                providerStatus=status;
+                var error=request("POST",path+"/token",1,"",424);
+                assertTrue(error.get("message").asText().contains("LiveKit CreateRoom: HTTP "+status));
+                assertFalse(error.toString().contains("private upstream"));
+            }
+        } finally { providerStatus=200; }
+        request("POST",path+"/leave",1,"",200);
     }
 }

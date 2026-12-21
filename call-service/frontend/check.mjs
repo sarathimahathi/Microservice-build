@@ -2,12 +2,12 @@
 import {chromium} from 'playwright-core'
 const media = !process.argv.includes('--api')
 const group = Date.now()
-const url = 'http://127.0.0.1:8081/?group='+group+(media?'':'&mode=api')
+const url = (process.env.CALL_ORIGIN||'http://127.0.0.1:8081')+'/?group='+group+(media?'':'&mode=api')
 const browser = await chromium.launch({
   ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {channel:'chrome'}),
   args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']
 })
-const host=await browser.newPage(), guest=await browser.newPage()
+const host=await browser.newPage(), guest=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
 const click=(page,name)=>page.getByRole('button',{name,exact:true}).click({timeout:20000})
 async function checkMedia(page){
   await page.waitForFunction(()=>document.querySelectorAll('video').length===2 &&
@@ -16,18 +16,20 @@ async function checkMedia(page){
 }
 try {
   await host.goto(url)
+  if(process.env.CIRCLEUP_TEAM_CODE) await host.getByLabel('Team code').fill(process.env.CIRCLEUP_TEAM_CODE)
   await host.getByLabel('Display name').fill('Riya')
   await click(host,'Continue')
   await host.getByLabel('Group name').fill('Study '+group)
   await click(host,'Create group')
   await click(host,'Start call')
-  await host.getByText('Participants · 1/8').waitFor({timeout:20000})
+  await host.getByText('Participants · 1/15').waitFor({timeout:20000})
   await guest.goto(await host.getByText('Open guest tab').getAttribute('href'))
+  if(process.env.CIRCLEUP_TEAM_CODE) await guest.getByLabel('Team code').fill(process.env.CIRCLEUP_TEAM_CODE)
   await guest.getByLabel('Display name').fill('Arjun')
   await click(guest,'Continue')
   await click(guest,'Join group')
   await click(guest,'Join call')
-  await host.getByText('Participants · 2/8').waitFor()
+  await host.getByText('Participants · 2/15').waitFor()
   await host.locator('.person').filter({hasText:'Arjun'}).waitFor()
   await guest.locator('.person').filter({hasText:'Riya'}).waitFor()
   if(media) {

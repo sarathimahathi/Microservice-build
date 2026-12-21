@@ -15,7 +15,7 @@ import static org.springframework.http.HttpStatus.*;
 
 @Component
 public class LiveKit {
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private final ObjectMapper json;
     private final String url, key, secret;
 
@@ -34,7 +34,7 @@ public class LiveKit {
     private String sign(String identity, Map<String,Object> grant) {
         if (!configured()) throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Configure LiveKit URL, key and secret");
         Instant now = Instant.now();
-        return JWT.create().withIssuer(key).withSubject(identity).withIssuedAt(now)
+        return JWT.create().withIssuer(key).withSubject(identity).withIssuedAt(now).withNotBefore(now.minusSeconds(10))
                 .withExpiresAt(now.plusSeconds(120)).withClaim("video", grant)
                 .sign(Algorithm.HMAC256(secret));
     }
@@ -69,17 +69,40 @@ public class LiveKit {
         String auth = sign("circleup-server",grant);
         String endpoint = url.replaceFirst("^ws", "http") + "/twirp/livekit.RoomService/" + action;
         try {
-            var req = HttpRequest.newBuilder(URI.create(endpoint)).timeout(Duration.ofSeconds(5))
+            var req = HttpRequest.newBuilder(URI.create(endpoint)).timeout(Duration.ofSeconds(15))
                     .header("Authorization", "Bearer " + auth).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
             var result = client.send(req, HttpResponse.BodyHandlers.ofString());
-            if (result.statusCode() == 200 || (!action.equals("CreateRoom") && result.statusCode() == 404 &&
-                    "not_found".equals(json.readTree(result.body()).path("code").asText()))) return;
+            int status = result.statusCode();
+            String bodyText = result.body().stripLeading();
+            if (status == 200 && bodyText.startsWith("{") && json.readTree(bodyText).isObject()) return;
+            if (!action.equals("CreateRoom") && status == 404 && bodyText.startsWith("{") &&
+                    "not_found".equals(json.readTree(bodyText).path("code").asText())) return;
+            String hint = switch (status) {
+                case 401, 403 -> "Access denied. Check the project URL, matching API key and secret, and Windows clock.";
+                case 404, 301, 302, 307, 308 -> "Check the wss:// project URL in LiveKit Cloud.";
+                case 429 -> "Check your LiveKit project limits and retry later.";
+                default -> "Check the project URL and LiveKit project status.";
+            };
+            throw failure(action,"HTTP " + status + ". " + hint);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } catch (IOException ignored) {
-            // The caller rolls back the database change and can retry.
+            throw failure(action,"Request interrupted.");
+        } catch (HttpTimeoutException e) {
+            throw failure(action,"Timed out. Check your network or try another connection.");
+        } catch (javax.net.ssl.SSLException e) {
+            throw failure(action,"TLS connection failed. Check the project URL, Java trust settings and Windows clock.");
+        } catch (java.net.ConnectException e) {
+            throw failure(action,"Cannot reach the project. Check the project URL and network.");
+        } catch (IOException e) {
+            throw failure(action,"Communication failed (" + e.getClass().getSimpleName() + "). Check your connection.");
         }
-        throw new ResponseStatusException(BAD_GATEWAY, "LiveKit request failed. Check the server URL and credentials, then retry.");
+    }
+
+    // A dependency error has its own JSON response. Never echo provider bodies, keys or JWTs.
+    private ResponseStatusException failure(String action, String detail) {
+        String reason = "LiveKit " + action + ": " + detail;
+        System.getLogger("circleup.livekit").log(System.Logger.Level.WARNING,reason);
+        return new ResponseStatusException(FAILED_DEPENDENCY,reason);
     }
 }
