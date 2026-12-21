@@ -1,0 +1,109 @@
+routes:
+  - id: 1
+    uris: ["/api/groups", "/api/groups/*"]
+    plugins:
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "groups:8082": 1
+  - id: 2
+    enable_websocket: true
+    uris: ["/api/activity", "/api/activity/*"]
+    plugins:
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "activity:8083": 1
+  - id: 3
+    priority: 10
+    uri: "/api/activity/*"
+    vars:
+      - ["uri", "~~", "^/api/activity/[^/]+/locations$"]
+    plugins:
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "location:8084": 1
+  - id: 4
+    priority: 10
+    uri: "/api/activity/*"
+    vars:
+      - ["uri", "~~", "^/api/activity/[^/]+/call(/incoming)?$"]
+    plugins:
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "calls:8085": 1
+  # The shared UI uses the Groups web assets. Each service generates its own spec.
+  - id: 5
+    uris: ["/swagger.html", "/swagger-ui/*"]
+    methods: ["GET", "HEAD"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "groups:8082": 1
+  - id: 6
+    uri: /docs/groups
+    methods: ["GET", "HEAD"]
+    plugins:
+      proxy-rewrite:
+        uri: /v3/api-docs
+    upstream:
+      type: roundrobin
+      nodes:
+        "groups:8082": 1
+  - id: 7
+    uri: /docs/activity
+    methods: ["GET", "HEAD"]
+    plugins:
+      proxy-rewrite:
+        uri: /v3/api-docs
+    upstream:
+      type: roundrobin
+      nodes:
+        "activity:8083": 1
+  - id: 8
+    uri: /docs/location
+    methods: ["GET", "HEAD"]
+    plugins:
+      proxy-rewrite:
+        uri: /v3/api-docs
+    upstream:
+      type: roundrobin
+      nodes:
+        "location:8084": 1
+  - id: 9
+    uri: /docs/calls
+    methods: ["GET", "HEAD"]
+    plugins:
+      proxy-rewrite:
+        uri: /v3/api-docs
+    upstream:
+      type: roundrobin
+      nodes:
+        "calls:8085": 1
+#END

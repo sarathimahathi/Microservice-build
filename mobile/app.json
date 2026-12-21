@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "CircleUp",
+    "slug": "circleup-local",
+    "version": "1.0.0",
+    "scheme": "circleup",
+    "android": {
+      "package": "dev.circle.local",
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "dev.circle.local",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Join a group video call or take a photo.",
+        "NSMicrophoneUsageDescription": "Talk to your group during calls.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Share your location with your chosen group until your timer ends.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-notifications"
+    ]
+  }
+}
