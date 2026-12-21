@@ -16,7 +16,6 @@ async function checkMedia(page){
 }
 try {
   await host.goto(url)
-  if(process.env.CIRCLEUP_TEAM_CODE) await host.getByLabel('Team code').fill(process.env.CIRCLEUP_TEAM_CODE)
   await host.getByLabel('Display name').fill('Riya')
   await click(host,'Continue')
   await host.getByLabel('Group name').fill('Study '+group)

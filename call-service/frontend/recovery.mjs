@@ -15,7 +15,6 @@ try {
   let pulses=0
   await p.route('**/heartbeat',r=>r.fulfill(++pulses===1?{status:530,contentType:'text/html',body:'Tunnel unavailable'}:{status:204}))
   await p.goto('http://127.0.0.1:8081')
-  if(process.env.CIRCLEUP_TEAM_CODE) await p.getByLabel('Team code').fill(process.env.CIRCLEUP_TEAM_CODE)
   let tokens=0,starts=0
   p.on('request',req=>{
     if(req.url().endsWith('/token'))tokens++

@@ -21,10 +21,7 @@ $stage = 'Spring Boot on port 8081'
 $path = $null
 try {
     $setup = Invoke-RestMethod "$base/setup" -TimeoutSec 5 -MaximumRedirection 0
-    if ($setup.team) {
-        $code = Read-Host 'Current team code' -AsSecureString
-        $headers['X-Team-Code'] = [Net.NetworkCredential]::new('', $code).Password.Trim()
-    }
+    if ($setup.team) { throw 'Local checks require start.ps1 with sharing stopped. Use a browser for member calls.' }
     $stage = 'Guest access'
     $guest = Invoke-CallProbe '/demo/guests' @{name='Call check'}
     $headers.Authorization = "Bearer $($guest.token)"

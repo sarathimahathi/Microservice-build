@@ -86,3 +86,7 @@ input:not([type=checkbox]){font-size:16px}
 .incoming{display:flex;gap:16px;justify-content:space-between;align-items:center;flex-wrap:wrap}
 .incoming b{display:flex;align-items:center;gap:9px;margin-bottom:4px}
 .incoming button{font-size:14px;padding:8px 15px}
+.ring{position:fixed;z-index:30;top:12px;left:50%;transform:translateX(-50%);width:min(510px,94vw);background:#191a31;color:white;box-shadow:0 16px 60px #14132952;padding:22px;border-radius:24px;overflow-wrap:anywhere}
+.ring small{color:#c7bfff}.ring p{color:#e4e3f6;margin:4px 0 16px}.ring h2{margin:5px 0;font-size:24px}.ring .actions{display:flex;justify-content:space-between;gap:10px}
+.ring button{flex:1}.ring .accept{background:#117455;color:white;border:0}
+aside select{display:block;width:100%;font:inherit;margin:8px 0 16px;padding:12px;border-radius:12px;background:#fff;color:#142e33;border:1px solid #a6bdbb}

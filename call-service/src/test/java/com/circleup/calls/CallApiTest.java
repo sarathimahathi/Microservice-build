@@ -38,7 +38,7 @@ class CallApiTest {
             String action = exchange.getRequestURI().getPath();
             if (action.endsWith("CreateRoom")) {
                 int max = new ObjectMapper().readTree(exchange.getRequestBody()).required("max_participants").asInt();
-                if (max != 15) { exchange.sendResponseHeaders(400,-1);exchange.close();return; }
+                if (max != 15 && max != 2) { exchange.sendResponseHeaders(400,-1);exchange.close();return; }
             }
             if (providerStatus!=200) {
                 byte[] bytes = "<!DOCTYPE html>private upstream error".getBytes();
@@ -69,6 +69,11 @@ class CallApiTest {
         auth[0]="Bearer invalid";
     }
 
+    @AfterEach
+    void clearCalls() throws Exception {
+        db.createStatement().execute("TRUNCATE "+schema+".call_sessions, "+schema+".call_rooms");
+    }
+
     @AfterAll
     static void stop() throws Exception {
         if (server != null) server.close();
@@ -93,6 +98,43 @@ class CallApiTest {
         var call = request("POST", "/groups/" + group + "/calls", 1, "{\"type\":\"AUDIO\"}", 201);
         assertTrue(call.required("active").asBoolean());
         return "/calls/" + call.required("id").asText();
+    }
+
+    @Test
+    void busyMemberCannotStartOrJoinAnotherGroup() throws Exception {
+        String a=startCall(10);
+        request("POST",a+"/join",2,"",200);
+        for(int user:new int[]{1,2})
+            assertTrue(request("POST","/groups/20/calls",user,"{\"type\":\"VIDEO\"}",409).get("message").asText().contains("Group 10"));
+        assertEquals(0,request("GET","/groups/20/calls",3,"",200).size());
+        var b="/calls/"+request("POST","/groups/20/calls",3,"{\"type\":\"AUDIO\"}",201).get("id").asText();
+        request("POST",b+"/join",1,"",409);
+        request("POST",b+"/join",2,"",409);
+        request("POST",b+"/token",2,"",403);
+        request("POST",a+"/join",2,"",200);
+        request("POST",a+"/leave",2,"",200);
+        request("POST",b+"/join",2,"",200);
+        request("POST",a+"/end",1,"",200);
+        request("POST",b+"/join",1,"",200);
+    }
+
+    @Test
+    void simultaneousStartsFromTwoDevices() throws Exception {
+        var sends=java.util.stream.IntStream.of(10,20).mapToObj(group->
+            client.sendAsync(HttpRequest.newBuilder(URI.create(base+"/groups/"+group+"/calls"))
+                .header("Authorization",auth[1]).header("Content-Type","application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"type\":\"AUDIO\"}")).build(),
+                HttpResponse.BodyHandlers.ofString())).toList();
+        assertEquals(java.util.List.of(201,409),sends.stream().map(f->f.join().statusCode()).sorted().toList());
+        assertEquals(1,request("GET","/groups/10/calls",1,"",200).size()+request("GET","/groups/20/calls",1,"",200).size());
+    }
+
+    @Test
+    void abandonedStartDoesNotBlockMemberForever() throws Exception {
+        startCall(10);
+        db.createStatement().execute("UPDATE "+schema+".call_sessions SET joined_at=now()-interval '4 minutes'");
+        server.getBean(SessionCleanup.class).cleanup();
+        startCall(20);
     }
 
     @Test
@@ -229,5 +271,90 @@ class CallApiTest {
         request("POST","/demo/groups",17,"{\"name\":\"Another\"}",403);
         request("POST","/demo/groups/11/link",17,"",403);
         request("POST","/demo/enter",0,"{\"link\":\""+java.util.UUID.randomUUID()+"\",\"name\":\"Friend\"}",410);
+    }
+    private String dial() throws Exception {
+        return "/calls/"+request("POST","/groups/10/calls",1,"{\"type\":\"VIDEO\",\"recipientId\":2}",201).get("id").asText();
+    }
+
+    @Test void privateScopeAndReservations() throws Exception {
+        String path=dial();
+        request("GET",path,3,"",403);
+        request("POST",path+"/join",3,"",403);
+        request("POST",path+"/token",2,"",403);
+        assertEquals(0,request("GET","/groups/10/calls",3,"",200).size());
+        request("POST","/groups/20/calls",2,"{\"type\":\"AUDIO\"}",409);
+        request("POST",path+"/join",2,"",200);
+        assertEquals(2,request("POST",path+"/join",2,"",200).get("mutedByUser").size());
+        request("POST",path+"/decline",2,"",409);
+        request("POST",path+"/leave",2,"",200);
+        assertFalse(request("GET",path,1,"",200).get("active").asBoolean());
+        var rs=db.createStatement().executeQuery("SELECT string_agg(event_type,',' ORDER BY event_id) FROM "+schema+".call_events WHERE call_id='"+path.substring(7)+"'");
+        rs.next();
+        assertEquals("CallStarted,CallRinging,CallEnded",rs.getString(1));
+    }
+
+    @Test void competingCallers() {
+        var sends=java.util.stream.IntStream.of(1,3).mapToObj(user->
+            client.sendAsync(HttpRequest.newBuilder(URI.create(base+"/groups/"+(user*10)+"/calls"))
+                .header("Authorization",auth[user]).header("Content-Type","application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"type\":\"VIDEO\",\"recipientId\":2}")).build(),
+                HttpResponse.BodyHandlers.ofString())).toList();
+        assertEquals(java.util.List.of(201,409),sends.stream().map(f->f.join().statusCode()).sorted().toList());
+    }
+
+    @Test void rejectsAndTimeout() throws Exception {
+        request("POST","/groups/10/calls",1,"{\"type\":\"VIDEO\",\"recipientId\":1}",400);
+        request("POST","/groups/11/calls",1,"{\"type\":\"VIDEO\",\"recipientId\":2}",403);
+        var stmt=db.createStatement();
+        stmt.execute("INSERT INTO "+schema+".call_policy(group_id,allow_direct) VALUES (10,false)");
+        try {request("POST","/groups/10/calls",1,"{\"type\":\"VIDEO\",\"recipientId\":2}",403);}
+        finally {stmt.execute("DELETE FROM "+schema+".call_policy");}
+        String a=dial();
+        request("POST",a+"/decline",1,"",403);
+        assertEquals("DECLINED",request("POST",a+"/decline",2,"",200).get("outcome").asText());
+        String b=dial();
+        stmt.execute("UPDATE "+schema+".call_rooms SET started_at=now()-interval '1 minute'");
+        stmt.execute("UPDATE "+schema+".call_sessions SET joined_at=now()-interval '1 minute'");
+        request("POST",b+"/join",2,"",409);
+        server.getBean(SessionCleanup.class).cleanup();
+        assertEquals("MISSED",request("GET",b,1,"",200).get("outcome").asText());
+        dial();
+    }
+
+    @Test void expiredDirectTicket() throws Exception {
+        String path=dial();
+        var token=request("POST",path+"/token",1,"",200).get("token").asText();
+        var check=(com.auth0.jwt.JWTVerifier.BaseVerification)com.auth0.jwt.JWT.require(
+            com.auth0.jwt.algorithms.Algorithm.HMAC256("test-secret")).withIssuer("test-key");
+        var ticket=check.build().verify(token);
+        assertEquals(120,java.time.Duration.between(ticket.getIssuedAtAsInstant(),ticket.getExpiresAtAsInstant()).toSeconds());
+        var later=java.time.Clock.fixed(ticket.getExpiresAtAsInstant().plusSeconds(1),java.time.ZoneOffset.UTC);
+        assertThrows(com.auth0.jwt.exceptions.TokenExpiredException.class,()->check.build(later).verify(token));
+    }
+
+    private void webhook(String path,String event,String sid,String id,boolean valid) throws Exception {
+        var body=mapper.writeValueAsString(java.util.Map.of("event",event,"id",id,"createdAt",java.time.Instant.now().getEpochSecond(),
+            "room",java.util.Map.of("name","circleup-"+path.substring(7)),"participant",java.util.Map.of("identity","1","sid",sid)));
+        var hash=java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(body.getBytes()));
+        auth[17]=com.auth0.jwt.JWT.create().withIssuer("test-key").withExpiresAt(java.time.Instant.now().plusSeconds(60))
+            .withClaim("sha256",valid?hash:"bad").sign(com.auth0.jwt.algorithms.Algorithm.HMAC256("test-secret"));
+        request("POST","/livekit/webhook",17,body,valid?204:401);
+    }
+
+    @Test void webhookRecovery() throws Exception {
+        String path=dial();
+        request("POST",path+"/join",2,"",200);
+        webhook(path,"room_finished","","bad",false);
+        webhook(path,"participant_joined","A","first",true);
+        webhook(path,"participant_left","A","gone",true);
+        webhook(path,"participant_joined","B","again",true);
+        webhook(path,"participant_left","A","gone",true);
+        webhook(path,"participant_left","A","late",true);
+        var rs=db.createStatement().executeQuery("SELECT media_sid,disconnected_at FROM "+schema+".call_sessions WHERE user_id=1");
+        assertTrue(rs.next());
+        assertEquals("B",rs.getString(1));
+        assertNull(rs.getObject(2));
+        webhook(path,"room_finished","","finished",true);
+        assertFalse(request("GET",path,1,"",200).get("active").asBoolean());
     }
 }

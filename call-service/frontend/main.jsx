@@ -1,3 +1,4 @@
+import {Members} from './Members.jsx'
 import React,{useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Phone,Video,VideoOff,Mic,MicOff,PhoneOff,Users,History,ArrowUpRight,Radio,AudioLines,Copy,Check,Volume2} from 'lucide-react'
@@ -21,7 +22,7 @@ function Tile({id,user,muted,room,media,preview,name}) {
     {!preview && <span className="mic"><Icon size={16}/></span>}
   </div>
 }
-function App({guest,selected,back,logout,setup}){
+function App({guest,selected,back,logout,setup,answer,answered,occupy}){
   const user=String(guest.id),group=String(selected.id)
   const [names,setNames]=useState({[user]:guest.name})
   const name=id=>names[id]||'Guest '+id
@@ -35,12 +36,15 @@ function App({guest,selected,back,logout,setup}){
   const [now,T]=useState(Date.now()),[copied,K]=useState(false)
   const media=useRef(null),connection=useRef(null), [,render]=useState(0)
   const refresh=()=>render(n=>n+1)
-  const active=list.find(c=>c.active), room=connection.current
-  const full=active && !(user in active.mutedByUser) && Object.keys(active.mutedByUser).length>=setup.capacity
+  const [target,pick]=useState('')
+  const direct=list.find(c=>c.active&&c.recipientId)
+  const ongoing=list.find(c=>c.active&&!c.recipientId)
+  const active=direct || (target && !ongoing?.mutedByUser?.hasOwnProperty(user) ? null : ongoing), room=connection.current
+  const full=active && !(user in active.mutedByUser) && Object.keys(active.mutedByUser).length>=active.capacity
   const groupPath='/groups/'+group+'/calls'
   const valid=/^[1-9]\d{0,14}$/.test(group)
   const callPath=id=>'/calls/'+id
-  const guestUrl=location.origin+location.pathname+'?mode='+(live?'live':'api')+'#guest='+link
+  const guestUrl=location.origin+location.pathname+'?mode='+(live?'live':'api')+(setup.team?'#member=':'#guest=')+link
   const api=(path,method,body,timeout)=>request(guest.token,path,method,body,timeout)
   useEffect(()=>{
     if(guest.limited)return
@@ -91,7 +95,7 @@ function App({guest,selected,back,logout,setup}){
     const timer=setInterval(()=>T(Date.now()),1000)
     let stopped=false, pending=false, beat
     async function pulse(){
-      if(stopped||pending||!connection.current)return
+      if(stopped||pending)return
       clearTimeout(beat)
       pending=true
       let delay=20000
@@ -106,7 +110,7 @@ function App({guest,selected,back,logout,setup}){
         delay=5000
       }finally{
         pending=false
-        if(!stopped&&connection.current)beat=setTimeout(pulse,delay)
+        if(!stopped)beat=setTimeout(pulse,delay)
       }
     }
     beat=setTimeout(pulse,20000)
@@ -117,17 +121,25 @@ function App({guest,selected,back,logout,setup}){
     B(true);N('')
     try{await task()}catch(e){N(e.message)}finally{B(false)}
   }
-  async function enter(){
+  useEffect(()=>{occupy?.(!!current||busy)},[!!current,busy])
+  useEffect(()=>{
+    if(!answer||!ready||busy||current||offline)return
+    answered()
+    if(active?.id!==answer){N('The incoming call has ended.');return}
+    if(full){N('Call full. Try again when a place opens.');return}
+    run(()=>enter(true))
+  },[answer,ready,busy,current,offline,active?.id])
+  async function enter(audioOnly=false){
     let c
     try{
       if(live && (!window.isSecureContext || !navigator.mediaDevices)) throw Error('Open the HTTPS invite in Chrome or Safari and allow microphone and camera access.')
       if(live)media.current=await import('./media.js')
-      c=active?await api(callPath(active.id)+'/join','POST'):await api(groupPath,'POST',{type:video?'VIDEO':'AUDIO'})
+      c=active?await api(callPath(active.id)+'/join','POST'):await api(groupPath,'POST',{type:video?'VIDEO':'AUDIO',recipientId:target?Number(target):null})
       const path=callPath(c.id)
       if(live){
         const ticket=await api(path+'/token','POST')
         let connected
-        connected=await media.current.connect(ticket,active?joinVideo:c.type==='VIDEO',refresh,()=>{
+        connected=await media.current.connect(ticket,active?!audioOnly&&joinVideo:c.type==='VIDEO',refresh,()=>{
           if(connection.current!==connected)return
           reset();N('Media disconnected. Rejoin when ready.')
           api(path+'/leave','POST').catch(()=>{})
@@ -165,7 +177,7 @@ function App({guest,selected,back,logout,setup}){
     [id,media.current?.tracks(room,id).muted??saved])
   const camera=room?.localParticipant.isCameraEnabled
   const hasVideo=room ? camera || people.some(([id])=>media.current.tracks(room,id).camera) : current?.type==='VIDEO'
-  const incoming=active&&!current&&active.hostId!==+user&&!(user in active.mutedByUser)&&dismissed!==active.id
+  const incoming=!setup.team&&active&&!current&&active.hostId!==+user&&!(user in active.mutedByUser)&&dismissed!==active.id
   const history=list.filter(x=>!x.active)
   const mode=live?'LiveKit':'API only'
   return <>
@@ -178,16 +190,16 @@ function App({guest,selected,back,logout,setup}){
           {!current&&<button disabled={busy} onClick={guest.limited?logout:back}>{guest.limited?'Sign out':'My groups'}</button>}
           {!guest.limited&&link&&<>
           <button disabled={setup.team&&location.protocol!=='https:'} onClick={()=>run(async()=>{await navigator.clipboard.writeText(guestUrl);showInvite(true);setTimeout(()=>showInvite(false),2000)})}>
-            <Copy/>{invited?'Copied':'Copy guest link'}</button>
-          <a href={guestUrl} target="_blank" rel="noopener noreferrer">Open guest tab <ArrowUpRight size={17}/></a></>}
+            <Copy/>{invited?'Copied':setup.team?'Invite members':'Copy guest link'}</button>
+          {!setup.team&&<a href={guestUrl} target="_blank" rel="noopener noreferrer">Open guest tab <ArrowUpRight size={17}/></a>}</>}
         </div>
       </div>
       {setup.team&&location.protocol!=='https:'&&<div role="status">Open the public HTTPS address from share.ps1 before copying an invite.</div>}
       {(offline||beatFailed)&&<div role="status">CircleUp server connection interrupted. Retrying… {room?.state==='connected'?'LiveKit is still connected.':''}</div>}
       {incoming&&<section className="incoming" role="status">
-        <div><b><Phone size={17}/> Incoming group call</b>
+        <div><b><Phone size={17}/> {active.recipientId?'Incoming private call':'Incoming group call'}</b>
         <p>{name(active.hostId)} is calling in {selected.name}. Choose whether to share video before joining.</p></div>
-        <button onClick={()=>dismiss(active.id)}>Dismiss</button>
+        <button onClick={()=>active.recipientId?run(async()=>{await api(callPath(active.id)+'/decline','POST');H([])}):dismiss(active.id)}>{active.recipientId?'Decline':'Dismiss'}</button>
       </section>}
       {notice&&<div role="status">{notice}</div>}
       <div className="layout">
@@ -206,30 +218,36 @@ function App({guest,selected,back,logout,setup}){
             <button className="red" disabled={busy} onClick={()=>run(()=>exit('leave'))}><PhoneOff/>Leave</button>
           </div>}
         </section>
-        <aside>{current?<><h2><Users/> Participants · {people.length}/{setup.capacity}</h2>
+        <aside>{current?<><h2><Users/> Participants · {people.length}/{current.capacity}</h2>
+          {current.recipientId&&<p>{current.answeredAt?'Private call with '+name(current.hostId===+user?current.recipientId:current.hostId):'Ringing '+name(current.recipientId)+'…'}</p>}
           <p>{mode} · {hasVideo?'video':'audio'} call</p>
           {people.map(([id,m])=><div className="row person" key={id}>{name(id)} {+id===current.hostId?' · Host':''}{m?<MicOff/>:<Mic/>}</div>)}
           <button onClick={()=>run(async()=>{await navigator.clipboard.writeText(current.id);K(true);setTimeout(()=>K(false),1800)})}>{copied?<Check/>:<Copy/>}{copied?'Copied':'Copy call ID'}</button>
           {current.hostId===+user&&<button className="red" disabled={busy} onClick={()=>run(()=>exit('end'))}>End for everyone</button>}
         </>:<>
           <h2>{active?'Call in progress':'Set up your call'}</h2>
-          <p>{guest.name} · Guest #{user} · {Object.keys(names).length} group member(s)</p>
-          {active?<p>{name(active.hostId)} started a {active.type.toLowerCase()} call · {Object.keys(active.mutedByUser).length}/{setup.capacity}</p>:
+          <p>{guest.name} {setup.team?'':' · Guest #'+user} · {Object.keys(names).length} group member(s)</p>
+          {!direct&&!ongoing?.mutedByUser?.hasOwnProperty(user)&&<label>Call destination
+            <select value={target} disabled={busy} onChange={e=>pick(e.target.value)}>
+              <option value="">Group call</option>
+              {Object.entries(names).filter(([id])=>id!==user).map(([id,n])=><option key={id} value={id}>Private · {n} (#{id})</option>)}
+            </select></label>}
+          {active?<p>{name(active.hostId)} started a {active.type.toLowerCase()} call · {Object.keys(active.mutedByUser).length}/{active.capacity}</p>:
           <div className="switch">{[false,true].map(v=><button key={String(v)} aria-pressed={v===video} disabled={busy} onClick={()=>V(v)}>{v?<Video/>:<Phone/>}{v?'Video':'Audio'}</button>)}</div>}
           {active&&live&&<label className="toggle"><input type="checkbox" checked={joinVideo} disabled={busy} onChange={e=>setJoinVideo(e.target.checked)}/>Join with my camera on</label>}
           <label className="toggle"><input type="checkbox" checked={live} disabled={busy} onChange={e=>L(e.target.checked)}/>Use LiveKit media</label>
           <p>{live?((active?joinVideo:video)?'You will join with microphone and camera on.':'Microphone on, camera off. Use Start video at any time.'):'API only · No sound or video. Test room controls and storage.'}</p>
-          <button className="primary" disabled={!ready||busy||!valid||offline||full} onClick={()=>run(enter)}>{!ready?'Checking room…':busy?'Connecting…':full?'Call full':active?'Join call':'Start call'} <ArrowUpRight/></button>
+          <button className="primary" disabled={!ready||busy||!valid||offline||full} onClick={()=>run(enter)}>{!ready?'Checking room…':busy?'Connecting…':full?'Call full':active?(active.recipientId===+user&&!active.answeredAt?'Accept':'Join call'):target?'Call '+name(target):'Start call'} <ArrowUpRight/></button>
           {active&&active.hostId===+user&&<button disabled={busy} onClick={()=>run(async()=>{await api(callPath(active.id)+'/end','POST');H([])})}>Close existing room</button>}
         </>}</aside>
       </div>
       <section className="history"><h2><History/> Recent calls · starting mode</h2>
         {!history.length&&<p>Ended calls for this group will appear here.</p>}
         {history.map(c=><div className="row record" key={c.id}><i>{c.type==='VIDEO'?<Video/>:<Phone/>}</i>
-          <b>{name(c.hostId)} · {c.type==='VIDEO'?'Video':'Audio'}</b><span>{new Date(c.startedAt).toLocaleString()}</span>
-          <strong>{duration(Math.round((Date.parse(c.endedAt)-Date.parse(c.startedAt))/1000))}</strong></div>)}</section>
+          <b>{c.recipientId?name(c.hostId===+user?c.recipientId:c.hostId)+' · '+c.outcome:name(c.hostId)} · {c.type==='VIDEO'?'Video':'Audio'}</b><span>{new Date(c.startedAt).toLocaleString()}</span>
+          <strong>{c.recipientId&&!c.answeredAt?'—':duration(Math.round((Date.parse(c.endedAt)-Date.parse(c.answeredAt||c.startedAt))/1000))}</strong></div>)}</section>
     </main></>
 }
 const root=createRoot(document.getElementById('root'))
-request(null,'/setup').then(setup=>root.render(<Directory Studio={App} setup={setup}/>))
+request(null,'/setup').then(setup=>root.render(setup.team?<Members Studio={App} setup={setup}/>:<Directory Studio={App} setup={setup}/>))
   .catch(e=>root.render(<main className="wrap">{e.message}</main>))

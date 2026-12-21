@@ -20,6 +20,22 @@ CREATE TABLE IF NOT EXISTS call_sessions (
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_session ON call_sessions(call_id,user_id) WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS call_session_history ON call_sessions(call_id);
 
+ALTER TABLE call_sessions ADD COLUMN IF NOT EXISTS presence_seen TIMESTAMPTZ;
+-- Upgrade old sessions without deleting history. Stop calls before upgrading.
+UPDATE call_sessions s SET left_at=r.ended_at FROM call_rooms r
+WHERE s.call_id=r.id AND s.left_at IS NULL AND r.ended_at IS NOT NULL;
+WITH ranked AS (
+  SELECT session_id, row_number() OVER (
+    PARTITION BY user_id ORDER BY coalesce(media_seen,presence_seen,joined_at) DESC, session_id DESC
+  ) AS position_in_calls
+  FROM call_sessions WHERE left_at IS NULL
+)
+UPDATE call_sessions s SET left_at=now() FROM ranked r
+WHERE r.session_id=s.session_id AND r.position_in_calls>1 AND s.left_at IS NULL;
+UPDATE call_rooms r SET ended_at=now() WHERE r.ended_at IS NULL
+AND NOT EXISTS(SELECT 1 FROM call_sessions s WHERE s.call_id=r.id AND s.left_at IS NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_call_per_user ON call_sessions(user_id) WHERE left_at IS NULL;
+
 -- Standalone demo directory. These tables are independent of the team's shared services.
 CREATE TABLE IF NOT EXISTS demo_guests (
   id BIGSERIAL PRIMARY KEY,
@@ -36,4 +52,15 @@ CREATE TABLE IF NOT EXISTS demo_members (
   group_id BIGINT REFERENCES demo_groups(id),
   guest_id BIGINT REFERENCES demo_guests(id),
   PRIMARY KEY(group_id,guest_id)
+);
+
+CREATE TABLE IF NOT EXISTS circle_accounts (
+  member_id BIGINT PRIMARY KEY REFERENCES demo_guests(id),
+  username TEXT UNIQUE NOT NULL,
+  salt BYTEA NOT NULL, verifier BYTEA NOT NULL
+);
+CREATE TABLE IF NOT EXISTS circle_sessions (
+  token UUID PRIMARY KEY,
+  member_id BIGINT REFERENCES circle_accounts(member_id) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT now()+interval '7 days'
 );

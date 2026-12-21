@@ -16,11 +16,13 @@ class SessionCleanup {
         this.service = service;
     }
 
-    @Scheduled(fixedDelay=30000)
+    @Scheduled(fixedDelay=5000)
     public void cleanup() {
         var stale = repo.db().queryForList("""
             SELECT call_id,user_id FROM call_sessions WHERE left_at IS NULL
-            AND media_seen < now()-interval '3 minutes' LIMIT 100
+            AND (coalesce(media_seen,presence_seen,joined_at) < now()-interval '3 minutes'
+                 OR disconnected_at < now()-interval '45 seconds'
+                 OR (pending AND joined_at < now()-interval '45 seconds')) LIMIT 100
             """);
         for (var row : stale) {
             try {

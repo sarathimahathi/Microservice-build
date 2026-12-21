@@ -3,10 +3,7 @@ $ErrorActionPreference = 'Stop'
 $base = 'http://127.0.0.1:8081/api/v1'
 $settings = Invoke-RestMethod -Uri "$base/setup"
 $common = @{}
-if ($settings.team) {
-    $inputCode = Read-Host 'Team code' -AsSecureString
-    $common['X-Team-Code'] = [Net.NetworkCredential]::new('', $inputCode).Password.Trim()
-}
+if ($settings.team) { throw 'Local checks require start.ps1 with sharing stopped. Use a browser for member calls.' }
 function Invoke-CapacityRequest($Path, $Token, $Payload) {
     $headers = $common.Clone()
     if ($Token) { $headers['Authorization'] = "Bearer $Token" }

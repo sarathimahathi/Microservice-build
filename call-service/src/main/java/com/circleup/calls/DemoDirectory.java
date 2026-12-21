@@ -10,6 +10,8 @@ import static org.springframework.http.HttpStatus.*;
 // Local adapter only. Replace with shared Identity and Group services when connected.
 @Service
 public class DemoDirectory {
+    @org.springframework.beans.factory.annotation.Value("${circleup.members}")
+    private boolean memberMode;
     private final JdbcTemplate db;
     public DemoDirectory(JdbcTemplate db) { this.db = db; }
     public record Guest(long id, String name, UUID token) {}
@@ -34,11 +36,11 @@ public class DemoDirectory {
         if (auth != null && auth.startsWith("Bearer ")) {
             try {
                 UUID token = UUID.fromString(auth.substring(7));
-                var ids = db.queryForList("SELECT id FROM demo_guests WHERE session_key=? AND expires_at>now()",Long.class,token);
+                var ids = db.queryForList(memberMode ? "SELECT member_id FROM circle_sessions WHERE token=? AND expires_at>now()" : "SELECT id FROM demo_guests WHERE session_key=? AND expires_at>now()",Long.class,token);
                 if (!ids.isEmpty()) return ids.getFirst();
             } catch (IllegalArgumentException ignored) { }
         }
-        throw new ResponseStatusException(UNAUTHORIZED,"Start a new guest session");
+        throw new ResponseStatusException(UNAUTHORIZED,"Your session expired. Sign in again.");
     }
 
     public void requireMember(long user, long group) {
@@ -51,6 +53,9 @@ public class DemoDirectory {
         var groups = db.queryForList("SELECT group_id FROM call_rooms WHERE id=?",Long.class,id);
         if(groups.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Call not found");
         requireMember(user,groups.getFirst());
+        if (Boolean.TRUE.equals(db.queryForObject(
+                "SELECT recipient_id IS NOT NULL AND recipient_id<>? AND host_id<>? FROM call_rooms WHERE id=?",
+                Boolean.class,user,user,id))) throw new ResponseStatusException(FORBIDDEN,"Private call");
     }
 
     @Transactional

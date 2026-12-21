@@ -1,141 +1,100 @@
-CIRCLEUP   /   TEAM CALLS   /   WINDOWS
-15 per call, including the host. The group may have more members.
+CIRCLEUP PRIVATE AND GROUP CALLS  /  WINDOWS
 
-WHAT RUNS WHERE
-Your laptop runs Spring Boot, React, and PostgreSQL. Cloudflare forwards
-the web app and API over a temporary HTTPS URL. LiveKit Cloud handles
-audio and video. Teammates only need an internet connection and a browser.
-They can use another network. This is a private team demo, not a public
-production deployment. The URL is publicly reachable while sharing.
-Do not share sensitive data. Use the latest extracted folder, not the
-older JAR. No npm or Maven build is required for this ZIP.
+QUICK LOCAL TEST WITHOUT MEDIA
+Install Java 21 or newer and PostgreSQL. Create the circleup_calls database
+in pgAdmin if it does not exist. Stop previous builds. Back up existing data.
+In PowerShell inside call-service, run .\start.ps1 and enter your DB password.
+Open http://127.0.0.1:8081/?mode=api and create a guest and group.
+Select Open guest tab. Register a second name in that tab and open the group.
+Back in the first tab, wait a few seconds. In Call destination choose Private
+and the second name. Select Audio or Video and click Call. Accept in tab two.
+Try mute, unmute and leave. This mode exercises the API without devices.
+For Postman, import CircleUp.postman_collection.json and run the collection
+in order once. It creates its own guest identities and test data each run.
+Use a separate test database. Stop with Ctrl+C before starting member mode.
 
-ONE-TIME SETUP ON THE HOST
-1. End existing calls and stop the old Spring Boot app. Extract this ZIP
-   into a fresh folder. You may stop livekit-server.exe --dev as well.
-   Keep PostgreSQL running with the same circleup_calls database.
-   Java 21 or newer is needed. You do not need to create new tables manually.
-2. Open https://cloud.livekit.io and sign in. Create or select a project.
-   Locate its wss:// project URL in Settings. In the project's API keys,
-   generate a key and save the matching secret securely. Check your plan's
-   participant and usage allowances before a large call. Do not use the
-   earlier devkey and secret. Never send your credentials to teammates.
-3. Open Windows PowerShell and run
-   winget install --id Cloudflare.cloudflared --exact
-   Reopen PowerShell and check with cloudflared --version.
-   If winget is unavailable, use Cloudflare's official Windows download
-   and install cloudflared.exe on PATH.
-   https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/
+PRIVATE CALLS WITH MEDIA
+Use steps 1 to 7 below. Both people need accounts in the same group.
+Keep both pages open. In Call destination select Private and the person's
+name. Choose Audio or Video, leave Use LiveKit media checked and click Call.
+Only that member receives the private invitation. Accept starts with the mic.
+Decline closes the call. Either person can hang up with Leave. Unanswered
+calls expire in 45 seconds. Private history is visible to the two people.
+The default Group call option keeps the previous group calling workflow.
 
-START EACH TEST
-4. In File Explorer, open the extracted call-service folder containing
-   team.ps1. Type powershell in the address bar and press Enter.
-   In this first window run
-   .\team.ps1
-   Paste the LiveKit URL, API key, API secret and your PostgreSQL role
-   password when prompted. Secret prompts hide the characters. Defaults
-   are database circleup_calls, localhost port 5432 and user postgres.
-   For custom DB_URL or DB_USER settings see README.md.
-   Keep the printed team code. Wait for "Started CallApplication".
-5. Open another PowerShell in the SAME folder. Run
-   .\share.ps1
-   Look for the https://...trycloudflare.com address in the output.
-   This creates an outbound tunnel. No router changes are needed.
-   Leave BOTH windows running and keep your laptop awake.
-6. Open that HTTPS address in Chrome or Edge on your laptop.
-   Enter the team code and your name. Continue, create a new group,
-   select Audio, keep Use LiveKit media checked and click Start call.
-   Allow microphone access. You should see 1/15.
-7. Click Copy guest link and send the full link including #guest= privately.
-   Keep the team code and LiveKit credentials on your laptop.
-   Anyone with this reusable link can see the group members and call
-   history, join the call or start a new one. It expires 24 hours after
-   creation or when the server stops. A guest session has its own 24-hour
-   limit. Closing the tab loses that profile. Open a fresh link to rejoin.
+For signed connection updates configure the LiveKit project webhook to use
+your public HTTPS app address followed by /api/v1/livekit/webhook with the
+same project key. Update it whenever the public tunnel address changes.
+If local first registration succeeds but the browser returns to Sign in,
+continue at the HTTPS address in step 5. Secure cookies need HTTPS in some
+browsers. Keep the setup link and all secrets private.
 
-ON A PHONE OR A SECOND LAPTOP
-8. Open the copied link in Chrome on Android, Safari on iPhone or a
-   desktop browser. Enter a display name and tap Open group. Tap Join call
-   and grant microphone access. Leave the camera checkbox off for audio.
-   A team code prompt means you may have opened the bare Cloudflare URL.
-   Ask the host to resend the complete link.
-9. Use headphones. Speak from each device. On the laptop click Start video
-   and allow camera access. The phone should see you without turning on its
-   own camera. On the phone tap Start video too. Tap Stop video on each
-   device. Audio should continue, the timer should keep running and there
-   should be one call in history after it ends, labelled by starting mode.
-   Test Mute and Unmute. Tap Play sound if prompted. Leave and rejoin.
-   Use End for everyone as host. Keep the guest tab in the group lobby.
-   Start another call on the laptop. The phone should display Incoming
-   group call. No new invite is needed while that session stays active.
-   Closed tabs and other groups receive no push notifications.
-10. A second group can call independently. In pgAdmin, use check.sql
-    to verify joined_at, left_at and ended_at.
+GROUP CALLS
+Any member can start a call. Up to 15 people can attend including the caller.
 
-CHECK 15 WITHOUT 15 PHONES
-In a third PowerShell in the same folder run .\check-capacity.ps1
-Enter the team code. The check creates test guest records in your selected
-database and closes its own separate test call. Expect three PASS lines.
-It tests admission only. Use 15 real clients for a live media load test.
+ONE CALL PER ACCOUNT
+Keep your existing member login and groups. The same account can participate
+in one group call at a time, across browser tabs, phones and laptops.
+If you see an already-in-call message, use Leave on the first device, then
+join the second call. End for everyone closes the first call for all members.
+A lost browser can take around 3 to 3.5 minutes to clear after the last
+heartbeat. Failed LiveKit disconnects can delay cleanup. Opening the original
+group allows a same-call rejoin. Calls in unrelated groups still work.
 
-STOP SHARING
-End the call first. Press Ctrl+C in the share.ps1 window FIRST, then
-Ctrl+C in team.ps1. Do not switch to local mode while the tunnel is active.
-The temporary URL changes on restart. A new team.ps1 generates a new code.
-Create a fresh group for each private test. Legacy group codes persist
-in PostgreSQL. Guest links are temporary. Guest sessions last up to 24 hours in the current tab.
+UPGRADE
+1. End calls. Stop share.ps1 first, then team.ps1 with Ctrl+C. Leave PostgreSQL running.
+2. Extract this ZIP into a fresh folder. Open call-service. Use the bundled JAR.
+   Java 21+, Cloudflare Tunnel and your current LiveKit Cloud project are needed.
+   The default PostgreSQL database is circleup_calls on localhost:5432, user postgres.
+   DB_URL and DB_USER override these defaults. Use a backup for important data.
+   Existing member accounts and groups remain. Skip step 4 if registered.
+   Stop all calls before upgrading. Startup keeps the most recently active
+   session for each user and marks older duplicates as left. Empty rooms
+   are closed. No history is deleted.
+   Only users upgrading from the old guest-only demo need new member accounts.
 
-TROUBLESHOOTING
-- Cannot run a .ps1 file? Check your Windows script policy. If the ZIP
-  was marked downloaded, review the scripts first. Use an approved
-  PowerShell setup on managed laptops. Do not disable security protections.
-- Cannot reach port 8081? Start team.ps1 first. Check the database and
-  make sure an older Spring Boot app is not running there.
-- No public URL? Check cloudflared --version, internet and firewall policy.
-  Quick Tunnels are temporary. If your device already has a cloudflared
-  configuration consult the Cloudflare Quick Tunnels documentation.
-- Camera unavailable? Open the HTTPS invite in a full browser, allow site
-  and OS permissions, and close other apps using the camera.
-- LiveKit error? Check the wss:// URL and matching project key and secret.
-  Confirm your project quota and try mobile data if Wi-Fi restricts WebRTC.
-- Call full? Wait for someone to leave. When a browser vanishes, a media
-  seat can take about 3 minutes plus cleanup time to become free.
-- For the old same-laptop test only, see README.md and use start.ps1.
+FIRST ACCOUNT
+3. In File Explorer, type powershell in the address bar inside call-service.
+   Run .\team.ps1 and enter the project URL, API key, secret and database password.
+   Wait for Started CallApplication. Leave this window open.
+4. Only on the first run, open the entire private http://localhost:8081/#first=...
+   link printed in that window on this laptop. Never share the setup URL.
+   Create a username and a unique demo password of at least 12 characters.
+   Close this tab. The setup link stops working after the first account is created.
+   Future runs skip this step, even though the script prints a fresh link.
 
-IF START CALL FAILS
-- Stop the OLD share.ps1 first, then the OLD team.ps1. Extract this build
-  into a fresh folder. Start team.ps1 here with the same database.
-- Before sharing, open another PowerShell in this folder. Run
-  .\check-start.ps1
-  Enter the team code when asked. It only talks to the local API.
-  This creates a test guest, group and short call and attempts to close it.
-  The check requests a real LiveKit room and token but uses no devices.
-  It does not delete existing groups. It leaves a record in call history.
-- If the test passes, try a local call in Chrome at http://127.0.0.1:8081.
-  For a real team invite, run share.ps1 and use its new HTTPS URL.
-- HTTP 424 means the backend reported a LiveKit failure. Read the second
-  status in the message or the LiveKit line in the team.ps1 window.
-  401/403: use a matching key and secret from the same LiveKit Cloud
-  project as the wss:// URL. Check the laptop clock. 429: check limits.
-  Connection/timeout: check the URL and test another network.
-- If local works but the tunnel gives HTML, restart share.ps1 and use
-  the fresh URL. Only share the error text. Never share request headers,
-  session tokens, the team code or API credentials.
+GROUP MEMBERSHIP
+5. In a second PowerShell in the same folder run .\share.ps1
+   Open the https://...trycloudflare.com URL in Chrome or Edge and sign in.
+   Use this public app URL for calls. The wss:// LiveKit URL stays in server setup.
+6. Create a group and click Invite members. Share the entire link including #member=
+   privately with your group. It can be reused for up to 24 hours from generation
+   or until the backend stops. Anyone with it can sign up, see group members and
+   history, make calls and invite others. Only use trusted testers.
+7. Each person opens the invitation in Chrome on Android or Safari on iPhone.
+   Create an individual account or use I already have an account. If already signed
+   in, choose Join group. A member can belong to multiple groups.
+   Registration via the invitation adds the group. No new invitation per call.
 
-RECOVERY UPDATE
-- After ending your test, stop the previous tunnel first, then Spring Boot.
-  Extract this ZIP in a new directory. Run .\team.ps1 and then .\share.ps1
-  in separate terminals. Keep the existing PostgreSQL database and working
-  LiveKit credentials. Use the new public URL, team code and invitation.
-- share.ps1 selects HTTP/2 over IPv4 to try avoiding IPv6 timeouts. If
-  IPv4 is unavailable, remove --edge-ip-version 4 from its final line.
-- During an outage the API warning and the LiveKit connection status are
-  independent. Login and room controls depend on the API. The warning
-  clears once the affected requests succeed. An outage over 3 minutes
-  may still cause a session to expire. A new invite may be required.
-- If interruptions persist, test from a different network on the host
-  laptop. Keep the laptop awake. For a failed 530 request in Chrome's
-  Network tab, check Response for the Cloudflare 1xxx code. Share only
-  that code and the time, never tokens, request headers or team codes.
-- Use headphones. Turn up laptop output volume and unmute only the
-  speaker's microphone. Test in both directions, then test video.
+TEST GROUP CALLS IN BOTH DIRECTIONS
+8. Stay signed in on both devices, with CircleUp open in the foreground.
+   Tap Enable ringtone if shown. Use headphones. On the laptop choose the group,
+   choose Audio, keep Use LiveKit media checked, and press Start call.
+   On the phone wait a few seconds for the banner. Accept and allow microphone.
+   The camera starts off for incoming answers. Try Start video and Stop video.
+9. End for everyone from the laptop. Stay on Your groups on the laptop.
+   Start a new call from the phone. Decline on laptop, then open the group
+   and tap Join call to join late. End for everyone from the phone.
+10. End calls and stop share.ps1 before team.ps1. To restart, repeat steps 3 and 5.
+    Share the new public base address with returning members. Sign in again at the
+    new address. Group memberships remain in PostgreSQL.
+
+LIMITS
+The browser checks for calls about every three seconds while idle. A prompt lasts
+35 seconds for group calls. Group Decline silences that call on this page. Refreshing
+can show it again. Ring sound depends on browser permissions and interaction.
+Closed, sleeping or background browsers cannot reliably ring. There is no push
+service. End active calls before shutting down. Quick Tunnel URLs change.
+Sign out on shared computers. The browser session lasts up to seven days on
+the same address. No password recovery, member removal or verified identities.
+This version is for private testing. Do not expose the standalone guest mode.

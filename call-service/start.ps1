@@ -13,7 +13,7 @@ if (-not $env:LIVEKIT_URL) {
     $env:LIVEKIT_API_KEY = 'devkey'
     $env:LIVEKIT_API_SECRET = 'secret'
 }
-if (-not $env:CIRCLEUP_TEAM_CODE) { Write-Host 'Open http://127.0.0.1:8081 after Spring Boot starts. Press Ctrl+C to stop.' }
+if (-not $env:CIRCLEUP_MEMBERS) { Write-Host 'Open http://127.0.0.1:8081 after Spring Boot starts. Press Ctrl+C to stop.' }
 try {
     if (Test-Path './target/call-service-0.1.0.jar') {
         java -jar ./target/call-service-0.1.0.jar

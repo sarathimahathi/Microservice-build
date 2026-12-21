@@ -26,12 +26,16 @@ public class GuestLinks {
         return key;
     }
 
-    public Entry enter(UUID key, String name) {
+    public UUID resolve(UUID key) {
         Link link=key==null ? null : links.get(key);
         if(link==null || !link.until().isAfter(Instant.now()))
             throw new ResponseStatusException(GONE,"This guest link expired. Ask for a new invitation.");
+        return link.invite();
+    }
+    public Entry enter(UUID key, String name) {
+        UUID invite=resolve(key);
         var guest=directory.register(name);
-        var group=directory.join(guest.id(),link.invite());
+        var group=directory.join(guest.id(),invite);
         passes.put("Bearer "+guest.token(),Instant.now().plus(Duration.ofHours(24)));
         return new Entry(guest,new DemoDirectory.Group(group.id(),group.name(),null));
     }

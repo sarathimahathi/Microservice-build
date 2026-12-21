@@ -1,11 +1,10 @@
-# Checks for guest links and in-call video
+# Verification of the private-call build
 
-The Java 21 compiler and Vite production build passed. The included Spring Boot JAR contains the updated classes and React assets. The database schema is unchanged.
+- Java 21 compilation and React production build passed.
+- 18 JUnit tests passed using Spring Boot and PostgreSQL 17.5. They cover direct and group sessions, admission races, privacy, duplicate joins, signed tokens, expiry using a future verification clock, webhook validation and reconnect handling. LiveKit RoomService was simulated.
+- The packaged JAR started with PostgreSQL and applied both Flyway migrations. Newman ran all 23 requests in CircleUp.postman_collection.json. All 25 assertions passed.
+- Two Chromium sessions ran frontend/direct.mjs --api using a desktop and a phone-sized viewport. They tested creating a group, private dialing, accepting, mute, unmute, hang-up and persisted history.
+- Two signed-in Chromium sessions on local HTTPS ran frontend/private-members.mjs in API-only mode. They verified registration, group invitations, decline, redial, acceptance and leaving. The member test needs a fresh test database, CIRCLEUP_FIRST, CHROME_PATH and MEMBER_ORIGIN set to the HTTPS app origin. Use TEST_LOCAL_TLS=true only with a local disposable test certificate.
+- The test host prevented the local LiveKit server from opening its network interfaces. Actual audio, video, ringtone playback, LiveKit Cloud callback delivery, Windows PowerShell and the public tunnel remain unverified. Do not use production credentials or data for these checks.
 
-All 10 integration tests passed using PostgreSQL. They cover joining, muting, ending calls, database history, concurrent joins, rejecting participant 16, guest registration, group isolation, invalid guest links, restricted guest permissions, provider errors and media session cleanup. Tokens for both starting modes were verified to allow the microphone and camera. Room administration was simulated.
-
-Chromium ran against the packaged application in team mode on loopback. The desktop and phone-sized pages tested host login, a guest entering with a link and name, the incoming call prompt, joining, muting, ending, history and separate groups. This test used API-only mode.
-
-The recovery test simulated a dropped heartbeat and a media connection. It checked that the warning cleared and video could switch on and off with one call start and one token request.
-
-Real LiveKit Cloud playback, device permissions, Windows scripts, a public Cloudflare tunnel and 15 simultaneous media streams still need testing on your setup. Follow START-HERE.txt.
+For the Java suite, set TEST_DB_URL, DB_USER and DB_PASSWORD for a disposable database, then run mvn test. Without TEST_DB_URL the database tests are skipped.

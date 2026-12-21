@@ -18,7 +18,7 @@ public class CallController {
         this.calls = calls;
     }
 
-    public record StartRequest(Call.Type type) {}
+    public record StartRequest(Call.Type type, Long recipientId) {}
     public record MuteRequest(Boolean muted) {}
 
     @ModelAttribute("user")
@@ -38,7 +38,7 @@ public class CallController {
     @ResponseStatus(HttpStatus.CREATED)
     public Call start(@PathVariable long groupId, @ModelAttribute("user") long user,
                       @RequestBody StartRequest request) {
-        return calls.start(groupId, user, request.type());
+        return calls.start(groupId, user, request.type(),request.recipientId());
     }
 
     @GetMapping("/calls/{id}")
@@ -49,6 +49,11 @@ public class CallController {
     @PostMapping("/calls/{id}/join")
     public Call join(@PathVariable UUID id, @ModelAttribute("user") long user) {
         return calls.join(id, user);
+    }
+
+    @PostMapping("/calls/{id}/decline")
+    public Call decline(@PathVariable UUID id,@ModelAttribute("user") long user) {
+        return calls.decline(id,user);
     }
 
     @PatchMapping("/calls/{id}/mute")
@@ -71,8 +76,8 @@ public class CallController {
     }
 
     @GetMapping("/groups/{groupId}/calls")
-    public java.util.List<Call> history(@PathVariable long groupId) {
-        return calls.history(groupId);
+    public java.util.List<Call> history(@PathVariable long groupId,@ModelAttribute("user") long user) {
+        return calls.history(groupId,user);
     }
 
     @PostMapping("/calls/{id}/token")

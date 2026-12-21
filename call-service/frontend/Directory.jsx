@@ -3,8 +3,7 @@ import {AudioLines,ArrowRight,Users,Plus} from 'lucide-react'
 
 export async function request(token,path,method='GET',body,timeout=25000) {
   const headers={'Content-Type':'application/json',Accept:'application/json'}
-  const code=sessionStorage.getItem('teamCode')
-  if(code) headers['X-Team-Code']=code
+  headers['X-Circle-App']='1'
   if(token) headers.Authorization='Bearer '+token
   const label=method+' '+path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/ig,'{id}')
   let r,text
@@ -25,6 +24,7 @@ export async function request(token,path,method='GET',body,timeout=25000) {
       : 'Check the Spring Boot window and make sure the correct app is running.'
     throw Error(label+' • HTTP '+r.status+' • Received '+kind+'. '+hint)
   }
+  if(r.status===409&&data?.message?.startsWith("You’re already"))throw Error(data.message)
   if(!r.ok)throw Object.assign(new Error(label+' • HTTP '+r.status+' • '+(data?.message||data?.error||'Request failed')),{status:r.status})
   return data
 }
