@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { MapPin } from "lucide-react";
-import { api, nativeMessage, startBackground, type Group } from "./api";
+import { api, nativeMessage, startBackground } from "./api";
 type Point = { lat: number; lng: number; until: number };
 function MapView({ points }: { points: Record<string, Point> }) {
   const target = useRef<HTMLDivElement>(null);
@@ -51,12 +51,12 @@ function MapView({ points }: { points: Record<string, Point> }) {
     </>
   );
 }
-export function GroupTools({ g }: { g: Group }) {
+export function LocationTools({ peer }: { peer: string }) {
   const [tab, set] = useState("");
   const [sharing, share] = useState(0);
   const [points, locate] = useState<Record<string, Point>>({});
   const [error, warn] = useState("");
-  const path = "location/" + g.id;
+  const path = "location/" + peer;
   function refresh() {
     api<typeof points>(path)
       .then(locate)
@@ -75,10 +75,10 @@ export function GroupTools({ g }: { g: Group }) {
     if (
       window.ReactNativeWebView &&
       confirm(
-        "Allow location updates in the background while this group stays open?",
+        "Allow location updates in the background while this view stays open?",
       )
     ) {
-      startBackground(g.id, sharing).catch(() => share(0));
+      startBackground(peer, sharing).catch(() => share(0));
     }
     let stopped = false,
       last = 0;
@@ -97,7 +97,7 @@ export function GroupTools({ g }: { g: Group }) {
                 lat: coords.latitude,
                 lng: coords.longitude,
                 until: sharing,
-              });
+              }).then(refresh);
           })
           .catch((e) => {
             warn(e.message);
@@ -138,8 +138,8 @@ export function GroupTools({ g }: { g: Group }) {
               <button onClick={() => set("")}>Close</button>
             </header>
             <p>
-              Shares while this group is open. Map tiles come from
-              OpenStreetMap.
+              Sharing stops when you leave this view or the timer expires. Map
+              tiles come from OpenStreetMap.
             </p>
             {sharing ? (
               <button onClick={() => share(0)}>Stop sharing</button>

@@ -15,14 +15,14 @@ try {
         if($LASTEXITCODE -eq 0){break}
         Start-Sleep 1
     }
-    foreach($item in @('groups','identity')){
+    foreach($item in @('identity')){
         $dump="/tmp/$name-$item.dump"
         Invoke-CircleDocker compose exec -T postgres pg_dump -U postgres -Fc -f $dump $item
         Invoke-CircleDocker compose cp "postgres:$dump" "$folder/$item.dump"
         Invoke-CircleDocker cp "$folder/$item.dump" "${name}:/tmp/file.dump"
         Invoke-CircleDocker exec $name createdb -U postgres $item
         Invoke-CircleDocker exec $name pg_restore -U postgres --no-owner --no-acl --exit-on-error -d $item /tmp/file.dump
-        $table = @{groups='circles';identity='user_entity'}[$item]
+        $table = @{identity='user_entity'}[$item]
         $sql = "select count(*) from $table"
         $before=Invoke-CircleDocker compose exec -T postgres psql -U postgres -d $item -Atc $sql
         $after=Invoke-CircleDocker exec $name psql -U postgres -d $item -Atc $sql

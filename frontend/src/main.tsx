@@ -1,300 +1,89 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  ArrowLeft,
-  Info,
-  LogOut,
-  MessageCircle,
-  MessageSquarePlus,
-  Search,
-  Settings,
-  Users,
-  X,
-} from "lucide-react";
-import { api, login, logout, me, type Group } from "./api";
-import { Management, Registration, Actions, Inbox } from "./Management";
-import { GroupTools } from "./Tools";
+import { LogOut, UserRound } from "lucide-react";
+import { login, logout, me } from "./api";
+import { LocationTools } from "./Tools";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 
-const invite = new URLSearchParams(location.search).get("join");
-const icons = ["🌴", "⚽", "🏡", "🎨", "🪴", "🎓", "📚"];
-function Avatar({ g }: { g: Group }) {
-  return (
-    <span className="avatar">
-      {icons[Number(g.id)] || g.name[0].toUpperCase()}
-    </span>
-  );
-}
-
 function App() {
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [id, select] = useState("");
-  const [register, need] = useState(false);
-  const [query, search] = useState("");
-  const [panel, open] = useState(invite ? "Join group" : "");
-  const [error, warn] = useState("");
-  const [mobile, focus] = useState(false);
-  const current = useRef("");
-  const g = groups.find((item) => item.id === id);
-  const ready = !!g && g.members.length >= (g.rules?.minimum || 1);
-  function choose(next: string) {
-    current.current = next;
-    select(next);
-    open("");
-    focus(true);
-    warn("");
-  }
-  async function load() {
-    const list = await api<Group[]>("groups");
-    setGroups(list);
-    if (!list.some((item) => item.id === current.current)) {
-      current.current = list[0]?.id || "";
-      select(current.current);
-    }
-  }
-  useEffect(() => {
-    load().catch((e) =>
-      e.message === "Registration required" ? need(true) : warn(e.message),
-    );
-    const timer = setInterval(
-      () =>
-        load().catch((e) => {
-          setGroups([]);
-          warn(e.message);
-        }),
-      10000,
-    );
-    return () => clearInterval(timer);
-  }, []);
-  async function submit(form: FormData) {
-    const group = await api<Group>(
-      panel === "New group"
-        ? "groups"
-        : "groups/join/" + encodeURIComponent(invite!),
-      "POST",
-      { name: String(form.get("body") || "").trim() },
-    );
-    history.replaceState({}, "", "/");
-    await load();
-    choose(group.id);
-  }
-  function manage(action: string, method: string) {
-    if (!confirm("Confirm this membership change?")) return;
-    api("groups/" + id + "/" + action, method)
-      .then(load)
-      .then(() => open(""))
-      .catch((e) => warn(e.message));
-  }
-  if (register) return <Registration done={() => location.reload()} />;
+  const [peer, select] = useState(me.uid);
+  const [input, setInput] = useState("");
   return (
-    <div className={"app " + (mobile && g ? "focused" : "")}>
+    <div className="app focused">
       <nav>
-        <MessageCircle fill="#128c65" color="#128c65" size={31} />
-        <button
-          title="Groups"
-          onClick={() => {
-            focus(false);
-            open("");
-          }}
-        >
-          <MessageCircle />
-        </button>
-        <button title="New group" onClick={() => open("New group")}>
-          <Users />
-        </button>
-        <a title="Admin" href="/admin.html">
-          <Settings />
-        </a>
-        <button title="Sign out" onClick={logout}>
-          <LogOut />
-        </button>
+        <UserRound />
         <span className="self">{me.name[0].toUpperCase()}</span>
       </nav>
       <aside>
-        <Inbox reload={load} />
         <header>
           <h1>CircleUp</h1>
-          <small>{me.name}</small>
-          <button title="New group" onClick={() => open("New group")}>
-            <MessageSquarePlus />
+        </header>
+        <div className="row active">
+          <UserRound />
+          <strong>{me.name}</strong>
+        </div>
+      </aside>
+      <article>
+        <header>
+          <strong className="title">CircleUp · {me.name}</strong>
+          <button onClick={logout}>
+            <LogOut />
+            Sign out
           </button>
         </header>
-        <div className="search">
-          <Search size={18} />
-          <input
-            placeholder="Search groups"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-          />
-        </div>
-        <h3>Groups</h3>
-        {groups
-          .filter((item) =>
-            item.name.toLowerCase().includes(query.toLowerCase()),
-          )
-          .map((item) => {
-            return (
-              <button
-                key={item.id}
-                className={"row " + (item === g ? "active" : "")}
-                onClick={() => choose(item.id)}
-              >
-                <Avatar g={item} />
-                <div>
-                  <strong>{item.name}</strong>
-                  <small>{item.members.length} members</small>
-                </div>
-              </button>
-            );
-          })}
-        {!groups.length && (
-          <button className="primary" onClick={() => open("New group")}>
-            Create your first group
-          </button>
-        )}
-      </aside>
-      {g ? (
-        <article>
-          <header>
-            <button className="back" onClick={() => focus(false)}>
-              <ArrowLeft />
-            </button>
-            <Avatar g={g} />
-            <button className="title" onClick={() => open("Group info")}>
-              <strong>{g.name}</strong>
-              <small>{g.members.map((m) => m.name).join(", ")}</small>
-            </button>
-            <button title="Group info" onClick={() => open("Group info")}>
-              <Info />
-            </button>
-          </header>
-          {ready && g.rules?.pins ? (
-            <GroupTools key={g.id} g={g} />
-          ) : (
-            <div className="tools">
-              {ready
-                ? "Location sharing disabled"
-                : "Invite more people to activate this group"}
-            </div>
-          )}
-          <div className="thread">
-            <div className="day">Group members</div>
-            {g.members.map((m) => (
-              <div
-                key={m.uid}
-                className={m.uid === me.uid ? "bubble mine" : "bubble"}
-              >
-                {m.name}
-                {m.uid === me.uid ? " (you)" : ""}
-                {m.uid === g.owner ? " · Owner" : ""}
-              </div>
-            ))}
+        <LocationTools key={peer} peer={peer} />
+        <div className="thread">
+          <div className="bubble">
+            <b>My Keycloak ID</b>
+            <code data-testid="subject">{me.uid}</code>
           </div>
-        </article>
-      ) : (
-        <main>Select or create a group</main>
-      )}
-      {panel && (
-        <div className="overlay">
-          <section>
-            <header>
-              <h2>{panel}</h2>
+          <div className="bubble">
+            <b>Live location</b>
+            {peer === me.uid
+              ? "Private view. Only you can see your point."
+              : "Sharing target: " + peer}
+            <p>
+              Exchange IDs with someone you trust. Both people enter the other
+              person's ID to view the same map. Choose a duration on Live map to
+              start sharing your own location.
+            </p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                select(input.trim().toLowerCase());
+              }}
+            >
+              <input
+                aria-label="Contact ID"
+                placeholder="Contact ID"
+                required
+                pattern="[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+              />
+              <button className="primary">Select contact</button>
+            </form>
+            {peer !== me.uid && (
               <button
                 onClick={() => {
-                  open("");
-                  if (invite) history.replaceState({}, "", "/");
+                  select(me.uid);
+                  setInput("");
                 }}
               >
-                <X />
+                Return to private view
               </button>
-            </header>
-            {panel === "Group info" && g ? (
-              <>
-                <Actions id={g.id} owner={g.owner} />
-                {g.invite && (
-                  <>
-                    <input
-                      aria-label="Invitation"
-                      readOnly
-                      value={location.origin + "/?join=" + g.invite}
-                    />
-                    <button
-                      onClick={() =>
-                        navigator.clipboard
-                          .writeText(location.origin + "/?join=" + g.invite)
-                          .then(() => warn("Invite link copied"))
-                          .catch((e) => warn(e.message))
-                      }
-                    >
-                      Copy invite link
-                    </button>
-                  </>
-                )}
-                {g.members.map((m) => (
-                  <p key={m.uid}>
-                    {m.name} {m.uid === g.owner ? "· Owner" : ""}
-                    {m.uid !== g.owner && g.owner === me.uid && (
-                      <>
-                        <button onClick={() => manage("owner/" + m.uid, "PUT")}>
-                          Make owner
-                        </button>
-                        <button
-                          onClick={() => manage("members/" + m.uid, "DELETE")}
-                        >
-                          Remove
-                        </button>
-                      </>
-                    )}
-                    {m.uid === me.uid && g.owner !== me.uid && (
-                      <button
-                        onClick={() => manage("members/" + m.uid, "DELETE")}
-                      >
-                        Leave
-                      </button>
-                    )}
-                  </p>
-                ))}
-              </>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  submit(new FormData(e.currentTarget)).catch((e) =>
-                    warn(e.message),
-                  );
-                }}
-              >
-                {panel !== "Join group" && (
-                  <input
-                    required
-                    pattern=".*\S.*"
-                    name="body"
-                    placeholder={panel === "New group" ? "Group name" : "Title"}
-                    maxLength={60}
-                  />
-                )}
-                <button className="primary">{panel}</button>
-              </form>
             )}
-          </section>
+          </div>
         </div>
-      )}
-      {error && (
-        <button className="alert" onClick={() => warn("")}>
-          {error} <X size={16} />
-        </button>
-      )}
+      </article>
     </div>
   );
 }
+
 const root = createRoot(document.getElementById("root")!);
 login()
-  .then(() =>
-    root.render(location.pathname === "/admin.html" ? <Management /> : <App />),
-  )
-  .catch((e) =>
-    root.render(
-      <main>Sign-in failed. Check Keycloak and reload. {String(e)}</main>,
-    ),
+  .then(() => root.render(<App />))
+  .catch(() =>
+    root.render(<main>Sign-in failed. Check Keycloak and reload.</main>),
   );

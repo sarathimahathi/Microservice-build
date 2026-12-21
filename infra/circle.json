@@ -54,12 +54,10 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": [
         "http://localhost:9080/swagger-ui/oauth2-redirect.html",
-        "http://localhost:8082/swagger-ui/oauth2-redirect.html",
         "http://localhost:8084/swagger-ui/oauth2-redirect.html"
       ],
       "webOrigins": [
         "http://localhost:9080",
-        "http://localhost:8082",
         "http://localhost:8084"
       ],
       "attributes": {

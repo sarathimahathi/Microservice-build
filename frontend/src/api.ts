@@ -1,23 +1,5 @@
 import Keycloak from "keycloak-js";
 
-export type Rules = {
-  capacity: number;
-  pins: boolean;
-  minimum?: number;
-  registerMin?: number;
-  registerMax?: number;
-  joinMin?: number;
-  joinMax?: number;
-};
-export type Member = { uid: string; name: string };
-export type Group = {
-  id: string;
-  name: string;
-  owner: string;
-  invite: string | null;
-  members: Member[];
-  rules?: Rules;
-};
 export const me = { uid: "me", name: "You" };
 const auth = new Keycloak({
   url: "http://localhost:8180",
@@ -45,10 +27,10 @@ declare global {
 export function nativeMessage(data: object) {
   window.ReactNativeWebView?.postMessage(JSON.stringify(data));
 }
-export async function startBackground(group: string, until: number) {
+export async function startBackground(peer: string, until: number) {
   if (!window.ReactNativeWebView) return;
   await auth.updateToken(30);
-  nativeMessage({ type: "start", group, until, token: auth.token });
+  nativeMessage({ type: "start", peer, until, token: auth.token });
 }
 export function logout() {
   return auth.logout({ redirectUri: location.origin + "/" });
@@ -73,9 +55,6 @@ export async function api<T>(
       (
         {
           403: "Access denied or feature disabled",
-          409: "Group is full",
-          428: "Registration required",
-          404: "Invite not found",
           400: "Check your input",
         } as Record<number, string>
       )[response.status] || "Request failed (" + response.status + ")",

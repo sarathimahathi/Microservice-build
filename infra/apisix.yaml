@@ -1,17 +1,4 @@
 routes:
-  - id: 1
-    uris: ["/api/groups", "/api/groups/*"]
-    plugins:
-      limit-count:
-        count: 300
-        time_window: 60
-        key: remote_addr
-        policy: local
-        rejected_code: 429
-    upstream:
-      type: roundrobin
-      nodes:
-        "groups:8082": 1
   - id: 3
     uri: "/api/location/*"
     plugins:
@@ -25,24 +12,22 @@ routes:
       type: roundrobin
       nodes:
         "location:8084": 1
-  # The shared UI uses the Groups web assets. Each service generates its own spec.
   - id: 5
-    uris: ["/swagger.html", "/swagger-ui/*"]
+    uris: ["/swagger-ui.html", "/swagger-ui/*", "/v3/api-docs", "/v3/api-docs/*"]
     methods: ["GET", "HEAD"]
     upstream:
       type: roundrobin
       nodes:
-        "groups:8082": 1
+        "location:8084": 1
   - id: 6
-    uri: /docs/groups
-    methods: ["GET", "HEAD"]
+    uri: /swagger.html
     plugins:
-      proxy-rewrite:
-        uri: /v3/api-docs
+      redirect:
+        uri: /swagger-ui/index.html
     upstream:
       type: roundrobin
       nodes:
-        "groups:8082": 1
+        "location:8084": 1
   - id: 8
     uri: /docs/location
     methods: ["GET", "HEAD"]
