@@ -44,23 +44,31 @@ START EACH TEST
    Leave BOTH windows running and keep your laptop awake.
 6. Open that HTTPS address in Chrome or Edge on your laptop.
    Enter the team code and your name. Continue, create a new group,
-   choose Audio or Video, leave Use LiveKit media checked and Start call.
-   Allow microphone and camera permissions. You should see 1/15.
-7. Click Copy invite. Send the complete copied link (including #invite=)
-   privately to your teammates. Send the team code separately.
-   Do not send a localhost link, PostgreSQL password or LiveKit secret.
-   The invitation is reusable and grants access to the group's history.
+   select Audio, keep Use LiveKit media checked and click Start call.
+   Allow microphone access. You should see 1/15.
+7. Click Copy guest link and send the full link including #guest= privately.
+   Keep the team code and LiveKit credentials on your laptop.
+   Anyone with this reusable link can see the group members and call
+   history, join the call or start a new one. It expires 24 hours after
+   creation or when the server stops. A guest session has its own 24-hour
+   limit. Closing the tab loses that profile. Open a fresh link to rejoin.
 
 ON A PHONE OR A SECOND LAPTOP
-8. Open the invitation in Chrome on Android, Safari on iPhone or a desktop
-   browser. Avoid in-app message previews. Enter the team code and a name.
-   Continue > Join group > Join call. Keep LiveKit media checked.
-   If the invite was cut off, choose Join and paste the complete link.
-9. Use headphones. Keep the browser in the foreground. Say a different
-   sentence from each device and check each can hear the other. Check
-   live video both ways. Test Mute, Unmute, Stop video and Start video.
-   Tap Play sound if prompted. Leave and rejoin. Use End for everyone
-   as host and verify both screens return to the lobby.
+8. Open the copied link in Chrome on Android, Safari on iPhone or a
+   desktop browser. Enter a display name and tap Open group. Tap Join call
+   and grant microphone access. Leave the camera checkbox off for audio.
+   A team code prompt means you may have opened the bare Cloudflare URL.
+   Ask the host to resend the complete link.
+9. Use headphones. Speak from each device. On the laptop click Start video
+   and allow camera access. The phone should see you without turning on its
+   own camera. On the phone tap Start video too. Tap Stop video on each
+   device. Audio should continue, the timer should keep running and there
+   should be one call in history after it ends, labelled by starting mode.
+   Test Mute and Unmute. Tap Play sound if prompted. Leave and rejoin.
+   Use End for everyone as host. Keep the guest tab in the group lobby.
+   Start another call on the laptop. The phone should display Incoming
+   group call. No new invite is needed while that session stays active.
+   Closed tabs and other groups receive no push notifications.
 10. A second group can call independently. In pgAdmin, use check.sql
     to verify joined_at, left_at and ended_at.
 
@@ -74,8 +82,8 @@ STOP SHARING
 End the call first. Press Ctrl+C in the share.ps1 window FIRST, then
 Ctrl+C in team.ps1. Do not switch to local mode while the tunnel is active.
 The temporary URL changes on restart. A new team.ps1 generates a new code.
-Create a fresh group for each private test. Old group invitations persist
-in your database. Guest sessions last up to 24 hours in the current tab.
+Create a fresh group for each private test. Legacy group codes persist
+in PostgreSQL. Guest links are temporary. Guest sessions last up to 24 hours in the current tab.
 
 TROUBLESHOOTING
 - Cannot run a .ps1 file? Check your Windows script policy. If the ZIP

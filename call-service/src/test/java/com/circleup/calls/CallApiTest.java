@@ -22,7 +22,7 @@ class CallApiTest {
     private static com.sun.net.httpserver.HttpServer mock;
     private static final java.util.List<String> actions = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    static final String[] auth = new String[17];
+    static final String[] auth = new String[18];
     @BeforeAll
     static void start() throws Exception {
         String url = System.getenv("TEST_DB_URL");
@@ -147,7 +147,7 @@ class CallApiTest {
         assertEquals("2",jwt.getSubject());
         var grant = jwt.getClaim("video").asMap();
         assertEquals("circleup-"+path.substring(7),grant.get("room"));
-        assertEquals(java.util.List.of("microphone"),grant.get("canPublishSources"));
+        assertEquals(java.util.List.of("microphone","camera"),grant.get("canPublishSources"));
         assertNull(grant.get("roomAdmin"));
         request("POST",path+"/heartbeat",2,"",204);
         request("POST",path+"/leave",2,"",200);
@@ -215,5 +215,19 @@ class CallApiTest {
             }
         } finally { providerStatus=200; }
         request("POST",path+"/leave",1,"",200);
+    }
+
+    @Test
+    void guestLinkOnlyOpensInvitedGroup() throws Exception {
+        request("POST","/demo/groups/11/link",2,"",403);
+        String link=request("POST","/demo/groups/11/link",1,"",200).required("link").asText();
+        var entry=request("POST","/demo/enter",0,"{\"link\":\""+link+"\",\"name\":\"Friend\"}",200);
+        assertTrue(entry.path("group").path("invite").isNull());
+        auth[17]="Bearer "+entry.required("guest").required("token").asText();
+        request("GET","/groups/11/calls",17,"",200);
+        request("GET","/groups/20/calls",17,"",403);
+        request("POST","/demo/groups",17,"{\"name\":\"Another\"}",403);
+        request("POST","/demo/groups/11/link",17,"",403);
+        request("POST","/demo/enter",0,"{\"link\":\""+java.util.UUID.randomUUID()+"\",\"name\":\"Friend\"}",410);
     }
 }

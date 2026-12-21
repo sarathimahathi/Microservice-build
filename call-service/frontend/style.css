@@ -83,3 +83,6 @@ h1,.tag,.person,.record b{overflow-wrap:anywhere}
 .controls{gap:5px}.controls button{min-height:44px;padding:8px}
 input:not([type=checkbox]){font-size:16px}
 }
+.incoming{display:flex;gap:16px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.incoming b{display:flex;align-items:center;gap:9px;margin-bottom:4px}
+.incoming button{font-size:14px;padding:8px 15px}

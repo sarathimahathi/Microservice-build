@@ -13,10 +13,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class TeamAccess extends OncePerRequestFilter {
     private final String code;
+    private final GuestLinks links;
 
-    TeamAccess(@Value("${circleup.team-code}") String code, @Value("${livekit.url}") String url,
+    TeamAccess(GuestLinks links, @Value("${circleup.team-code}") String code, @Value("${livekit.url}") String url,
                @Value("${livekit.key}") String key, @Value("${livekit.secret}") String secret) {
         this.code = code;
+        this.links = links;
         if (!code.isEmpty() && (code.length()<12 || !url.matches("wss://[A-Za-z0-9.-]+(:[0-9]+)?/?")
                 || key.isBlank() || secret.isBlank() || "devkey".equals(key) || "secret".equals(secret))) {
             throw new IllegalArgumentException("Team mode needs a strong team code and a configured WSS LiveKit project");
@@ -38,7 +40,20 @@ public class TeamAccess extends OncePerRequestFilter {
         }
         boolean asset=req.getMethod().equals("GET") && (path.equals("/") || path.equals("/index.html")
                 || path.matches("/assets/[a-zA-Z0-9_.-]+"));
-        if (!code.isEmpty() && !asset) {
+        boolean enter = req.getMethod().equals("POST") && path.equals("/api/v1/demo/enter");
+        // Only the invited identity may use these routes. Controllers still check membership.
+        boolean limited = links.limited(req.getHeader("Authorization"));
+        boolean allowed = path.startsWith("/api/v1/calls/") ||
+                path.matches("/api/v1/groups/[0-9]+/calls") ||
+                (req.getMethod().equals("GET") && (path.equals("/api/v1/demo/groups")
+                    || path.matches("/api/v1/demo/groups/[0-9]+/members")));
+        if (limited && !allowed && !asset && !enter) {
+            res.setStatus(403);
+            res.setContentType("application/json");
+            res.getWriter().write("{\"message\":\"Guest access is limited to the invited group.\"}");
+            return;
+        }
+        if (!code.isEmpty() && !asset && !enter && !limited) {
             String supplied=req.getHeader("X-Team-Code");
             if (supplied==null || !MessageDigest.isEqual(code.getBytes(StandardCharsets.UTF_8),
                     supplied.getBytes(StandardCharsets.UTF_8))) {

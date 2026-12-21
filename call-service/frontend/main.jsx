@@ -25,6 +25,8 @@ function App({guest,selected,back,logout,setup}){
   const user=String(guest.id),group=String(selected.id)
   const [names,setNames]=useState({[user]:guest.name})
   const name=id=>names[id]||'Guest '+id
+  const [link,setLink]=useState(''),[dismissed,dismiss]=useState('')
+  const [ready,loaded]=useState(false),[joinVideo,setJoinVideo]=useState(false)
   const [invited,showInvite]=useState(false)
   const [live,L]=useState(params.get('mode')!=='api'),[video,V]=useState(true)
   const [list,H]=useState([]),[current,C]=useState(null),[busy,B]=useState(false)
@@ -38,8 +40,16 @@ function App({guest,selected,back,logout,setup}){
   const groupPath='/groups/'+group+'/calls'
   const valid=/^[1-9]\d{0,14}$/.test(group)
   const callPath=id=>'/calls/'+id
-  const guestUrl=location.origin+location.pathname+'?mode='+(live?'live':'api')+'#invite='+selected.invite
+  const guestUrl=location.origin+location.pathname+'?mode='+(live?'live':'api')+'#guest='+link
   const api=(path,method,body,timeout)=>request(guest.token,path,method,body,timeout)
+  useEffect(()=>{
+    if(guest.limited)return
+    let stopped=false
+    api('/demo/groups/'+group+'/link','POST').then(g=>{if(!stopped)setLink(g.link)})
+      .catch(()=>{if(!stopped)N('Could not prepare the guest link. Reload the lobby and retry.')})
+    return ()=>{stopped=true}
+  },[group,guest.token])
+  useEffect(()=>{setJoinVideo(false)},[active?.id])
   function reset(){
     const old=connection.current
     connection.current=null
@@ -56,7 +66,7 @@ function App({guest,selected,back,logout,setup}){
         const [entries,members]=await Promise.all([api(groupPath,'GET',null,9000),api("/demo/groups/"+group+"/members",'GET',null,9000)])
         if(cancelled)return
         failures=0
-        H(entries);setNames(members);O(false)
+        H(entries);setNames(members);O(false);loaded(true)
         if(current&&!busy){
           const c=entries.find(x=>x.id===current.id)
           if(!c?.active||!(user in c.mutedByUser)){reset();N('The call has ended.')}
@@ -117,7 +127,7 @@ function App({guest,selected,back,logout,setup}){
       if(live){
         const ticket=await api(path+'/token','POST')
         let connected
-        connected=await media.current.connect(ticket,c.type==='VIDEO',refresh,()=>{
+        connected=await media.current.connect(ticket,active?joinVideo:c.type==='VIDEO',refresh,()=>{
           if(connection.current!==connected)return
           reset();N('Media disconnected. Rejoin when ready.')
           api(path+'/leave','POST').catch(()=>{})
@@ -154,6 +164,8 @@ function App({guest,selected,back,logout,setup}){
   const people=Object.entries(current?.mutedByUser||{[user]:false}).map(([id,saved])=>
     [id,media.current?.tracks(room,id).muted??saved])
   const camera=room?.localParticipant.isCameraEnabled
+  const hasVideo=room ? camera || people.some(([id])=>media.current.tracks(room,id).camera) : current?.type==='VIDEO'
+  const incoming=active&&!current&&active.hostId!==+user&&!(user in active.mutedByUser)&&dismissed!==active.id
   const history=list.filter(x=>!x.active)
   const mode=live?'LiveKit':'API only'
   return <>
@@ -163,14 +175,20 @@ function App({guest,selected,back,logout,setup}){
       <small>CALLS / GROUP #{group}</small>
       <div className="row heading"><h1>{selected.name}</h1>
         <div className="actions">
-          {!current&&<button disabled={busy} onClick={back}>My groups</button>}
+          {!current&&<button disabled={busy} onClick={guest.limited?logout:back}>{guest.limited?'Sign out':'My groups'}</button>}
+          {!guest.limited&&link&&<>
           <button disabled={setup.team&&location.protocol!=='https:'} onClick={()=>run(async()=>{await navigator.clipboard.writeText(guestUrl);showInvite(true);setTimeout(()=>showInvite(false),2000)})}>
-            <Copy/>{invited?'Copied':'Copy invite'}</button>
-          <a href={guestUrl} target="_blank" rel="noopener noreferrer">Open guest tab <ArrowUpRight size={17}/></a>
+            <Copy/>{invited?'Copied':'Copy guest link'}</button>
+          <a href={guestUrl} target="_blank" rel="noopener noreferrer">Open guest tab <ArrowUpRight size={17}/></a></>}
         </div>
       </div>
       {setup.team&&location.protocol!=='https:'&&<div role="status">Open the public HTTPS address from share.ps1 before copying an invite.</div>}
       {(offline||beatFailed)&&<div role="status">CircleUp server connection interrupted. Retrying… {room?.state==='connected'?'LiveKit is still connected.':''}</div>}
+      {incoming&&<section className="incoming" role="status">
+        <div><b><Phone size={17}/> Incoming group call</b>
+        <p>{name(active.hostId)} is calling in {selected.name}. Choose whether to share video before joining.</p></div>
+        <button onClick={()=>dismiss(active.id)}>Dismiss</button>
+      </section>}
       {notice&&<div role="status">{notice}</div>}
       <div className="layout">
         <section className="stage">
@@ -180,14 +198,16 @@ function App({guest,selected,back,logout,setup}){
             <Tile name={name} key={id} id={id} muted={m} room={room} media={media.current} user={user} preview={!current}/>)}</div>
           {current&&<div className="controls">
             <button disabled={busy} onClick={()=>run(mute)}>{muted?<MicOff/>:<Mic/>}{muted?'Unmute':'Mute'}</button>
-            {room&&current.type==='VIDEO'&&<button disabled={busy} onClick={()=>run(async()=>{await room.localParticipant.setCameraEnabled(!camera);refresh()})}>
+            {room&&<button disabled={busy} onClick={()=>run(async()=>{try{await room.localParticipant.setCameraEnabled(!camera)}catch(e){
+                throw Error('Camera could not switch. Check permissions and close other camera apps. Your audio call is still open.')
+              }finally{refresh()}})}>
               {camera?<Video/>:<VideoOff/>}{camera?'Stop video':'Start video'}</button>}
             {sound&&room&&<button onClick={()=>run(()=>room.startAudio())}><Volume2/>Play sound</button>}
             <button className="red" disabled={busy} onClick={()=>run(()=>exit('leave'))}><PhoneOff/>Leave</button>
           </div>}
         </section>
         <aside>{current?<><h2><Users/> Participants · {people.length}/{setup.capacity}</h2>
-          <p>{mode} · {current.type.toLowerCase()} call</p>
+          <p>{mode} · {hasVideo?'video':'audio'} call</p>
           {people.map(([id,m])=><div className="row person" key={id}>{name(id)} {+id===current.hostId?' · Host':''}{m?<MicOff/>:<Mic/>}</div>)}
           <button onClick={()=>run(async()=>{await navigator.clipboard.writeText(current.id);K(true);setTimeout(()=>K(false),1800)})}>{copied?<Check/>:<Copy/>}{copied?'Copied':'Copy call ID'}</button>
           {current.hostId===+user&&<button className="red" disabled={busy} onClick={()=>run(()=>exit('end'))}>End for everyone</button>}
@@ -196,13 +216,14 @@ function App({guest,selected,back,logout,setup}){
           <p>{guest.name} · Guest #{user} · {Object.keys(names).length} group member(s)</p>
           {active?<p>{name(active.hostId)} started a {active.type.toLowerCase()} call · {Object.keys(active.mutedByUser).length}/{setup.capacity}</p>:
           <div className="switch">{[false,true].map(v=><button key={String(v)} aria-pressed={v===video} disabled={busy} onClick={()=>V(v)}>{v?<Video/>:<Phone/>}{v?'Video':'Audio'}</button>)}</div>}
+          {active&&live&&<label className="toggle"><input type="checkbox" checked={joinVideo} disabled={busy} onChange={e=>setJoinVideo(e.target.checked)}/>Join with my camera on</label>}
           <label className="toggle"><input type="checkbox" checked={live} disabled={busy} onChange={e=>L(e.target.checked)}/>Use LiveKit media</label>
-          <p>{live?'Allow microphone and camera access when prompted.':'API only · No sound or video. Test room controls and storage.'}</p>
-          <button className="primary" disabled={busy||!valid||offline||full} onClick={()=>run(enter)}>{busy?'Connecting…':full?'Call full':active?'Join call':'Start call'} <ArrowUpRight/></button>
+          <p>{live?((active?joinVideo:video)?'You will join with microphone and camera on.':'Microphone on, camera off. Use Start video at any time.'):'API only · No sound or video. Test room controls and storage.'}</p>
+          <button className="primary" disabled={!ready||busy||!valid||offline||full} onClick={()=>run(enter)}>{!ready?'Checking room…':busy?'Connecting…':full?'Call full':active?'Join call':'Start call'} <ArrowUpRight/></button>
           {active&&active.hostId===+user&&<button disabled={busy} onClick={()=>run(async()=>{await api(callPath(active.id)+'/end','POST');H([])})}>Close existing room</button>}
         </>}</aside>
       </div>
-      <section className="history"><h2><History/> Recent calls</h2>
+      <section className="history"><h2><History/> Recent calls · starting mode</h2>
         {!history.length&&<p>Ended calls for this group will appear here.</p>}
         {history.map(c=><div className="row record" key={c.id}><i>{c.type==='VIDEO'?<Video/>:<Phone/>}</i>
           <b>{name(c.hostId)} · {c.type==='VIDEO'?'Video':'Audio'}</b><span>{new Date(c.startedAt).toLocaleString()}</span>

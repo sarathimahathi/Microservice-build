@@ -1,3 +1,7 @@
+## Guest links and switching cameras
+
+Follow START-HERE.txt for Windows. A private guest link grants access to one group including its history. Links and guest passes are held in memory for up to 24 hours each. Restarting team mode invalidates them. Any participant can enable or disable their own camera during a LiveKit call. The stored type records how the call began. No database migration is required.
+
 # CircleUp · Call Service
 
 **Calling from different devices?** Follow START-HERE.txt first. Use team.ps1 and share.ps1. The local instructions below are for same-laptop testing. The limit in both modes is 15 people per room, including the host.
@@ -33,7 +37,7 @@ To run from IntelliJ or without PowerShell scripts, open pom.xml and set DB_URL,
 
 1. Open http://127.0.0.1:8081 and enter any display name. Select Continue. The server assigns a unique guest ID. Names can repeat. An unverified display name is not proof of identity.
 2. Type a new group name and select Create group. Choose Audio or Video, leave Use LiveKit media enabled and click Start call. Grant device permission. Use headphones.
-3. Click Open guest tab. In the new tab type a different name, select Continue, then Join group and Join call. The same localhost address works on the same laptop only. For another browser on that laptop, use Copy invite. Anyone with this reusable link can join the group and see its call history. Keep it private.
+3. Click Open guest tab. In the new tab type a different name, select Open group and then Join call. The same localhost address works on the same laptop only. For another browser on that laptop, use Copy guest link. Anyone with this reusable link can join the group and see its call history. Keep it private.
 4. Test mute, camera, leave and rejoin. End for everyone as the original host. Click My groups to make a second group or switch groups. Each group can run one independent call. Any member can start the next call.
 5. Use check.sql to see database records. After updating, your old numbered calls are still in PostgreSQL. They are excluded from new groups for privacy. No manual migration is needed. Close old calls before switching versions.
 6. Guest sessions use a random bearer token in sessionStorage. Reloading the same tab keeps it. Closing the tab or choosing New guest loses access to that profile. Sessions expire after 24 hours. Save the group invitation to rejoin as a new guest. Leave before closing a tab, especially in API-only mode.
@@ -60,12 +64,14 @@ The second check requires LiveKit. It uses two browser pages with synthetic came
 
 ## API reference
 
-Prefix /api/v1. GET /api/v1/setup returns the capacity and team mode. In team mode supply X-Team-Code on all other API requests. Start with POST /demo/guests. On all subsequent requests send Authorization: Bearer <token> using the returned guest token. The old X-User-Id header is ignored. This is separate from the LiveKit media token. Use Content-Type application/json for JSON bodies.
+Prefix /api/v1. GET /api/v1/setup returns the capacity and team mode. In team mode the host sends X-Team-Code. A guest can POST /demo/enter without this code and then use the returned bearer token for the invited group only. Start with POST /demo/guests. On all subsequent requests send Authorization: Bearer <token> using the returned guest token. The old X-User-Id header is ignored. This is separate from the LiveKit media token. Use Content-Type application/json for JSON bodies.
 
 | Method | Route | Body or result |
 |---|---|---|
 | POST | /demo/guests | {"name":"Riya"} → id, name, token |
 | POST | /demo/groups | {"name":"Study"} → id, name, invite |
+| POST | /demo/groups/{group}/link | Returns a temporary link key for a team member |
+| POST | /demo/enter | {"link":"UUID from #guest=","name":"Arjun"} → guest and group |
 | POST | /demo/groups/join | {"invite":"UUID from the creator"} |
 | GET | /demo/groups | Current guest’s groups |
 | GET | /demo/groups/{groupId}/members | Member IDs and names |
@@ -85,4 +91,4 @@ Prefix /api/v1. GET /api/v1/setup returns the capacity and team mode. In team mo
 - 409 → a room is already active or full. Join it, or switch to the original host to close it.
 - 424/503 → check LiveKit and environment variables. Restore LiveKit before retrying leave/end. Browser media sessions expire after about 3 minutes without a heartbeat, checked every 30 seconds. API-only participants must leave or be ended manually. A suspended browser can time out. Cleanup retries when LiveKit returns.
 - Room and session data are persisted. No audio or video is recorded. Media flows directly between React and LiveKit. The backend uses signed grants and the LiveKit RoomService HTTP API. Muting in Postman changes the saved flag only. Use React for actual device control.
-- Demo only. The demo directory stores guest profiles and group membership in PostgreSQL, independently of the future team services. Replace DemoDirectory with shared Identity and Group integrations before deployment. Add invite expiry and revocation, real authentication, policy and media session reconciliation. Postman mute changes metadata. Use React for microphone controls. Team mode adds an HTTPS tunnel and LiveKit Cloud. Ringing is not included.
+- Demo only. The demo directory stores guest profiles and group membership in PostgreSQL, independently of the future team services. Replace DemoDirectory with shared Identity and Group integrations before deployment. Add revocation and rate limiting, real authentication, policy and media session reconciliation. Postman mute changes metadata. Use React for microphone controls. Team mode adds an HTTPS tunnel and LiveKit Cloud. Incoming calls appear visually while the group lobby is open. No background ringing.

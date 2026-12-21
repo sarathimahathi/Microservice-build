@@ -42,7 +42,8 @@ public class LiveKit {
     public record Connection(String url, String token) {}
 
     Connection ticket(Call call, long user) {
-        var sources = call.type() == Call.Type.VIDEO ? List.of("microphone","camera") : List.of("microphone");
+        // AUDIO is the initial mode. Camera capture still requires an explicit local action.
+        var sources = List.of("microphone","camera");
         String token = sign(Long.toString(user), Map.of("room", room(call.id()), "roomJoin", true,
                 "canSubscribe", true, "canPublish", true, "canPublishData", false, "canPublishSources", sources));
         return new Connection(url, token);
