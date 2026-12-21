@@ -1,33 +1,4 @@
 services:
-  kafka-init:
-    image: alpine:3.21
-    volumes: ["events:/data"]
-    command: chown 1000:1000 /data
-  kafka:
-    depends_on:
-      kafka-init: {condition: service_completed_successfully}
-    image: apache/kafka:3.9.1
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
-      KAFKA_HEAP_OPTS: "-Xms128m -Xmx320m"
-    volumes: ["events:/tmp/kraft-combined-logs"]
-  objects:
-    image: chrislusf/seaweedfs:3.96
-    command: server -dir=/data -s3 -s3.config=/etc/s3.json -ip=objects -volume.max=4
-    volumes: ["photos:/data","./infra/s3.json:/etc/s3.json:ro"]
-  livekit:
-    image: livekit/livekit-server:v1.9.2
-    command: --config /etc/livekit.yaml
-    volumes: ["./infra/livekit.yaml:/etc/livekit.yaml:ro"]
-    ports: ["127.0.0.1:7880:7880","127.0.0.1:7881:7881","127.0.0.1:7882:7882/udp","127.0.0.1:3478:3478/udp"]
   postgres:
     image: postgres:16-alpine
     environment:
@@ -66,55 +37,18 @@ services:
     environment: {DB_PASSWORD: local-groups}
     depends_on:
       postgres: {condition: service_healthy}
-  activity:
-    ports: ["127.0.0.1:8083:8083"]
-    build:
-      context: backend
-      args: {SERVICE: activity}
-    environment:
-      DB_PASSWORD: local-activity
-      MINIO_PASSWORD: local-circle-objects
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    depends_on:
-      postgres: {condition: service_healthy}
-      groups: {condition: service_started}
-      redis: {condition: service_started}
   location:
     build:
       context: backend
       args: {SERVICE: location}
     ports: ["127.0.0.1:8084:8084"]
-    environment: {SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092}
-    depends_on: [groups, redis, kafka]
-  calls-db:
-    image: postgres:16-alpine
-    depends_on:
-      postgres: {condition: service_healthy}
-    environment: {PGPASSWORD: local-postgres}
-    volumes: ["./infra/calls-db.sql:/calls-db.sql:ro"]
-    command: ["psql", "-h", "postgres", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "/calls-db.sql"]
-  calls:
-    build:
-      context: backend
-      args: {SERVICE: calls}
-    ports: ["127.0.0.1:8085:8085"]
-    environment:
-      DB_PASSWORD: local-calls
-      LIVEKIT_SECRET: circle-local-livekit-secret-32-bytes-long
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    depends_on:
-      calls-db: {condition: service_completed_successfully}
-      groups: {condition: service_started}
-      livekit: {condition: service_started}
-      kafka: {condition: service_started}
+    depends_on: [groups, redis]
   gateway:
     image: apache/apisix:3.12.0-debian
-    depends_on: [groups, activity, location, calls]
+    depends_on: [groups, location]
     ports: ["127.0.0.1:9080:9080"]
     volumes:
       - ./infra/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./infra/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
 volumes:
   db:
-  events:
-  photos:

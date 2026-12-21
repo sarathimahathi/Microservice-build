@@ -4,15 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "live": "vite --mode live",
+    "live": "vite",
     "test:live": "playwright test",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
-    "@livekit/components-react": "^2.9.26",
-    "@livekit/components-styles": "^1.2.0",
     "keycloak-js": "^26.2.0",
-    "livekit-client": "^2.26.3",
     "lucide-react": "0.575.0",
     "maplibre-gl": "^6.22.0",
     "react": "19.2.5",

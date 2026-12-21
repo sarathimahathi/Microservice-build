@@ -50,9 +50,9 @@ export function Management() {
   const [scope, select] = useState("global");
   const [rules, edit] = useState<Rules>();
   const [status, note] = useState("");
-  const [busy,wait]=useState(false)
+  const [busy, wait] = useState(false);
   async function load(key: string) {
-    wait(true)
+    wait(true);
     try {
       const dashboard = await api<Dashboard>("groups/manage");
       set(dashboard);
@@ -60,7 +60,9 @@ export function Management() {
       select(key);
     } catch {
       note("Access denied. Sign in with a manager account.");
-    }finally{wait(false)}
+    } finally {
+      wait(false);
+    }
   }
   useEffect(() => {
     load("global");
@@ -81,15 +83,11 @@ export function Management() {
     registerMax: "Maximum registration age",
     joinMin: "Minimum joining age",
     joinMax: "Maximum joining age",
-    imageMb: "Image limit (MB)",
-    storageMb: "Group storage (MB)",
-    participants: "Call participants",
-    minutes: "Call duration (minutes)",
   };
   return (
     <main className="manager">
       <section>
-        <a href="/">← Chats</a>
+        <a href="/">← Groups</a>
         <h1>CircleUp admin</h1>
         {status && <p role="status">{status}</p>}
         {data && rules && (
@@ -103,7 +101,8 @@ export function Management() {
               onSubmit={(e) => {
                 e.preventDefault();
                 const key = String(new FormData(e.currentTarget).get("scope"));
-                note("");load(key);
+                note("");
+                load(key);
               }}
             >
               <input
@@ -116,7 +115,8 @@ export function Management() {
             </form>
             <h3>Editing {scope}</h3>
             <form
-              inert={busy} className="fields"
+              inert={busy}
+              className="fields"
               onSubmit={(e) => {
                 e.preventDefault();
                 save("rules?scope=" + encodeURIComponent(scope), rules);
@@ -136,18 +136,16 @@ export function Management() {
                   />
                 </label>
               ))}
-              {(["expenses", "events", "pins", "photos", "calls"] as const).map(
-                (k) => (
-                  <label key={k}>
-                    <input
-                      type="checkbox"
-                      checked={!!rules[k]}
-                      onChange={() => edit({ ...rules, [k]: !rules[k] })}
-                    />{" "}
-                    Enable {k}
-                  </label>
-                ),
-              )}
+              {(["pins"] as const).map((k) => (
+                <label key={k}>
+                  <input
+                    type="checkbox"
+                    checked={!!rules[k]}
+                    onChange={() => edit({ ...rules, [k]: !rules[k] })}
+                  />{" "}
+                  Enable location sharing
+                </label>
+              ))}
               <button className="primary">Save rules</button>
             </form>
             <h3>Members</h3>

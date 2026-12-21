@@ -12,6 +12,6 @@ jobs:
         working-directory: frontend
       - run: npm ci && npm run check
         working-directory: mobile
-      - run: docker compose config --quiet && docker compose build groups activity location calls
+      - run: docker compose config --quiet && docker compose build groups location
       - run: npm audit --omit=dev --audit-level=high
         working-directory: frontend

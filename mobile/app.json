@@ -6,17 +6,11 @@
     "scheme": "circleup",
     "android": {
       "package": "dev.circle.local",
-      "permissions": [
-        "CAMERA",
-        "RECORD_AUDIO",
-        "MODIFY_AUDIO_SETTINGS"
-      ]
+      "blockedPermissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
     },
     "ios": {
       "bundleIdentifier": "dev.circle.local",
       "infoPlist": {
-        "NSCameraUsageDescription": "Join a group video call or take a photo.",
-        "NSMicrophoneUsageDescription": "Talk to your group during calls.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }

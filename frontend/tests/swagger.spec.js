@@ -3,12 +3,10 @@ import { test, expect } from "@playwright/test";
 const gateway = "http://localhost:9080";
 const services = [
   ["groups", 8082, "/api/groups"],
-  ["activity", 8083, "/api/activity/{id}"],
-  ["location", 8084, "/api/activity/{id}/locations"],
-  ["calls", 8085, "/api/activity/{id}/call"],
+  ["location", 8084, "/api/location/{id}"],
 ];
 
-test("Swagger exposes four specifications and keeps the APIs protected", async ({ request, page }) => {
+test("Swagger exposes two specifications and keeps the APIs protected", async ({ request, page }) => {
   for (const [service, port, path] of services) {
     const base = "http://localhost:" + port;
     for (const url of [base + "/v3/api-docs", gateway + "/docs/" + service]) {
@@ -32,7 +30,7 @@ test("Swagger exposes four specifications and keeps the APIs protected", async (
 test("Swagger signs in with PKCE and executes a read through APISIX", async ({ page }) => {
   await page.goto(gateway + "/swagger.html");
   const selector = page.locator(".topbar select");
-  for (const name of ["Activity", "Location", "Calls", "Groups"]) {
+  for (const name of ["Location", "Groups"]) {
     await selector.selectOption({label: name});
     await expect(page.locator(".info .title")).toContainText(name);
   }

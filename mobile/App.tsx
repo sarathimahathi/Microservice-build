@@ -2,7 +2,6 @@ import React, { useRef, useState } from "react";
 import {
   Alert,
   Button,
-  PermissionsAndroid,
   Platform,
   SafeAreaView,
   Text,
@@ -24,7 +23,7 @@ async function stop() {
   if (await Location.hasStartedLocationUpdatesAsync(task))
     await Location.stopLocationUpdatesAsync(task);
   if (previous)
-    await fetch(origin + "/api/activity/" + previous.group + "/locations", {
+    await fetch(origin + "/api/location/" + previous.group, {
       method: "DELETE",
       headers: { Authorization: "Bearer " + previous.token },
     }).catch(() => {});
@@ -40,7 +39,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(
     const point = data.locations.at(-1);
     if (!point) return;
     const r = await fetch(
-      origin + "/api/activity/" + active.group + "/locations",
+      origin + "/api/location/" + active.group,
       {
         method: "PUT",
         headers: {
@@ -72,25 +71,9 @@ export default function App() {
   async function permissions() {
     await Location.requestForegroundPermissionsAsync();
     await Notices.requestPermissionsAsync();
-    if (Platform.OS === "android")
-      await PermissionsAndroid.requestMultiple([
-        PermissionsAndroid.PERMISSIONS.CAMERA,
-        PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-      ]);
   }
   async function receive(raw: string) {
     const msg = JSON.parse(raw);
-    if (msg.type === "alert") {
-      await Notices.scheduleNotificationAsync({
-        content: {
-          title: "CircleUp",
-          body: msg.call ? "Incoming group call" : "Event reminder",
-          sound: "default",
-        },
-        trigger: null,
-      });
-      return;
-    }
     if (msg.type === "stop") {
       await stop();
       set(false);
@@ -129,7 +112,7 @@ export default function App() {
     >
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
         <Button
-          title="Enable device features"
+          title="Enable location"
           onPress={() =>
             permissions().catch(() => Alert.alert("Check device permissions"))
           }
@@ -161,8 +144,6 @@ export default function App() {
         ref={view}
         source={{ uri: origin }}
         geolocationEnabled
-        allowsInlineMediaPlayback
-        mediaPlaybackRequiresUserAction={false}
         onError={() => fail(true)}
         onShouldStartLoadWithRequest={(r) => {
           if (

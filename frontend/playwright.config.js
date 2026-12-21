@@ -5,12 +5,6 @@ export default defineConfig({
   expect: { timeout: 15000 },
   use: {
     channel: "msedge",
-    launchOptions: {
-      args: [
-        "--use-fake-device-for-media-stream",
-        "--use-fake-ui-for-media-stream",
-      ],
-    },
     baseURL: "http://localhost:5173",
   },
 });

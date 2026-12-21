@@ -1,7 +1,6 @@
 package dev.circle;
 import java.util.*;
 import java.time.*;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -10,21 +9,14 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.*;
 
 @RestController
-@RequestMapping("/api/activity/{id}/locations")
+@RequestMapping("/api/location/{id}")
 public class Locations {
     private final GroupsClient groups;
     private final StringRedisTemplate redis;
-    private final KafkaTemplate<String,String> kafka;
 
-    Locations(GroupsClient groups, StringRedisTemplate redis, KafkaTemplate<String,String> kafka) {
+    Locations(GroupsClient groups, StringRedisTemplate redis) {
         this.groups = groups;
         this.redis = redis;
-        this.kafka = kafka;
-    }
-
-    // Only the group ID and change type leave Redis. Members fetch coordinates separately.
-    private void notifyMap(UUID id) {
-        kafka.send("circle", id.toString(), id + ":location");
     }
 
     record Point(double lat,double lng,long until){}
@@ -36,11 +28,10 @@ public class Locations {
         if(ttl<=0||ttl>28800000||!(Math.abs(point.lat)<=90)||!(Math.abs(point.lng)<=180))
             throw new ResponseStatusException(BAD_REQUEST);
         redis.opsForValue().set(key(id,u.getSubject()),point.lat+","+point.lng+","+point.until,Duration.ofMillis(ttl));
-        notifyMap(id);
     }
     @DeleteMapping
     public void stop(@PathVariable UUID id,@AuthenticationPrincipal Jwt u){
-        if(redis.delete(key(id,u.getSubject())))notifyMap(id);
+        redis.delete(key(id,u.getSubject()));
     }
     @GetMapping
     public Map<String,Point> list(@PathVariable UUID id,@AuthenticationPrincipal Jwt u){
