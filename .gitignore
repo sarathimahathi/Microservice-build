@@ -1,4 +1,4 @@
-<<<<<<< HEAD
+
 # Environment variables
 .env
 .env.*
@@ -27,4 +27,4 @@ logs/
 
 __pycache__/
 *.pyc
->>>>>>> origin/main
+
