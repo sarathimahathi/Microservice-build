@@ -1,0 +1,18 @@
+routes:
+  - id: 10
+    uri: /realms/circle/.well-known/openid-configuration
+    methods: ["GET"]
+    plugins:
+      request-id:
+        include_in_response: true
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "keycloak:8080": 1
+#END

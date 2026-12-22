@@ -34,5 +34,12 @@ services:
     environment: {ADMIN_PASSWORD: localadmin}
     volumes: ["./backend/identity/roles.sh:/roles.sh:ro"]
     entrypoint: ["/bin/bash", "/roles.sh"]
+  gateway:
+    image: apache/apisix:3.12.0-debian
+    depends_on: [keycloak]
+    ports: ["127.0.0.1:9080:9080"]
+    volumes:
+      - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./backend/api-gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
 volumes:
   db:

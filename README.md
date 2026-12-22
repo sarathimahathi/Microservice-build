@@ -1,6 +1,6 @@
-# CircleUp · Identity only
+# CircleUp · Identity and API Gateway
 
-This branch demonstrates sign-in, account details and sign-out in the existing React interface. Keycloak is the identity service and PostgreSQL stores its realm. No Spring API, gateway, group server, location tracking or Redis is required.
+This branch demonstrates sign-in, account details and sign-out in the existing React interface. Keycloak is the identity service and PostgreSQL stores its realm. APISIX serves [realm discovery](http://localhost:9080/realms/circle/.well-known/openid-configuration) on port 9080.
 
 ## Start locally
 
@@ -15,3 +15,4 @@ See [the sign-in walkthrough](docs/Guide.md), [test instructions](docs/Verificat
 ## Backend folders
 
 - [Identity](backend/identity) contains Keycloak realm configuration, default roles and database initialization.
+- [API Gateway](backend/api-gateway) contains APISIX configuration and routes on port 9080.
