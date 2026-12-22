@@ -94,8 +94,11 @@ public class CallService {
                 throw new ResponseStatusException(CONFLICT,"Reservation expired");
             return get(id);
         }
+        if (c.answeredAt()==null && c.startedAt().plusSeconds(45).compareTo(java.time.Instant.now())<=0)
+            throw new ResponseStatusException(CONFLICT,"Invitation expired");
         if (c.mutedByUser().size() >= c.capacity()) throw new ResponseStatusException(CONFLICT, "Call is full");
         repo.add(id,user,false);
+        repo.db().update("UPDATE call_rooms SET answered_at=clock_timestamp() WHERE id=? AND answered_at IS NULL",id);
         return get(id);
     }
 
@@ -164,7 +167,7 @@ public class CallService {
     public void expire(UUID id,long user) {
         Call c = repo.load(id,true);
         if (!c.isActive()) return;
-        if(c.recipientId()!=null && c.answeredAt()==null && c.startedAt().plusSeconds(45).isBefore(java.time.Instant.now())) {
+        if(c.answeredAt()==null && c.startedAt().plusSeconds(45).compareTo(java.time.Instant.now())<=0) {
             finish(id,"MISSED",true);
             return;
         }

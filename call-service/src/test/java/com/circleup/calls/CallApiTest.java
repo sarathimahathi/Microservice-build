@@ -55,7 +55,7 @@ class CallApiTest {
         });
         mock.start();
         server = (ServletWebServerApplicationContext)
-                SpringApplication.run(CallApplication.class, "--server.port=0",
+                SpringApplication.run(CallApplication.class, "--server.port=0", "--circleup.grpc.port=0",
                         "--spring.datasource.url=" + url, "--spring.datasource.hikari.schema=" + schema,
                         "--livekit.key=test-key","--livekit.secret=test-secret",
                         "--livekit.url=ws://127.0.0.1:" + mock.getAddress().getPort());
@@ -356,5 +356,23 @@ class CallApiTest {
         assertNull(rs.getObject(2));
         webhook(path,"room_finished","","finished",true);
         assertFalse(request("GET",path,1,"",200).get("active").asBoolean());
+    }
+    @Test void unansweredGroupExpiresDespiteHeartbeat() throws Exception {
+        String path="/calls/"+request("POST","/groups/10/calls",1,"{\"type\":\"AUDIO\"}",201).get("id").asText();
+        db.createStatement().execute("UPDATE "+schema+".call_rooms SET started_at=now()-interval '1 minute'");
+        request("POST",path+"/heartbeat",1,"",204);
+        request("POST",path+"/join",2,"",409);
+        server.getBean(SessionCleanup.class).cleanup();
+        assertEquals("MISSED",request("GET",path,1,"",200).get("outcome").asText());
+        request("POST","/groups/10/calls",1,"{\"type\":\"AUDIO\"}",201);
+    }
+
+    @Test void answeredGroupDoesNotExpire() throws Exception {
+        String path="/calls/"+request("POST","/groups/10/calls",1,"{\"type\":\"AUDIO\"}",201).get("id").asText();
+        request("POST",path+"/join",2,"",200);
+        db.createStatement().execute("UPDATE "+schema+".call_rooms SET started_at=now()-interval '1 minute'");
+        request("POST",path+"/leave",2,"",200);
+        server.getBean(SessionCleanup.class).cleanup();
+        assertTrue(request("GET",path,1,"",200).get("active").asBoolean());
     }
 }

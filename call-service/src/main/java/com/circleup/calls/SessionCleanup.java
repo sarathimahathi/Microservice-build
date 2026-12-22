@@ -19,10 +19,11 @@ class SessionCleanup {
     @Scheduled(fixedDelay=5000)
     public void cleanup() {
         var stale = repo.db().queryForList("""
-            SELECT call_id,user_id FROM call_sessions WHERE left_at IS NULL
-            AND (coalesce(media_seen,presence_seen,joined_at) < now()-interval '3 minutes'
+            SELECT s.call_id,s.user_id FROM call_sessions s JOIN call_rooms r ON r.id=s.call_id WHERE s.left_at IS NULL AND r.ended_at IS NULL
+            AND (coalesce(s.media_seen,s.presence_seen,s.joined_at) < now()-interval '3 minutes'
                  OR disconnected_at < now()-interval '45 seconds'
-                 OR (pending AND joined_at < now()-interval '45 seconds')) LIMIT 100
+                 OR (pending AND joined_at < now()-interval '45 seconds')
+                 OR (r.answered_at IS NULL AND r.started_at <= now()-interval '45 seconds')) LIMIT 100
             """);
         for (var row : stale) {
             try {

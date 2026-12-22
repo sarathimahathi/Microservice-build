@@ -73,7 +73,7 @@ function App({guest,selected,back,logout,setup,answer,answered,occupy}){
         H(entries);setNames(members);O(false);loaded(true)
         if(current&&!busy){
           const c=entries.find(x=>x.id===current.id)
-          if(!c?.active||!(user in c.mutedByUser)){reset();N('The call has ended.')}
+          if(!c?.active||!(user in c.mutedByUser)){reset();N(c?.outcome==='MISSED'?'No one answered. Call ended.':'The call has ended.')}
           else C(c)
         }
       }catch(e){
@@ -219,6 +219,7 @@ function App({guest,selected,back,logout,setup,answer,answered,occupy}){
           </div>}
         </section>
         <aside>{current?<><h2><Users/> Participants · {people.length}/{current.capacity}</h2>
+          {!current.recipientId&&!current.answeredAt&&<p>Ringing group members… Waiting for someone to join (45 seconds).</p>}
           {current.recipientId&&<p>{current.answeredAt?'Private call with '+name(current.hostId===+user?current.recipientId:current.hostId):'Ringing '+name(current.recipientId)+'…'}</p>}
           <p>{mode} · {hasVideo?'video':'audio'} call</p>
           {people.map(([id,m])=><div className="row person" key={id}>{name(id)} {+id===current.hostId?' · Host':''}{m?<MicOff/>:<Mic/>}</div>)}
