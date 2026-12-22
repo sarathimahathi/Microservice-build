@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: local-postgres
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2.5
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: localadmin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: localadmin
+      KC_HOSTNAME: http://localhost:8180
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/identity
+      KC_DB_USERNAME: identity
+      KC_DB_PASSWORD: local-identity
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["127.0.0.1:8180:8080"]
+    volumes:
+      - ./infra/circle.json:/opt/keycloak/data/import/circle.json:ro
+
+volumes:
+  db:
