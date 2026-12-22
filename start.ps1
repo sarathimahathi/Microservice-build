@@ -5,17 +5,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Start Docker Desktop and retry.' }
 docker compose up --build -d
 if ($LASTEXITCODE -ne 0) { throw 'Docker build failed. Check the output above.' }
 
-Write-Host 'Waiting for Keycloak and Location...'
+Write-Host 'Waiting for Keycloak, Groups and Location...'
 for ($attempt = 1; $attempt -le 90; $attempt++) {
     $identity = curl.exe -s --max-time 3 -o NUL -w "%{http_code}" http://localhost:8180/realms/circle
     $ready = $identity -eq '200'
-    foreach ($port in 8084) {
+    foreach ($port in 8082,8084) {
         $health = curl.exe -s --max-time 3 -o NUL -w "%{http_code}" "http://127.0.0.1:$port/actuator/health"
         if ($health -ne '200') { $ready = $false }
     }
     if ($ready) {
-        $peer = '00000000-0000-0000-0000-000000000000'
-        foreach ($path in "location/$peer") {
+        $group = '00000000-0000-0000-0000-000000000000'
+        foreach ($path in "groups","location/$group") {
             $status = curl.exe -s --max-time 3 -o NUL -w "%{http_code}" "http://127.0.0.1:9080/api/$path"
             if ($status -ne '401') { $ready = $false }
         }

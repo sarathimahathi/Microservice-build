@@ -8,6 +8,10 @@ export default defineConfig({
     watch: { ignored: ["**/test-results/**", "**/playwright-report/**"] },
     port: 5173,
     strictPort: true,
-    proxy: { "/api": { target: "http://127.0.0.1:9080" } },
+    proxy: {
+      "/ws": { target: "http://127.0.0.1:9080", ws: true },
+      "/api": { target: "http://127.0.0.1:9080" },
+    },
   },
+  build: { rollupOptions: { input: ["index.html", "admin.html"] } },
 });

@@ -29,24 +29,75 @@ services:
     ports: ["127.0.0.1:8180:8080"]
     volumes:
       - ./backend/identity/circle.json:/opt/keycloak/data/import/circle.json:ro
-  location:
-    build:
-      context: backend
-      args: {SERVICE: location}
-    ports: ["127.0.0.1:8084:8084"]
-    depends_on: [keycloak, redis]
-  gateway:
-    image: apache/apisix:3.12.0-debian
-    depends_on: [location]
-    ports: ["127.0.0.1:9080:9080"]
-    volumes:
-      - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
-      - ./backend/api-gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
   roles:
     image: quay.io/keycloak/keycloak:26.2.5
     depends_on: [keycloak]
     environment: {ADMIN_PASSWORD: localadmin}
     volumes: ["./backend/identity/roles.sh:/roles.sh:ro"]
     entrypoint: ["/bin/bash", "/roles.sh"]
+  group-db:
+    image: postgres:16-alpine
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: {PGPASSWORD: local-postgres}
+    volumes: ["./backend/group/group-db.sql:/group.sql:ro"]
+    command: psql -h postgres -U postgres -v ON_ERROR_STOP=1 -f /group.sql
+  location-db:
+    image: postgres:16-alpine
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: {PGPASSWORD: local-postgres}
+    volumes: ["./backend/location/location-db.sql:/location.sql:ro"]
+    command: psql -h postgres -U postgres -v ON_ERROR_STOP=1 -f /location.sql
+  kafka-init:
+    image: alpine:3.21
+    volumes: ["events:/data"]
+    command: chown 1000:1000 /data
+  kafka:
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx320m"
+    volumes: ["events:/tmp/kraft-combined-logs"]
+  groups:
+    ports: ["127.0.0.1:8082:8082"]
+    build:
+      context: backend
+      args: {SERVICE: group}
+    environment: {DB_PASSWORD: local-groups}
+    depends_on:
+      postgres: {condition: service_healthy}
+      group-db: {condition: service_completed_successfully}
+      roles: {condition: service_completed_successfully}
+      kafka: {condition: service_started}
+  location:
+    build:
+      context: backend
+      args: {SERVICE: location}
+    ports: ["127.0.0.1:8084:8084"]
+    environment: {DB_PASSWORD: local-location}
+    depends_on:
+      groups: {condition: service_started}
+      kafka: {condition: service_started}
+      redis: {condition: service_started}
+      location-db: {condition: service_completed_successfully}
+  gateway:
+    image: apache/apisix:3.12.0-debian
+    depends_on: [groups, location]
+    ports: ["127.0.0.1:9080:9080"]
+    volumes:
+      - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./backend/api-gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
 volumes:
   db:
+  events:

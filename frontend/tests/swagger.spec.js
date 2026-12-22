@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
 
 const gateway = "http://localhost:9080";
-const services = [["location", 8084, "/api/location/{id}"]];
+const services = [
+  ["groups", 8082, "/api/groups"],
+  ["location", 8084, "/api/location/{id}"],
+];
 
-test("Swagger exposes the Location specification and keeps the APIs protected", async ({
-  request,
-  page,
-}) => {
+test("Swagger exposes two specifications and keeps the APIs protected", async ({ request, page }) => {
   for (const [service, port, path] of services) {
     const base = "http://localhost:" + port;
     for (const url of [base + "/v3/api-docs", gateway + "/docs/" + service]) {
@@ -17,10 +17,7 @@ test("Swagger exposes the Location specification and keeps the APIs protected", 
       expect(spec.security).toEqual([{ Keycloak: ["openid"] }]);
       expect(spec.servers[0].url).toBe("/");
     }
-    const endpoint = path.replace(
-      "{id}",
-      "00000000-0000-0000-0000-000000000000",
-    );
+    const endpoint = path.replace("{id}", "00000000-0000-0000-0000-000000000000");
     for (const origin of [base, gateway]) {
       expect((await request.get(origin + endpoint)).status()).toBe(401);
     }
@@ -30,32 +27,27 @@ test("Swagger exposes the Location specification and keeps the APIs protected", 
   }
 });
 
-test("Swagger signs in with PKCE and executes a read through APISIX", async ({
-  page,
-}) => {
+test("Swagger signs in with PKCE and executes a read through APISIX", async ({ page }) => {
   await page.goto(gateway + "/swagger.html");
+  const selector = page.locator(".topbar select");
+  for (const name of ["Location", "Groups"]) {
+    await selector.selectOption({label: name});
+    await expect(page.locator(".info .title")).toContainText(name);
+  }
   await page.locator(".auth-wrapper button.authorize").click();
   const popup = page.waitForEvent("popup");
   await page.locator(".dialog-ux button.authorize").click();
   const login = await popup;
   await login.locator("#username").fill("asha");
-  expect(new URL(login.url()).searchParams.get("code_challenge_method")).toBe(
-    "S256",
-  );
+  expect(new URL(login.url()).searchParams.get("code_challenge_method")).toBe("S256");
   await login.locator("#password").fill("CircleDemo47!");
   await login.locator("#kc-login").click();
   await expect(page.locator(".dialog-ux")).toContainText("Authorized");
   await page.locator(".dialog-ux button.btn-done").click();
-  const operation = page
-    .locator(".opblock-get")
-    .filter({ has: page.locator('[data-path="/api/location/{id}"]') });
+  const operation = page.locator(".opblock-get").filter({has: page.locator('[data-path="/api/groups"]')});
   await operation.locator(".opblock-summary").click();
   await operation.locator(".try-out__btn").click();
-  const id = "00000000-0000-0000-0000-000000000000";
-  await operation.locator('input[type="text"]').first().fill(id);
-  const result = page.waitForResponse(
-    (r) => r.url() === gateway + "/api/location/" + id,
-  );
+  const result = page.waitForResponse(r => r.url() === gateway + "/api/groups");
   await operation.locator("button.execute").click();
   expect((await result).status()).toBe(200);
 });

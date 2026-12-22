@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @OpenAPIDefinition(
     info = @Info(title = "CircleUp · Location", version = "1.0",
-        description = "Authorize with Keycloak. Use your own Keycloak user ID for a private point or a trusted contact ID for direct sharing. GET shows only the two directions between you and that ID. PUT requires lat, lng and until (Unix milliseconds within the next eight hours). DELETE stops your share."),
+        description = "Authorize with Keycloak. Use a group UUID from GET /api/groups. PUT requires lat, lng and until (Unix milliseconds within the next eight hours). DELETE stops your share."),
     servers = @Server(url = "/"),
     security = @SecurityRequirement(name = "Keycloak", scopes = "openid"))
 @SecurityScheme(name = "Keycloak", type = SecuritySchemeType.OAUTH2,
