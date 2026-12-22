@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { MapPin } from "lucide-react";
-import { api, nativeMessage, startBackground } from "./api";
+import { api, nativeMessage, startBackground, type Group } from "./api";
 type Point = { lat: number; lng: number; until: number };
 function MapView({ points }: { points: Record<string, Point> }) {
   const target = useRef<HTMLDivElement>(null);
@@ -51,12 +51,12 @@ function MapView({ points }: { points: Record<string, Point> }) {
     </>
   );
 }
-export function LocationTools({ peer }: { peer: string }) {
+export function GroupTools({ g }: { g: Group }) {
   const [tab, set] = useState("");
   const [sharing, share] = useState(0);
   const [points, locate] = useState<Record<string, Point>>({});
   const [error, warn] = useState("");
-  const path = "location/" + peer;
+  const path = "location/" + g.id;
   function refresh() {
     api<typeof points>(path)
       .then(locate)
@@ -66,19 +66,50 @@ export function LocationTools({ peer }: { peer: string }) {
       });
   }
   useEffect(() => {
+    let disposed = false;
+    let socket: WebSocket | undefined;
+    let retry: number;
+    function reconnect() {
+      if (!disposed) retry = window.setTimeout(connect, 5000);
+    }
+    async function connect() {
+      try {
+        const { ticket } = await api<{ ticket: string }>(
+          path + "/ticket",
+          "POST",
+        );
+        if (disposed) return;
+        const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        socket = new WebSocket(
+          protocol + "//" + location.host + "/ws/location",
+          ["circle", ticket],
+        );
+        socket.onopen = refresh;
+        socket.onmessage = refresh;
+        socket.onclose = reconnect;
+      } catch {
+        reconnect();
+      }
+    }
     refresh();
-    const timer = setInterval(refresh, 5000);
-    return () => clearInterval(timer);
+    connect();
+    const timer = setInterval(refresh, 10000);
+    return () => {
+      disposed = true;
+      clearTimeout(retry);
+      clearInterval(timer);
+      socket?.close();
+    };
   }, [path]);
   useEffect(() => {
     if (!sharing) return;
     if (
       window.ReactNativeWebView &&
       confirm(
-        "Allow location updates in the background while this view stays open?",
+        "Allow location updates in the background while this group stays open?",
       )
     ) {
-      startBackground(peer, sharing).catch(() => share(0));
+      startBackground(g.id, sharing).catch(() => share(0));
     }
     let stopped = false,
       last = 0;
@@ -97,7 +128,7 @@ export function LocationTools({ peer }: { peer: string }) {
                 lat: coords.latitude,
                 lng: coords.longitude,
                 until: sharing,
-              }).then(refresh);
+              });
           })
           .catch((e) => {
             warn(e.message);
@@ -138,9 +169,35 @@ export function LocationTools({ peer }: { peer: string }) {
               <button onClick={() => set("")}>Close</button>
             </header>
             <p>
-              Sharing stops when you leave this view or the timer expires. Map
-              tiles come from OpenStreetMap.
+              Shares while this group is open. Map tiles come from
+              OpenStreetMap.
             </p>
+            <button
+              onClick={() =>
+                navigator.geolocation.getCurrentPosition(
+                  ({ coords }) =>
+                    api(path + "/pins", "POST", {
+                      lat: coords.latitude,
+                      lng: coords.longitude,
+                      until: Date.now() + 900000,
+                    })
+                      .then(refresh)
+                      .catch((e) => warn(e.message)),
+                  () => warn("Location permission needed"),
+                )
+              }
+            >
+              Pin once for 15 min
+            </button>
+            <button
+              onClick={() =>
+                api(path + "/pins", "DELETE")
+                  .then(refresh)
+                  .catch((e) => warn(e.message))
+              }
+            >
+              Remove my pin
+            </button>
             {sharing ? (
               <button onClick={() => share(0)}>Stop sharing</button>
             ) : (

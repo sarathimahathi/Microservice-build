@@ -16,14 +16,14 @@ import * as Notices from "expo-notifications";
 const origin = "http://localhost:5173";
 const task = "circle-location";
 // Hold only a short-lived access token in memory. Never save a password to disk.
-let share: { peer: string; token: string; until: number } | undefined;
+let share: { group: string; token: string; until: number } | undefined;
 async function stop() {
   const previous = share;
   share = undefined;
   if (await Location.hasStartedLocationUpdatesAsync(task))
     await Location.stopLocationUpdatesAsync(task);
   if (previous)
-    await fetch(origin + "/api/location/" + previous.peer, {
+    await fetch(origin + "/api/location/" + previous.group, {
       method: "DELETE",
       headers: { Authorization: "Bearer " + previous.token },
     }).catch(() => {});
@@ -39,7 +39,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(
     const point = data.locations.at(-1);
     if (!point) return;
     const r = await fetch(
-      origin + "/api/location/" + active.peer,
+      origin + "/api/location/" + active.group,
       {
         method: "PUT",
         headers: {
@@ -81,7 +81,7 @@ export default function App() {
     }
     if (
       msg.type === "start" &&
-      /^[a-f0-9-]{36}$/.test(msg.peer) &&
+      /^[a-f0-9-]{36}$/.test(msg.group) &&
       msg.until > Date.now() &&
       msg.until <= Date.now() + 28800000
     ) {

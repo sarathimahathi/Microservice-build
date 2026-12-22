@@ -7,6 +7,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import static org.springframework.security.config.Customizer.withDefaults;
 
+@org.springframework.scheduling.annotation.EnableScheduling
 @SpringBootApplication
 public class Application {
     public static void main(String[] args) {
@@ -21,7 +22,7 @@ public class Application {
                 org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a.requestMatchers(
                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**",
-                "/actuator/health","/actuator/prometheus").permitAll()
+                "/ws/location", "/actuator/health","/actuator/prometheus").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(withDefaults())).build();
     }

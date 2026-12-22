@@ -1,26 +1,30 @@
-# CircleUp · Identity and Location
+# CircleUp · Identity, Groups and Location
 
-This branch uses Keycloak for identity and a Spring Boot service for direct location sharing. No group membership server is required. The React and Android clients use the same member page.
+This branch keeps the React member and admin screens and the Android WebView shell. Select a group to see its members and open the live map. The app uses live data. The full implementation remains on the Location branch.
 
-## Start
+| Service | Local port | Responsibility |
+|---|---|---|
+| Identity (Keycloak) | 8180 | Login, OAuth code flow with PKCE, signed JWTs and roles |
+| Groups (Spring Boot) | 8082 | Membership, invitations, registration, reports and scoped rules |
+| Location (Spring Boot) | 8084 | Read, update and stop time-limited location sharing |
 
-Install Docker Desktop with Linux containers and Node.js 22. In PowerShell at the project root, run **.\start.ps1**. When switching branches, first stop Vite, run **docker compose down** on the outgoing branch and reinstall the frontend dependencies with **npm.cmd ci** in frontend after checkout. Keep Docker volumes to retain accounts.
+Docker also runs PostgreSQL for Identity, Groups and Location, Redis for expiring coordinates, Kafka for events and APISIX on 9080 for authorization and routing. See the [implementation walkthrough](docs/Workflow.md) for the current branch and test steps. The [realm configuration](infra/circle.json) defines Identity. It needs no Java wrapper. [Compose](compose.yaml) binds published ports to the local machine.
 
-| Component | Address |
-|---|---|
-| React | [CircleUp](http://localhost:5173/) |
-| Identity | [Keycloak discovery](http://localhost:8180/realms/circle/.well-known/openid-configuration) |
-| Location | [Spring health](http://localhost:8084/actuator/health) |
-| APISIX | [Swagger](http://localhost:9080/swagger-ui/index.html) |
-| PostgreSQL and Redis | Internal Docker network |
+## Run on Windows
 
-Use localhost for sign-in. Local users asha, ravi and manager have the development password CircleDemo47! on a fresh realm. Use synthetic test data. Never expose this development stack to the public internet.
+Install Docker Desktop with Linux containers and Node.js 22. From the project root run the following in PowerShell.
 
-## Share
+```powershell
+.\start.ps1
+```
 
-1. Sign in as Asha and open a private browser as Ravi. Each page displays that user's Keycloak ID.
-2. By default, a point is private. To share directly, verify and exchange IDs with someone you trust. Each person enters the other person's ID and selects the contact. The app cannot verify the contact's name or existence.
-3. Choose Live map and a duration to send your coordinates. Viewing a map does not start sharing. The selected recipient can read the sender's point without sharing their own. OpenStreetMap tile requests can reveal the area being viewed.
-4. Choose Stop sharing before signing out. A disconnected browser may leave the last point until expiry. The maximum duration is eight hours.
+For manual startup run **docker compose up -d --build** and then **npm.cmd ci** and **npm.cmd run live** inside frontend. After changing branches, reinstall the frontend dependencies with npm ci. Run **docker compose ps** from the root to check containers.
 
-[API and access rules](docs/Guide.md) · [Checks](docs/Verification.md) · [Android](mobile/README.md)
+Open [CircleUp](http://localhost:5173/) as asha or ravi. The [admin portal](http://localhost:5173/admin.html) uses manager. These seeded local accounts use CircleDemo47! for development only. Keep the stack private. Use the exact localhost origin for login.
+
+- [Step-by-step guide](docs/Guide.md)
+- [Verification and test commands](docs/Verification.md)
+- [Android setup](mobile/README.md)
+- [Swagger](http://localhost:9080/swagger.html)
+
+Stop Vite with Ctrl+C and use **docker compose down** from the root to stop the stack while preserving volumes. The PostgreSQL initialization script runs on new volumes only. Existing full-build data is left intact. If switching back to the full build, rebuild the images and reinstall the corresponding frontend dependencies.
