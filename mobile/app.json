@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "CircleUp",
+    "slug": "circleup-local",
+    "version": "1.0.0",
+    "scheme": "circleup",
+    "android": {
+      "package": "dev.circle.local",
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "dev.circle.local",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    }
+  }
+}
