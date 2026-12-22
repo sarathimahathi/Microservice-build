@@ -11,6 +11,8 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+  redis:
+    image: redis:7-alpine
   keycloak:
     image: quay.io/keycloak/keycloak:26.2.5
     command: start-dev --import-realm
@@ -27,6 +29,18 @@ services:
     ports: ["127.0.0.1:8180:8080"]
     volumes:
       - ./infra/circle.json:/opt/keycloak/data/import/circle.json:ro
-
+  location:
+    build:
+      context: backend
+      args: {SERVICE: location}
+    ports: ["127.0.0.1:8084:8084"]
+    depends_on: [keycloak, redis]
+  gateway:
+    image: apache/apisix:3.12.0-debian
+    depends_on: [location]
+    ports: ["127.0.0.1:9080:9080"]
+    volumes:
+      - ./infra/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./infra/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
 volumes:
   db:

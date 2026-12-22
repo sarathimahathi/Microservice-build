@@ -1,0 +1,41 @@
+routes:
+  - id: 3
+    uri: "/api/location/*"
+    plugins:
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "location:8084": 1
+  - id: 5
+    uris: ["/swagger-ui.html", "/swagger-ui/*", "/v3/api-docs", "/v3/api-docs/*"]
+    methods: ["GET", "HEAD"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "location:8084": 1
+  - id: 6
+    uri: /swagger.html
+    plugins:
+      redirect:
+        uri: /swagger-ui/index.html
+    upstream:
+      type: roundrobin
+      nodes:
+        "location:8084": 1
+  - id: 8
+    uri: /docs/location
+    methods: ["GET", "HEAD"]
+    plugins:
+      proxy-rewrite:
+        uri: /v3/api-docs
+    upstream:
+      type: roundrobin
+      nodes:
+        "location:8084": 1
+#END
