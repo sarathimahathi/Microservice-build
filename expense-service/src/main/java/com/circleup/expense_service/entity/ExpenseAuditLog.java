@@ -1,6 +1,8 @@
 package com.circleup.expense_service.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -24,6 +26,7 @@ public class ExpenseAuditLog {
     @Column(columnDefinition = "TEXT")
     private String reason;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "JSONB")
     private String metadata;
 
@@ -31,7 +34,7 @@ public class ExpenseAuditLog {
             insertable = false, updatable = false)
     private Instant createdAt;
 
-    protected ExpenseAuditLog() {
+    public ExpenseAuditLog() {
     }
 
     public UUID getId() {

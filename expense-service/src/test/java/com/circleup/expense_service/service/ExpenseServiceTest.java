@@ -1,9 +1,11 @@
 package com.circleup.expense_service.service;
 
 import com.circleup.expense_service.dto.CreateExpenseAdjustmentRequest;
+import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseAdjustmentResponse;
 import com.circleup.expense_service.dto.ExpenseAdjustmentShareRequest;
 import com.circleup.expense_service.dto.ExpenseResponse;
+import com.circleup.expense_service.dto.ExpenseShareRequest;
 import com.circleup.expense_service.entity.Expense;
 import com.circleup.expense_service.entity.ExpenseAdjustment;
 import com.circleup.expense_service.entity.ExpenseAdjustmentShare;
@@ -46,6 +48,10 @@ class ExpenseServiceTest {
     @Mock
     private ExpenseAdjustmentShareRepository adjustmentShareRepository;
     @Mock
+    private AuditLogService auditLogService;
+    @Mock
+    private OutboxService outboxService;
+    @Mock
     private EntityManager entityManager;
 
     private ExpenseService expenseService;
@@ -59,7 +65,49 @@ class ExpenseServiceTest {
                 adjustmentRepository,
                 adjustmentShareRepository,
                 new SplitCalculationService(),
+                auditLogService,
+                outboxService,
                 entityManager
+        );
+    }
+
+    @Test
+    void shouldCreateExpenseAndRecordAuditAndOutbox() {
+        UUID expenseId = UUID.randomUUID();
+        when(expenseRepository.save(any(Expense.class))).thenAnswer(inv -> {
+            Expense expense = inv.getArgument(0);
+            ReflectionTestUtils.setField(expense, "id", expenseId);
+            ReflectionTestUtils.setField(expense, "createdAt", Instant.now());
+            return expense;
+        });
+
+        CreateExpenseRequest request = new CreateExpenseRequest();
+        request.setPayerUserId("user-1");
+        request.setDescription("Lunch");
+        request.setAmountMinor(1000L);
+        request.setCurrency("inr");
+        request.setSplitType("EQUAL");
+
+        ExpenseShareRequest s1 = new ExpenseShareRequest();
+        s1.setUserId("user-1");
+        ExpenseShareRequest s2 = new ExpenseShareRequest();
+        s2.setUserId("user-2");
+        request.setShares(List.of(s1, s2));
+
+        ExpenseResponse response = expenseService.createExpense("group-1", request);
+
+        assertEquals(expenseId, response.getId());
+        verify(auditLogService).record(
+                eq("user-1"),
+                eq("EXPENSE_CREATED"),
+                eq(expenseId),
+                eq("Expense created"),
+                any()
+        );
+        verify(outboxService).recordEvent(
+                eq("EXPENSE_CREATED"),
+                eq(expenseId),
+                any()
         );
     }
 
@@ -78,6 +126,18 @@ class ExpenseServiceTest {
         verify(expenseRepository).save(expense);
         verify(expenseRepository, never()).delete(any());
         verify(expenseRepository, never()).deleteById(any());
+        verify(auditLogService).record(
+                eq("user-1"),
+                eq("EXPENSE_CANCELLED"),
+                eq(expenseId),
+                eq("Expense cancelled"),
+                any()
+        );
+        verify(outboxService).recordEvent(
+                eq("EXPENSE_CANCELLED"),
+                eq(expenseId),
+                any()
+        );
     }
 
     @Test

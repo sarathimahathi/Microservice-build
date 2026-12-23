@@ -1,5 +1,6 @@
 package com.circleup.expense_service.service;
 
+import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.entity.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
@@ -27,13 +28,58 @@ class SettlementServiceTest {
     private SettlementRepository settlementRepository;
 
     @Mock
+    private AuditLogService auditLogService;
+
+    @Mock
+    private OutboxService outboxService;
+
+    @Mock
     private EntityManager entityManager;
 
     private SettlementService settlementService;
 
     @BeforeEach
     void setUp() {
-        settlementService = new SettlementService(settlementRepository, entityManager);
+        settlementService = new SettlementService(
+                settlementRepository,
+                auditLogService,
+                outboxService,
+                entityManager
+        );
+    }
+
+    @Test
+    void shouldCreateSettlementAndRecordAuditAndOutbox() {
+        UUID settlementId = UUID.randomUUID();
+        when(settlementRepository.save(any(Settlement.class))).thenAnswer(inv -> {
+            Settlement settlement = inv.getArgument(0);
+            ReflectionTestUtils.setField(settlement, "id", settlementId);
+            ReflectionTestUtils.setField(settlement, "createdAt", Instant.now());
+            return settlement;
+        });
+
+        SettlementRequest request = new SettlementRequest();
+        request.setFromUserId("user-2");
+        request.setToUserId("user-1");
+        request.setAmountMinor(5000L);
+        request.setCurrency("inr");
+
+        SettlementResponse response = settlementService.createSettlement("group-1", request);
+
+        assertEquals(settlementId, response.getId());
+        assertEquals("RECORDED", response.getStatus());
+        verify(auditLogService).record(
+                eq("user-2"),
+                eq("SETTLEMENT_RECORDED"),
+                eq(settlementId),
+                eq("Settlement recorded"),
+                any()
+        );
+        verify(outboxService).recordEvent(
+                eq("SETTLEMENT_RECORDED"),
+                eq(settlementId),
+                any()
+        );
     }
 
     @Test
@@ -50,6 +96,18 @@ class SettlementServiceTest {
         verify(settlementRepository).save(settlement);
         verify(settlementRepository, never()).delete(any());
         verify(settlementRepository, never()).deleteById(any());
+        verify(auditLogService).record(
+                eq("user-2"),
+                eq("SETTLEMENT_CANCELLED"),
+                eq(settlementId),
+                eq("Settlement cancelled"),
+                any()
+        );
+        verify(outboxService).recordEvent(
+                eq("SETTLEMENT_CANCELLED"),
+                eq(settlementId),
+                any()
+        );
     }
 
     @Test

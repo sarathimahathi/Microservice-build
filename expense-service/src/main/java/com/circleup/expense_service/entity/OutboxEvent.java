@@ -1,6 +1,8 @@
 package com.circleup.expense_service.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -21,6 +23,7 @@ public class OutboxEvent {
     @Column(name = "schema_version", nullable = false)
     private Integer schemaVersion = 1;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "JSONB")
     private String payload;
 
@@ -31,7 +34,7 @@ public class OutboxEvent {
     @Column(name = "published_at")
     private Instant publishedAt;
 
-    protected OutboxEvent() {
+    public OutboxEvent() {
     }
 
     public UUID getId() {

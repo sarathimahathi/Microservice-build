@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -39,6 +40,8 @@ public class ExpenseService {
     private final ExpenseAdjustmentRepository adjustmentRepository;
     private final ExpenseAdjustmentShareRepository adjustmentShareRepository;
     private final SplitCalculationService splitCalculationService;
+    private final AuditLogService auditLogService;
+    private final OutboxService outboxService;
 
     public ExpenseService(
             ExpenseRepository expenseRepository,
@@ -47,6 +50,8 @@ public class ExpenseService {
             ExpenseAdjustmentRepository adjustmentRepository,
             ExpenseAdjustmentShareRepository adjustmentShareRepository,
             SplitCalculationService splitCalculationService,
+            AuditLogService auditLogService,
+            OutboxService outboxService,
             EntityManager entityManager) {
 
         this.expenseRepository = expenseRepository;
@@ -55,6 +60,8 @@ public class ExpenseService {
         this.adjustmentRepository = adjustmentRepository;
         this.adjustmentShareRepository = adjustmentShareRepository;
         this.splitCalculationService = splitCalculationService;
+        this.auditLogService = auditLogService;
+        this.outboxService = outboxService;
         this.entityManager = entityManager;
     }
 
@@ -84,6 +91,7 @@ public class ExpenseService {
         Expense savedExpense = expenseRepository.save(expense);
 
         Set<String> participantIds = new HashSet<>();
+        List<Map<String, Object>> shareDetails = new ArrayList<>();
 
         for (ExpenseShareRequest shareRequest : calculatedShares) {
 
@@ -97,6 +105,11 @@ public class ExpenseService {
             );
 
             shareRepository.save(share);
+
+            Map<String, Object> shareDetail = new LinkedHashMap<>();
+            shareDetail.put("userId", shareRequest.getUserId());
+            shareDetail.put("shareMinor", shareRequest.getShareMinor());
+            shareDetails.add(shareDetail);
 
             ExpenseParticipant participant = new ExpenseParticipant();
             participant.setExpenseId(savedExpense.getId());
@@ -121,6 +134,42 @@ public class ExpenseService {
         }
         entityManager.flush();
         entityManager.refresh(savedExpense);
+
+        Map<String, Object> auditMetadata = new LinkedHashMap<>();
+        auditMetadata.put("groupId", savedExpense.getGroupId());
+        auditMetadata.put("payerUserId", savedExpense.getPayerUserId());
+        auditMetadata.put("description", savedExpense.getDescription());
+        auditMetadata.put("amountMinor", savedExpense.getAmountMinor());
+        auditMetadata.put("currency", savedExpense.getCurrency());
+        auditMetadata.put("splitType", request.getSplitType().toUpperCase());
+        auditMetadata.put("shares", shareDetails);
+
+        auditLogService.record(
+                savedExpense.getCreatedBy(),
+                "EXPENSE_CREATED",
+                savedExpense.getId(),
+                "Expense created",
+                auditMetadata
+        );
+
+        Map<String, Object> eventPayload = new LinkedHashMap<>();
+        eventPayload.put("expenseId", savedExpense.getId());
+        eventPayload.put("groupId", savedExpense.getGroupId());
+        eventPayload.put("payerUserId", savedExpense.getPayerUserId());
+        eventPayload.put("description", savedExpense.getDescription());
+        eventPayload.put("amountMinor", savedExpense.getAmountMinor());
+        eventPayload.put("currency", savedExpense.getCurrency());
+        eventPayload.put("status", savedExpense.getStatus());
+        eventPayload.put("createdBy", savedExpense.getCreatedBy());
+        eventPayload.put("createdAt", savedExpense.getCreatedAt());
+        eventPayload.put("shares", shareDetails);
+
+        outboxService.recordEvent(
+                "EXPENSE_CREATED",
+                savedExpense.getId(),
+                eventPayload
+        );
+
         return new ExpenseResponse(
                 savedExpense.getId(),
                 savedExpense.getGroupId(),
@@ -162,8 +211,50 @@ public class ExpenseService {
 
         expense.setStatus("CANCELLED");
         Expense savedExpense = expenseRepository.save(expense);
+        long effectiveAmountMinor = calculateEffectiveAmount(savedExpense);
 
-        return toResponse(savedExpense);
+        Map<String, Object> auditMetadata = new LinkedHashMap<>();
+        auditMetadata.put("groupId", savedExpense.getGroupId());
+        auditMetadata.put("previousStatus", "ACTIVE");
+        auditMetadata.put("newStatus", savedExpense.getStatus());
+        auditMetadata.put("amountMinor", savedExpense.getAmountMinor());
+        auditMetadata.put("effectiveAmountMinor", effectiveAmountMinor);
+        auditMetadata.put("currency", savedExpense.getCurrency());
+
+        auditLogService.record(
+                savedExpense.getCreatedBy(),
+                "EXPENSE_CANCELLED",
+                savedExpense.getId(),
+                "Expense cancelled",
+                auditMetadata
+        );
+
+        Map<String, Object> eventPayload = new LinkedHashMap<>();
+        eventPayload.put("expenseId", savedExpense.getId());
+        eventPayload.put("groupId", savedExpense.getGroupId());
+        eventPayload.put("payerUserId", savedExpense.getPayerUserId());
+        eventPayload.put("amountMinor", savedExpense.getAmountMinor());
+        eventPayload.put("effectiveAmountMinor", effectiveAmountMinor);
+        eventPayload.put("currency", savedExpense.getCurrency());
+        eventPayload.put("status", savedExpense.getStatus());
+
+        outboxService.recordEvent(
+                "EXPENSE_CANCELLED",
+                savedExpense.getId(),
+                eventPayload
+        );
+
+        return new ExpenseResponse(
+                savedExpense.getId(),
+                savedExpense.getGroupId(),
+                savedExpense.getPayerUserId(),
+                savedExpense.getDescription(),
+                savedExpense.getAmountMinor(),
+                effectiveAmountMinor,
+                savedExpense.getCurrency(),
+                savedExpense.getStatus(),
+                savedExpense.getCreatedAt()
+        );
     }
 
     @Transactional
@@ -206,6 +297,7 @@ public class ExpenseService {
         entityManager.refresh(savedAdjustment);
 
         List<ExpenseAdjustmentShare> savedShares = new ArrayList<>();
+        List<Map<String, Object>> shareDeltaDetails = new ArrayList<>();
 
         for (ExpenseAdjustmentShareRequest shareRequest : request.getShares()) {
             ExpenseAdjustmentShare share = new ExpenseAdjustmentShare();
@@ -213,7 +305,47 @@ public class ExpenseService {
             share.setUserId(shareRequest.getUserId().trim());
             share.setShareDeltaMinor(shareRequest.getShareDeltaMinor());
             savedShares.add(adjustmentShareRepository.save(share));
+
+            Map<String, Object> shareDetail = new LinkedHashMap<>();
+            shareDetail.put("userId", share.getUserId());
+            shareDetail.put("shareDeltaMinor", share.getShareDeltaMinor());
+            shareDeltaDetails.add(shareDetail);
         }
+
+        Map<String, Object> auditMetadata = new LinkedHashMap<>();
+        auditMetadata.put("adjustmentId", savedAdjustment.getId());
+        auditMetadata.put("groupId", expense.getGroupId());
+        auditMetadata.put("amountDeltaMinor", savedAdjustment.getAmountDeltaMinor());
+        auditMetadata.put("previousEffectiveAmountMinor", currentEffectiveAmount);
+        auditMetadata.put("resultingAmountMinor", resultingAmount);
+        auditMetadata.put("currency", expense.getCurrency());
+        auditMetadata.put("shares", shareDeltaDetails);
+
+        auditLogService.record(
+                savedAdjustment.getCreatedBy(),
+                "EXPENSE_ADJUSTED",
+                expenseId,
+                savedAdjustment.getReason(),
+                auditMetadata
+        );
+
+        Map<String, Object> eventPayload = new LinkedHashMap<>();
+        eventPayload.put("adjustmentId", savedAdjustment.getId());
+        eventPayload.put("expenseId", expenseId);
+        eventPayload.put("groupId", expense.getGroupId());
+        eventPayload.put("reason", savedAdjustment.getReason());
+        eventPayload.put("amountDeltaMinor", savedAdjustment.getAmountDeltaMinor());
+        eventPayload.put("resultingAmountMinor", resultingAmount);
+        eventPayload.put("currency", expense.getCurrency());
+        eventPayload.put("createdBy", savedAdjustment.getCreatedBy());
+        eventPayload.put("createdAt", savedAdjustment.getCreatedAt());
+        eventPayload.put("shares", shareDeltaDetails);
+
+        outboxService.recordEvent(
+                "EXPENSE_ADJUSTED",
+                expenseId,
+                eventPayload
+        );
 
         return toAdjustmentResponse(savedAdjustment, savedShares);
     }
