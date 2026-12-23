@@ -1,7 +1,9 @@
 package com.circleup.expense_service.service;
 
 import com.circleup.expense_service.entity.OutboxEvent;
+import com.circleup.expense_service.filter.CorrelationIdFilter;
 import com.circleup.expense_service.repository.OutboxEventRepository;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -37,8 +39,18 @@ public class OutboxService {
         event.setAggregateId(aggregateId);
         event.setSchemaVersion(DEFAULT_SCHEMA_VERSION);
         event.setPayload(objectMapper.writeValueAsString(payload));
+        event.setCorrelationId(resolveCorrelationIdFromContext());
+        event.setRetryCount(0);
         event.setPublishedAt(null);
 
         return outboxEventRepository.save(event);
+    }
+
+    private String resolveCorrelationIdFromContext() {
+        String mdcValue = MDC.get(CorrelationIdFilter.MDC_KEY);
+        if (CorrelationIdFilter.isValid(mdcValue)) {
+            return mdcValue.trim();
+        }
+        return UUID.randomUUID().toString();
     }
 }
