@@ -1,18 +1,38 @@
 package com.circleup.expense_service.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.Instant;
 import java.util.UUID;
 
+@Schema(description = "Expense details returned by Expense Service")
 public class ExpenseResponse {
 
+    @Schema(description = "Unique expense ID")
     private UUID id;
+
+    @Schema(description = "Group identifier", example = "group-101")
     private String groupId;
+
+    @Schema(description = "Payer user ID", example = "user-1")
     private String payerUserId;
+
+    @Schema(description = "Expense description", example = "Team Dinner")
     private String description;
+
+    @Schema(description = "Original expense amount in minor units", example = "10000")
     private Long amountMinor;
+
+    @Schema(description = "Effective amount in minor units after applying recorded adjustments", example = "12000")
     private Long effectiveAmountMinor;
+
+    @Schema(description = "3-letter uppercase currency code", example = "INR")
     private String currency;
+
+    @Schema(description = "Expense lifecycle status", example = "ACTIVE", allowableValues = {"ACTIVE", "CANCELLED"})
     private String status;
+
+    @Schema(description = "UTC creation timestamp")
     private Instant createdAt;
 
     public ExpenseResponse() {

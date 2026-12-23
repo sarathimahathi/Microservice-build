@@ -1,17 +1,33 @@
 package com.circleup.expense_service.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+@Schema(description = "Recorded expense adjustment details")
 public class ExpenseAdjustmentResponse {
 
+    @Schema(description = "Unique adjustment ID")
     private UUID id;
+
+    @Schema(description = "Target expense ID")
     private UUID expenseId;
+
+    @Schema(description = "Adjustment reason", example = "Added delivery charge")
     private String reason;
+
+    @Schema(description = "Signed adjustment amount delta in minor units", example = "1000")
     private Long amountDeltaMinor;
+
+    @Schema(description = "Creator user ID", example = "user-1")
     private String createdBy;
+
+    @Schema(description = "UTC creation timestamp")
     private Instant createdAt;
+
+    @Schema(description = "Participant share deltas applied by this adjustment")
     private List<ExpenseAdjustmentShareResponse> shares;
 
     public ExpenseAdjustmentResponse(
