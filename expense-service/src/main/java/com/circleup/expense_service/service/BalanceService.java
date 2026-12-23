@@ -2,6 +2,7 @@
 package com.circleup.expense_service.service;
 
 import com.circleup.expense_service.dto.BalanceResponse;
+import com.circleup.expense_service.dto.SettlementSuggestionResponse;
 import com.circleup.expense_service.entity.Expense;
 import com.circleup.expense_service.entity.ExpenseShare;
 import com.circleup.expense_service.entity.Settlement;
@@ -15,11 +16,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 @Service
 public class BalanceService {
 
+    private final DebtSimplificationService debtSimplificationService;
     private final ExpenseRepository expenseRepository;
     private final ExpenseShareRepository shareRepository;
     private final SettlementRepository settlementRepository;
@@ -27,11 +28,13 @@ public class BalanceService {
     public BalanceService(
             ExpenseRepository expenseRepository,
             ExpenseShareRepository shareRepository,
-            SettlementRepository settlementRepository) {
+            SettlementRepository settlementRepository,
+            DebtSimplificationService debtSimplificationService) {
 
         this.expenseRepository = expenseRepository;
         this.shareRepository = shareRepository;
         this.settlementRepository = settlementRepository;
+        this.debtSimplificationService = debtSimplificationService;
     }
 
     @Transactional(readOnly = true)
@@ -100,7 +103,7 @@ public class BalanceService {
                     amount
             );
 
-// Receiver received money: the amount owed to them decreases.
+            // Receiver received money: the amount owed to them decreases.
             addBalance(
                     balances,
                     currency,
@@ -148,5 +151,14 @@ public class BalanceService {
                 amount,
                 Math::addExact
         );
+    }
+
+    // 4. Generate simplified settlement suggestions.
+    @Transactional(readOnly = true)
+    public List<SettlementSuggestionResponse> simplifyGroupDebts(String groupId) {
+
+        List<BalanceResponse> balances = calculateGroupBalances(groupId);
+
+        return debtSimplificationService.simplify(balances);
     }
 }

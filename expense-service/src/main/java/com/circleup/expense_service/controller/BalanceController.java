@@ -1,6 +1,5 @@
-
 package com.circleup.expense_service.controller;
-
+import com.circleup.expense_service.dto.SettlementSuggestionResponse;
 import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.service.BalanceService;
 import org.springframework.web.bind.annotation.*;
@@ -22,5 +21,12 @@ public class BalanceController {
             @PathVariable String groupId) {
 
         return balanceService.calculateGroupBalances(groupId);
+    }
+
+    @GetMapping("/{groupId}/settlement-suggestions")
+    public List<SettlementSuggestionResponse> getSettlementSuggestions(
+            @PathVariable String groupId) {
+
+        return balanceService.simplifyGroupDebts(groupId);
     }
 }
