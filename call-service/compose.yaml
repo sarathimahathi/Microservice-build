@@ -1,0 +1,56 @@
+services:
+  calls-db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: circleup_calls
+      POSTGRES_USER: circleup_calls
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - calls-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U circleup_calls -d circleup_calls']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [calls-data-net]
+  call-service:
+    image: circleup/call-service:0.1.0
+    build: .
+    restart: unless-stopped
+    init: true
+    depends_on:
+      calls-db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://calls-db:5432/circleup_calls
+      DB_USER: circleup_calls
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      LIVEKIT_URL: ${LIVEKIT_URL:?Set LIVEKIT_URL in .env}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in .env}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET in .env}
+      CIRCLEUP_FIRST: ${CIRCLEUP_FIRST:-}
+      CIRCLEUP_MEMBERS: 'true'
+      SERVER_ADDRESS: 0.0.0.0
+      CIRCLEUP_GRPC_ADDRESS: 0.0.0.0
+    ports:
+      - '127.0.0.1:8081:8081'
+      - '127.0.0.1:9091:9091'
+    networks: [calls-data-net, calls-app-net]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+networks:
+  calls-data-net:
+    internal: true
+  calls-app-net:
+volumes:
+  calls-data:

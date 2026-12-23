@@ -18,14 +18,16 @@ class GrpcCallServer {
     private final CallService calls;
     private final DemoDirectory directory;
     private final int port;
+    private final String address;
     private Server server;
     GrpcCallServer(CallService calls, DemoDirectory directory,
-                   @Value("${circleup.grpc.port:9091}") int port) {
-        this.calls=calls; this.directory=directory; this.port=port;
+                   @Value("${circleup.grpc.port:9091}") int port,
+                   @Value("${circleup.grpc.address:127.0.0.1}") String address) {
+        this.calls=calls; this.directory=directory; this.port=port; this.address=address;
     }
     @PostConstruct void start() throws java.io.IOException {
         if (port==0) return;
-        server=NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1",port))
+        server=NettyServerBuilder.forAddress(new InetSocketAddress(address,port))
             .addService(new CallStatusServiceGrpc.CallStatusServiceImplBase() {
                 @Override public void getCallStatus(CallStatusRequest request, StreamObserver<CallStatusResponse> observer) {
                     try {

@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/target
+**/.env
+**/.env.*
+**/*.log
+**/*.jar
+**/*.zip
+.idea
+src/main/resources/static
