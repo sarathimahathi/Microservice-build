@@ -1,0 +1,229 @@
+package com.circleup.media_service.service;
+
+import com.circleup.media_service.config.MinioProperties;
+import com.circleup.media_service.exception.StorageException;
+import io.minio.GetObjectArgs;
+import io.minio.GetObjectResponse;
+import io.minio.GetPresignedObjectUrlArgs;
+import io.minio.Http;
+import io.minio.MinioClient;
+import io.minio.ObjectWriteResponse;
+import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import io.minio.StatObjectArgs;
+import io.minio.StatObjectResponse;
+import io.minio.errors.ErrorResponseException;
+import io.minio.errors.MinioException;
+import io.minio.messages.ErrorResponse;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import okhttp3.Headers;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MinioStorageServiceTest {
+
+    @Mock
+    private MinioClient minioClient;
+
+    private MinioProperties minioProperties;
+    private MinioStorageService storageService;
+
+    @BeforeEach
+    void setUp() {
+        minioProperties = new MinioProperties();
+        minioProperties.setEndpoint("http://localhost:9000");
+        minioProperties.setAccessKey("test-access");
+        minioProperties.setSecretKey("test-secret");
+        minioProperties.setBucket("circleup-media");
+        minioProperties.setPresignedUrlExpirySeconds(300);
+        storageService = new MinioStorageService(minioClient, minioProperties);
+    }
+
+    @Test
+    void generatesOpaqueObjectKeyWithoutOriginalFilename() {
+        String key = storageService.generateOpaqueObjectKey("groups/group-1/originals");
+
+        assertThat(key).startsWith("groups/group-1/originals/");
+        assertThat(key.length()).isGreaterThan("groups/group-1/originals/".length());
+    }
+
+    @Test
+    void uploadsObjectWithBucketKeyAndContentType() throws Exception {
+        byte[] content = "image-bytes".getBytes(StandardCharsets.UTF_8);
+        when(minioClient.putObject(any(PutObjectArgs.class))).thenReturn(mock(ObjectWriteResponse.class));
+
+        storageService.uploadObject(
+                "groups/g1/originals/550e8400-e29b-41d4-a716-446655440000",
+                new ByteArrayInputStream(content),
+                content.length,
+                "image/jpeg");
+
+        ArgumentCaptor<PutObjectArgs> captor = ArgumentCaptor.forClass(PutObjectArgs.class);
+        verify(minioClient).putObject(captor.capture());
+        PutObjectArgs args = captor.getValue();
+        assertThat(args.bucket()).isEqualTo("circleup-media");
+        assertThat(args.object()).isEqualTo("groups/g1/originals/550e8400-e29b-41d4-a716-446655440000");
+        assertThat(args.contentType().toString()).isEqualTo("image/jpeg");
+        assertThat(args.objectSize()).isEqualTo(content.length);
+    }
+
+    @Test
+    void wrapsUploadMinioExceptionAsStorageException() throws Exception {
+        when(minioClient.putObject(any(PutObjectArgs.class)))
+                .thenThrow(new MinioException("upload failed"));
+
+        assertThatThrownBy(() -> storageService.uploadObject(
+                "groups/g1/originals/abc",
+                new ByteArrayInputStream(new byte[]{1, 2, 3}),
+                3L,
+                "image/png"))
+                .isInstanceOf(StorageException.class)
+                .hasMessageContaining("groups/g1/originals/abc");
+    }
+
+    @Test
+    void downloadsObjectStreamFromConfiguredBucket() throws Exception {
+        byte[] expected = "hello-media".getBytes(StandardCharsets.UTF_8);
+        GetObjectResponse response = new GetObjectResponse(
+                Headers.of(),
+                "circleup-media",
+                "",
+                "groups/g1/originals/abc",
+                new ByteArrayInputStream(expected));
+        when(minioClient.getObject(any(GetObjectArgs.class))).thenReturn(response);
+
+        try (InputStream result = storageService.downloadObject("groups/g1/originals/abc")) {
+            assertThat(result.readAllBytes()).isEqualTo(expected);
+        }
+
+        ArgumentCaptor<GetObjectArgs> captor = ArgumentCaptor.forClass(GetObjectArgs.class);
+        verify(minioClient).getObject(captor.capture());
+        assertThat(captor.getValue().bucket()).isEqualTo("circleup-media");
+        assertThat(captor.getValue().object()).isEqualTo("groups/g1/originals/abc");
+    }
+
+    @Test
+    void wrapsDownloadFailureAsStorageException() throws Exception {
+        when(minioClient.getObject(any(GetObjectArgs.class)))
+                .thenThrow(new MinioException("download failed"));
+
+        assertThatThrownBy(() -> storageService.downloadObject("groups/g1/originals/abc"))
+                .isInstanceOf(StorageException.class)
+                .hasMessageContaining("groups/g1/originals/abc");
+    }
+
+    @Test
+    void deletesObjectFromConfiguredBucket() throws Exception {
+        storageService.deleteObject("groups/g1/originals/abc");
+
+        ArgumentCaptor<RemoveObjectArgs> captor = ArgumentCaptor.forClass(RemoveObjectArgs.class);
+        verify(minioClient).removeObject(captor.capture());
+        assertThat(captor.getValue().bucket()).isEqualTo("circleup-media");
+        assertThat(captor.getValue().object()).isEqualTo("groups/g1/originals/abc");
+    }
+
+    @Test
+    void wrapsDeleteFailureAsStorageException() throws Exception {
+        doThrow(new MinioException("delete failed"))
+                .when(minioClient).removeObject(any(RemoveObjectArgs.class));
+
+        assertThatThrownBy(() -> storageService.deleteObject("groups/g1/originals/abc"))
+                .isInstanceOf(StorageException.class)
+                .hasMessageContaining("groups/g1/originals/abc");
+    }
+
+    @Test
+    void returnsTrueWhenObjectExists() throws Exception {
+        when(minioClient.statObject(any(StatObjectArgs.class))).thenReturn(mock(StatObjectResponse.class));
+
+        boolean exists = storageService.objectExists("groups/g1/originals/abc");
+
+        assertThat(exists).isTrue();
+    }
+
+    @Test
+    void returnsFalseWhenObjectNotFound() throws Exception {
+        ErrorResponse notFound = new ErrorResponse(
+                "NoSuchKey",
+                "The specified key does not exist.",
+                "circleup-media",
+                "groups/g1/originals/missing",
+                "/circleup-media/groups/g1/originals/missing",
+                "req-1",
+                "host-1");
+        when(minioClient.statObject(any(StatObjectArgs.class)))
+                .thenThrow(new ErrorResponseException(notFound, null, null));
+
+        boolean exists = storageService.objectExists("groups/g1/originals/missing");
+
+        assertThat(exists).isFalse();
+    }
+
+    @Test
+    void throwsStorageExceptionWhenStatFailsWithServerError() throws Exception {
+        ErrorResponse serverError = new ErrorResponse(
+                "AccessDenied",
+                "Access Denied.",
+                "circleup-media",
+                "groups/g1/originals/abc",
+                "/circleup-media/groups/g1/originals/abc",
+                "req-2",
+                "host-1");
+        when(minioClient.statObject(any(StatObjectArgs.class)))
+                .thenThrow(new ErrorResponseException(serverError, null, null));
+
+        assertThatThrownBy(() -> storageService.objectExists("groups/g1/originals/abc"))
+                .isInstanceOf(StorageException.class);
+    }
+
+    @Test
+    void generatesPresignedGetUrlWithConfiguredShortExpiry() throws Exception {
+        when(minioClient.getPresignedObjectUrl(any(GetPresignedObjectUrlArgs.class)))
+                .thenReturn("http://localhost:9000/circleup-media/groups/g1/originals/abc?X-Amz-Expires=300");
+
+        String url = storageService.generatePresignedGetUrl("groups/g1/originals/abc");
+
+        assertThat(url).contains("X-Amz-Expires=300");
+        ArgumentCaptor<GetPresignedObjectUrlArgs> captor = ArgumentCaptor.forClass(GetPresignedObjectUrlArgs.class);
+        verify(minioClient).getPresignedObjectUrl(captor.capture());
+        GetPresignedObjectUrlArgs args = captor.getValue();
+        assertThat(args.method()).isEqualTo(Http.Method.GET);
+        assertThat(args.bucket()).isEqualTo("circleup-media");
+        assertThat(args.object()).isEqualTo("groups/g1/originals/abc");
+        assertThat(args.expiry()).isEqualTo(300);
+    }
+
+    @Test
+    void rejectsInvalidObjectKeysAndExcessiveExpiry() throws Exception {
+        assertThatThrownBy(() -> storageService.objectExists("../secret.txt"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storageService.objectExists("/leading/slash"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storageService.objectExists("https://evil.example/key"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storageService.generatePresignedGetUrl("groups/g1/originals/abc", Duration.ofHours(2)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storageService.generatePresignedGetUrl("groups/g1/originals/abc", Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(minioClient, never()).statObject(any(StatObjectArgs.class));
+        verify(minioClient, never()).getPresignedObjectUrl(any(GetPresignedObjectUrlArgs.class));
+    }
+}
