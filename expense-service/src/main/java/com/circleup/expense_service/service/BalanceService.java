@@ -1,0 +1,152 @@
+
+package com.circleup.expense_service.service;
+
+import com.circleup.expense_service.dto.BalanceResponse;
+import com.circleup.expense_service.entity.Expense;
+import com.circleup.expense_service.entity.ExpenseShare;
+import com.circleup.expense_service.entity.Settlement;
+import com.circleup.expense_service.repository.ExpenseRepository;
+import com.circleup.expense_service.repository.ExpenseShareRepository;
+import com.circleup.expense_service.repository.SettlementRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class BalanceService {
+
+    private final ExpenseRepository expenseRepository;
+    private final ExpenseShareRepository shareRepository;
+    private final SettlementRepository settlementRepository;
+
+    public BalanceService(
+            ExpenseRepository expenseRepository,
+            ExpenseShareRepository shareRepository,
+            SettlementRepository settlementRepository) {
+
+        this.expenseRepository = expenseRepository;
+        this.shareRepository = shareRepository;
+        this.settlementRepository = settlementRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<BalanceResponse> calculateGroupBalances(String groupId) {
+
+        if (groupId == null || groupId.isBlank()) {
+            throw new IllegalArgumentException("Group ID is required");
+        }
+
+        // currency -> userId -> net balance
+        Map<String, Map<String, Long>> balances = new HashMap<>();
+
+        // 1. Calculate credits and shares for active expenses.
+        List<Expense> expenses =
+                expenseRepository.findByGroupIdOrderByCreatedAtDesc(groupId);
+
+        for (Expense expense : expenses) {
+
+            if (!"ACTIVE".equals(expense.getStatus())) {
+                continue;
+            }
+
+            String currency = expense.getCurrency();
+
+            // The payer receives credit for the full amount paid.
+            addBalance(
+                    balances,
+                    currency,
+                    expense.getPayerUserId(),
+                    expense.getAmountMinor()
+            );
+
+            // Each participant is debited their share.
+            List<ExpenseShare> shares =
+                    shareRepository.findByExpenseId(expense.getId());
+
+            for (ExpenseShare share : shares) {
+                addBalance(
+                        balances,
+                        currency,
+                        share.getUserId(),
+                        -share.getShareMinor()
+                );
+            }
+        }
+
+        // 2. Adjust balances using recorded settlements.
+        List<Settlement> settlements =
+                settlementRepository
+                        .findByGroupIdOrderByCreatedAtDesc(groupId);
+
+        for (Settlement settlement : settlements) {
+
+            if (!"RECORDED".equals(settlement.getStatus())) {
+                continue;
+            }
+
+            String currency = settlement.getCurrency();
+            long amount = settlement.getAmountMinor();
+
+            // Sender paid money: decrease their balance.
+            addBalance(
+                    balances,
+                    currency,
+                    settlement.getFromUserId(),
+                    -amount
+            );
+
+            // Receiver received money: increase their balance.
+            addBalance(
+                    balances,
+                    currency,
+                    settlement.getToUserId(),
+                    amount
+            );
+        }
+
+        // 3. Convert calculated balances into response DTOs.
+        List<BalanceResponse> result = new ArrayList<>();
+
+        for (Map.Entry<String, Map<String, Long>> currencyEntry
+                : balances.entrySet()) {
+
+            String currency = currencyEntry.getKey();
+
+            for (Map.Entry<String, Long> userEntry
+                    : currencyEntry.getValue().entrySet()) {
+
+                result.add(new BalanceResponse(
+                        userEntry.getKey(),
+                        currency,
+                        userEntry.getValue()
+                ));
+            }
+        }
+
+        return result;
+    }
+
+    private void addBalance(
+            Map<String, Map<String, Long>> balances,
+            String currency,
+            String userId,
+            long amount) {
+
+        Map<String, Long> userBalances =
+                balances.computeIfAbsent(
+                        currency,
+                        key -> new HashMap<>()
+                );
+
+        userBalances.merge(
+                userId,
+                amount,
+                Math::addExact
+        );
+    }
+}
