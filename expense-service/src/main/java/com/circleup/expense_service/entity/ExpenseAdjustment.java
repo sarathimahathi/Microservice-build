@@ -28,7 +28,7 @@ public class ExpenseAdjustment {
             insertable = false, updatable = false)
     private Instant createdAt;
 
-    protected ExpenseAdjustment() {
+    public ExpenseAdjustment() {
     }
 
     public UUID getId() {

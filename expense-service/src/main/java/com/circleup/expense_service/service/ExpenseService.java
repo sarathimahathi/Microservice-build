@@ -1,19 +1,32 @@
 package com.circleup.expense_service.service;
-import jakarta.persistence.EntityManager;
+
+import com.circleup.expense_service.dto.CreateExpenseAdjustmentRequest;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
+import com.circleup.expense_service.dto.ExpenseAdjustmentResponse;
+import com.circleup.expense_service.dto.ExpenseAdjustmentShareRequest;
+import com.circleup.expense_service.dto.ExpenseAdjustmentShareResponse;
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.ExpenseShareRequest;
 import com.circleup.expense_service.entity.Expense;
+import com.circleup.expense_service.entity.ExpenseAdjustment;
+import com.circleup.expense_service.entity.ExpenseAdjustmentShare;
 import com.circleup.expense_service.entity.ExpenseParticipant;
 import com.circleup.expense_service.entity.ExpenseShare;
+import com.circleup.expense_service.repository.ExpenseAdjustmentRepository;
+import com.circleup.expense_service.repository.ExpenseAdjustmentShareRepository;
 import com.circleup.expense_service.repository.ExpenseParticipantRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,18 +36,24 @@ public class ExpenseService {
     private final ExpenseRepository expenseRepository;
     private final ExpenseParticipantRepository participantRepository;
     private final ExpenseShareRepository shareRepository;
+    private final ExpenseAdjustmentRepository adjustmentRepository;
+    private final ExpenseAdjustmentShareRepository adjustmentShareRepository;
     private final SplitCalculationService splitCalculationService;
 
     public ExpenseService(
             ExpenseRepository expenseRepository,
             ExpenseParticipantRepository participantRepository,
             ExpenseShareRepository shareRepository,
+            ExpenseAdjustmentRepository adjustmentRepository,
+            ExpenseAdjustmentShareRepository adjustmentShareRepository,
             SplitCalculationService splitCalculationService,
             EntityManager entityManager) {
 
         this.expenseRepository = expenseRepository;
         this.participantRepository = participantRepository;
         this.shareRepository = shareRepository;
+        this.adjustmentRepository = adjustmentRepository;
+        this.adjustmentShareRepository = adjustmentShareRepository;
         this.splitCalculationService = splitCalculationService;
         this.entityManager = entityManager;
     }
@@ -108,6 +127,7 @@ public class ExpenseService {
                 savedExpense.getPayerUserId(),
                 savedExpense.getDescription(),
                 savedExpense.getAmountMinor(),
+                savedExpense.getAmountMinor(),
                 savedExpense.getCurrency(),
                 savedExpense.getStatus(),
                 savedExpense.getCreatedAt()
@@ -120,36 +140,268 @@ public class ExpenseService {
         return expenseRepository
                 .findByGroupIdOrderByCreatedAtDesc(groupId)
                 .stream()
-                .map(expense -> new ExpenseResponse(
-                        expense.getId(),
-                        expense.getGroupId(),
-                        expense.getPayerUserId(),
-                        expense.getDescription(),
-                        expense.getAmountMinor(),
-                        expense.getCurrency(),
-                        expense.getStatus(),
-                        expense.getCreatedAt()
-                ))
+                .map(this::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public ExpenseResponse getExpenseById(UUID expenseId) {
 
-        Expense expense = expenseRepository.findById(expenseId)
-                .orElseThrow(() ->
-                        new java.util.NoSuchElementException("Expense not found"));
+        Expense expense = findExpenseOrThrow(expenseId);
+        return toResponse(expense);
+    }
 
+    @Transactional
+    public ExpenseResponse cancelExpense(UUID expenseId) {
+
+        Expense expense = findExpenseOrThrow(expenseId);
+
+        if ("CANCELLED".equals(expense.getStatus())) {
+            throw new IllegalStateException("Expense is already cancelled");
+        }
+
+        expense.setStatus("CANCELLED");
+        Expense savedExpense = expenseRepository.save(expense);
+
+        return toResponse(savedExpense);
+    }
+
+    @Transactional
+    public ExpenseAdjustmentResponse createAdjustment(
+            UUID expenseId,
+            CreateExpenseAdjustmentRequest request) {
+
+        Expense expense = findExpenseOrThrow(expenseId);
+
+        if (!"ACTIVE".equals(expense.getStatus())) {
+            throw new IllegalStateException("Only active expenses can be adjusted");
+        }
+
+        validateAdjustmentRequest(expenseId, request);
+
+        List<ExpenseAdjustment> existingAdjustments =
+                adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId);
+
+        long currentEffectiveAmount = calculateEffectiveAmount(expense, existingAdjustments);
+        long resultingAmount = Math.addExact(
+                currentEffectiveAmount,
+                request.getAmountDeltaMinor()
+        );
+
+        if (resultingAmount <= 0) {
+            throw new IllegalArgumentException(
+                    "Resulting expense amount must be positive");
+        }
+
+        validateResultingParticipantShares(expenseId, existingAdjustments, request.getShares());
+
+        ExpenseAdjustment adjustment = new ExpenseAdjustment();
+        adjustment.setExpenseId(expenseId);
+        adjustment.setReason(request.getReason().trim());
+        adjustment.setAmountDeltaMinor(request.getAmountDeltaMinor());
+        adjustment.setCreatedBy(request.getCreatedBy().trim());
+
+        ExpenseAdjustment savedAdjustment = adjustmentRepository.save(adjustment);
+        entityManager.flush();
+        entityManager.refresh(savedAdjustment);
+
+        List<ExpenseAdjustmentShare> savedShares = new ArrayList<>();
+
+        for (ExpenseAdjustmentShareRequest shareRequest : request.getShares()) {
+            ExpenseAdjustmentShare share = new ExpenseAdjustmentShare();
+            share.setAdjustmentId(savedAdjustment.getId());
+            share.setUserId(shareRequest.getUserId().trim());
+            share.setShareDeltaMinor(shareRequest.getShareDeltaMinor());
+            savedShares.add(adjustmentShareRepository.save(share));
+        }
+
+        return toAdjustmentResponse(savedAdjustment, savedShares);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExpenseAdjustmentResponse> getAdjustmentsByExpense(UUID expenseId) {
+
+        if (!expenseRepository.existsById(expenseId)) {
+            throw new NoSuchElementException("Expense not found");
+        }
+
+        List<ExpenseAdjustment> adjustments =
+                adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId);
+
+        List<ExpenseAdjustmentResponse> responses = new ArrayList<>();
+
+        for (ExpenseAdjustment adjustment : adjustments) {
+            List<ExpenseAdjustmentShare> shares =
+                    adjustmentShareRepository.findByAdjustmentId(adjustment.getId());
+            responses.add(toAdjustmentResponse(adjustment, shares));
+        }
+
+        return responses;
+    }
+
+    private Expense findExpenseOrThrow(UUID expenseId) {
+        return expenseRepository.findById(expenseId)
+                .orElseThrow(() -> new NoSuchElementException("Expense not found"));
+    }
+
+    private long calculateEffectiveAmount(Expense expense) {
+        List<ExpenseAdjustment> adjustments =
+                adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expense.getId());
+
+        return calculateEffectiveAmount(expense, adjustments);
+    }
+
+    private long calculateEffectiveAmount(
+            Expense expense,
+            List<ExpenseAdjustment> adjustments) {
+
+        long total = expense.getAmountMinor();
+
+        for (ExpenseAdjustment adjustment : adjustments) {
+            total = Math.addExact(total, adjustment.getAmountDeltaMinor());
+        }
+
+        return total;
+    }
+
+    private void validateResultingParticipantShares(
+            UUID expenseId,
+            List<ExpenseAdjustment> existingAdjustments,
+            List<ExpenseAdjustmentShareRequest> newShares) {
+
+        Map<String, Long> effectiveSharesByUser = new HashMap<>();
+
+        for (ExpenseShare share : shareRepository.findByExpenseId(expenseId)) {
+            effectiveSharesByUser.put(share.getUserId(), share.getShareMinor());
+        }
+
+        for (ExpenseAdjustment previousAdjustment : existingAdjustments) {
+            List<ExpenseAdjustmentShare> previousShares =
+                    adjustmentShareRepository.findByAdjustmentId(previousAdjustment.getId());
+
+            for (ExpenseAdjustmentShare previousShare : previousShares) {
+                effectiveSharesByUser.merge(
+                        previousShare.getUserId(),
+                        previousShare.getShareDeltaMinor(),
+                        Math::addExact
+                );
+            }
+        }
+
+        for (ExpenseAdjustmentShareRequest shareRequest : newShares) {
+            String userId = shareRequest.getUserId().trim();
+            long currentShare = effectiveSharesByUser.getOrDefault(userId, 0L);
+            long resultingShare = Math.addExact(currentShare, shareRequest.getShareDeltaMinor());
+
+            if (resultingShare < 0) {
+                throw new IllegalArgumentException(
+                        "Resulting share cannot be negative for user: " + userId);
+            }
+        }
+    }
+
+    private ExpenseResponse toResponse(Expense expense) {
         return new ExpenseResponse(
                 expense.getId(),
                 expense.getGroupId(),
                 expense.getPayerUserId(),
                 expense.getDescription(),
                 expense.getAmountMinor(),
+                calculateEffectiveAmount(expense),
                 expense.getCurrency(),
                 expense.getStatus(),
                 expense.getCreatedAt()
         );
+    }
+
+    private ExpenseAdjustmentResponse toAdjustmentResponse(
+            ExpenseAdjustment adjustment,
+            List<ExpenseAdjustmentShare> shares) {
+
+        List<ExpenseAdjustmentShareResponse> shareResponses = shares.stream()
+                .map(share -> new ExpenseAdjustmentShareResponse(
+                        share.getUserId(),
+                        share.getShareDeltaMinor()))
+                .toList();
+
+        return new ExpenseAdjustmentResponse(
+                adjustment.getId(),
+                adjustment.getExpenseId(),
+                adjustment.getReason(),
+                adjustment.getAmountDeltaMinor(),
+                adjustment.getCreatedBy(),
+                adjustment.getCreatedAt(),
+                shareResponses
+        );
+    }
+
+    private void validateAdjustmentRequest(
+            UUID expenseId,
+            CreateExpenseAdjustmentRequest request) {
+
+        if (request == null) {
+            throw new IllegalArgumentException("Request body is required");
+        }
+
+        if (request.getReason() == null || request.getReason().isBlank()) {
+            throw new IllegalArgumentException("Adjustment reason is required");
+        }
+
+        if (request.getCreatedBy() == null || request.getCreatedBy().isBlank()) {
+            throw new IllegalArgumentException("Creator user ID is required");
+        }
+
+        if (request.getAmountDeltaMinor() == null
+                || request.getAmountDeltaMinor() == 0) {
+            throw new IllegalArgumentException(
+                    "Adjustment amount must be non-zero");
+        }
+
+        if (request.getShares() == null || request.getShares().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "At least one participant share change is required");
+        }
+
+        Set<String> originalParticipantIds = new HashSet<>();
+        for (ExpenseParticipant participant : participantRepository.findByExpenseId(expenseId)) {
+            originalParticipantIds.add(participant.getUserId());
+        }
+
+        Set<String> userIds = new HashSet<>();
+        long shareDeltaSum = 0;
+
+        for (ExpenseAdjustmentShareRequest share : request.getShares()) {
+            if (share.getUserId() == null || share.getUserId().isBlank()) {
+                throw new IllegalArgumentException(
+                        "Participant user ID is required");
+            }
+
+            String participantUserId = share.getUserId().trim();
+
+            if (!userIds.add(participantUserId)) {
+                throw new IllegalArgumentException(
+                        "Duplicate participant found in adjustment");
+            }
+
+            if (!originalParticipantIds.contains(participantUserId)) {
+                throw new IllegalArgumentException(
+                        "User is not a participant of the original expense: " + participantUserId);
+            }
+
+            if (share.getShareDeltaMinor() == null) {
+                throw new IllegalArgumentException(
+                        "Share change amount is required");
+            }
+
+            shareDeltaSum = Math.addExact(
+                    shareDeltaSum,
+                    share.getShareDeltaMinor());
+        }
+
+        if (shareDeltaSum != request.getAmountDeltaMinor()) {
+            throw new IllegalArgumentException(
+                    "Participant share changes must equal adjustment amount");
+        }
     }
 
     private void validateRequest(

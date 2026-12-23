@@ -8,9 +8,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/groups/{groupId}/settlements")
+@RequestMapping("/api/v1")
 public class SettlementController {
 
     private final SettlementService settlementService;
@@ -19,7 +20,7 @@ public class SettlementController {
         this.settlementService = settlementService;
     }
 
-    @PostMapping
+    @PostMapping("/groups/{groupId}/settlements")
     @ResponseStatus(HttpStatus.CREATED)
     public SettlementResponse createSettlement(
             @PathVariable String groupId,
@@ -28,10 +29,17 @@ public class SettlementController {
         return settlementService.createSettlement(groupId, request);
     }
 
-    @GetMapping
+    @GetMapping("/groups/{groupId}/settlements")
     public List<SettlementResponse> getSettlements(
             @PathVariable String groupId) {
 
         return settlementService.getSettlementsByGroup(groupId);
+    }
+
+    @PostMapping("/settlements/{settlementId}/cancel")
+    public SettlementResponse cancelSettlement(
+            @PathVariable UUID settlementId) {
+
+        return settlementService.cancelSettlement(settlementId);
     }
 }

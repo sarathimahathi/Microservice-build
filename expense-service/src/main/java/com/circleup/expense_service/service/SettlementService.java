@@ -1,5 +1,6 @@
 
 package com.circleup.expense_service.service;
+
 import jakarta.persistence.EntityManager;
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
@@ -9,6 +10,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.UUID;
 
 @Service
 public class SettlementService {
@@ -60,6 +63,28 @@ public class SettlementService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    @Transactional
+    public SettlementResponse cancelSettlement(UUID settlementId) {
+
+        Settlement settlement = settlementRepository.findById(settlementId)
+                .orElseThrow(() ->
+                        new NoSuchElementException("Settlement not found"));
+
+        if ("CANCELLED".equals(settlement.getStatus())) {
+            throw new IllegalStateException("Settlement is already cancelled");
+        }
+
+        if (!"RECORDED".equals(settlement.getStatus())) {
+            throw new IllegalStateException(
+                    "Only recorded settlements can be cancelled");
+        }
+
+        settlement.setStatus("CANCELLED");
+        Settlement saved = settlementRepository.save(settlement);
+
+        return toResponse(saved);
     }
 
     private void validateRequest(

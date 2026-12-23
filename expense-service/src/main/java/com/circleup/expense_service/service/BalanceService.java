@@ -4,8 +4,12 @@ package com.circleup.expense_service.service;
 import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.SettlementSuggestionResponse;
 import com.circleup.expense_service.entity.Expense;
+import com.circleup.expense_service.entity.ExpenseAdjustment;
+import com.circleup.expense_service.entity.ExpenseAdjustmentShare;
 import com.circleup.expense_service.entity.ExpenseShare;
 import com.circleup.expense_service.entity.Settlement;
+import com.circleup.expense_service.repository.ExpenseAdjustmentRepository;
+import com.circleup.expense_service.repository.ExpenseAdjustmentShareRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
 import com.circleup.expense_service.repository.SettlementRepository;
@@ -23,16 +27,22 @@ public class BalanceService {
     private final DebtSimplificationService debtSimplificationService;
     private final ExpenseRepository expenseRepository;
     private final ExpenseShareRepository shareRepository;
+    private final ExpenseAdjustmentRepository adjustmentRepository;
+    private final ExpenseAdjustmentShareRepository adjustmentShareRepository;
     private final SettlementRepository settlementRepository;
 
     public BalanceService(
             ExpenseRepository expenseRepository,
             ExpenseShareRepository shareRepository,
+            ExpenseAdjustmentRepository adjustmentRepository,
+            ExpenseAdjustmentShareRepository adjustmentShareRepository,
             SettlementRepository settlementRepository,
             DebtSimplificationService debtSimplificationService) {
 
         this.expenseRepository = expenseRepository;
         this.shareRepository = shareRepository;
+        this.adjustmentRepository = adjustmentRepository;
+        this.adjustmentShareRepository = adjustmentShareRepository;
         this.settlementRepository = settlementRepository;
         this.debtSimplificationService = debtSimplificationService;
     }
@@ -78,6 +88,33 @@ public class BalanceService {
                         share.getUserId(),
                         -share.getShareMinor()
                 );
+            }
+
+            // Apply valid expense adjustments for this active expense.
+            List<ExpenseAdjustment> adjustments =
+                    adjustmentRepository
+                            .findByExpenseIdOrderByCreatedAtDesc(expense.getId());
+
+            for (ExpenseAdjustment adjustment : adjustments) {
+                addBalance(
+                        balances,
+                        currency,
+                        expense.getPayerUserId(),
+                        adjustment.getAmountDeltaMinor()
+                );
+
+                List<ExpenseAdjustmentShare> adjustmentShares =
+                        adjustmentShareRepository
+                                .findByAdjustmentId(adjustment.getId());
+
+                for (ExpenseAdjustmentShare adjustmentShare : adjustmentShares) {
+                    addBalance(
+                            balances,
+                            currency,
+                            adjustmentShare.getUserId(),
+                            -adjustmentShare.getShareDeltaMinor()
+                    );
+                }
             }
         }
 

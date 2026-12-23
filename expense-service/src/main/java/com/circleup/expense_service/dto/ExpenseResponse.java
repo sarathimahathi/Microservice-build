@@ -10,6 +10,7 @@ public class ExpenseResponse {
     private String payerUserId;
     private String description;
     private Long amountMinor;
+    private Long effectiveAmountMinor;
     private String currency;
     private String status;
     private Instant createdAt;
@@ -27,11 +28,36 @@ public class ExpenseResponse {
             String status,
             Instant createdAt) {
 
+        this(
+                id,
+                groupId,
+                payerUserId,
+                description,
+                amountMinor,
+                amountMinor,
+                currency,
+                status,
+                createdAt
+        );
+    }
+
+    public ExpenseResponse(
+            UUID id,
+            String groupId,
+            String payerUserId,
+            String description,
+            Long amountMinor,
+            Long effectiveAmountMinor,
+            String currency,
+            String status,
+            Instant createdAt) {
+
         this.id = id;
         this.groupId = groupId;
         this.payerUserId = payerUserId;
         this.description = description;
         this.amountMinor = amountMinor;
+        this.effectiveAmountMinor = effectiveAmountMinor;
         this.currency = currency;
         this.status = status;
         this.createdAt = createdAt;
@@ -42,6 +68,7 @@ public class ExpenseResponse {
     public String getPayerUserId() { return payerUserId; }
     public String getDescription() { return description; }
     public Long getAmountMinor() { return amountMinor; }
+    public Long getEffectiveAmountMinor() { return effectiveAmountMinor; }
     public String getCurrency() { return currency; }
     public String getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
