@@ -1,6 +1,6 @@
 
 package com.circleup.expense_service.service;
-
+import jakarta.persistence.EntityManager;
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.entity.Settlement;
@@ -12,11 +12,15 @@ import java.util.List;
 
 @Service
 public class SettlementService {
-
+    private final EntityManager entityManager;
     private final SettlementRepository settlementRepository;
 
-    public SettlementService(SettlementRepository settlementRepository) {
+    public SettlementService(
+            SettlementRepository settlementRepository,
+            EntityManager entityManager) {
+
         this.settlementRepository = settlementRepository;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -37,6 +41,9 @@ public class SettlementService {
         settlement.setCreatedBy(request.getFromUserId());
 
         Settlement saved = settlementRepository.save(settlement);
+
+        entityManager.flush();
+        entityManager.refresh(saved);
 
         return toResponse(saved);
     }
