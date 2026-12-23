@@ -1,5 +1,7 @@
 # CircleUp · Identity, Groups, Chat and Location
 
+See [database and Redis failover](docs/HighAvailability.md) for the separate HA deployment and migration requirements.
+
 See [Chat setup and usage](docs/Chat.md) for group and private messages, file sharing, receipts and the PostgreSQL chat schema.
 
 For a shared HTTPS server, PostgreSQL commands, Windows installation and Android release signing, see the [deployment guide](docs/Deployment.md). The root Compose file below is for local development.
