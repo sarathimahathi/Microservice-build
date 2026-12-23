@@ -1,13 +1,27 @@
 package com.circleup.expense_service.dto;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public class CreateExpenseAdjustmentRequest {
 
+    @NotBlank
     private String reason;
+
+    @NotBlank
+    @Size(max = 100)
     private String createdBy;
+
+    @NotNull
     private Long amountDeltaMinor;
-    private List<ExpenseAdjustmentShareRequest> shares;
+
+    @NotEmpty
+    @Valid
+    private List<@NotNull @Valid ExpenseAdjustmentShareRequest> shares;
 
     public String getReason() {
         return reason;

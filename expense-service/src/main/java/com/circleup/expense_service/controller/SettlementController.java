@@ -3,8 +3,10 @@ package com.circleup.expense_service.controller;
 
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
+import com.circleup.expense_service.service.IdempotencyService;
 import com.circleup.expense_service.service.SettlementService;
-import org.springframework.http.HttpStatus;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -21,12 +23,17 @@ public class SettlementController {
     }
 
     @PostMapping("/groups/{groupId}/settlements")
-    @ResponseStatus(HttpStatus.CREATED)
-    public SettlementResponse createSettlement(
+    public ResponseEntity<SettlementResponse> createSettlement(
             @PathVariable String groupId,
-            @RequestBody SettlementRequest request) {
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody SettlementRequest request) {
 
-        return settlementService.createSettlement(groupId, request);
+        IdempotencyService.IdempotencyResult<SettlementResponse> result =
+                settlementService.createSettlementWithStatus(groupId, request, idempotencyKey);
+
+        return ResponseEntity
+                .status(result.statusCode())
+                .body(result.body());
     }
 
     @GetMapping("/groups/{groupId}/settlements")

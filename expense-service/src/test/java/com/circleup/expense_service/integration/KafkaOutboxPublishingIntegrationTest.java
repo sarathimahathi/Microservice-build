@@ -12,9 +12,11 @@ import com.circleup.expense_service.repository.ExpenseAuditLogRepository;
 import com.circleup.expense_service.repository.ExpenseParticipantRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
+import com.circleup.expense_service.repository.IdempotencyRecordRepository;
 import com.circleup.expense_service.repository.OutboxEventRepository;
 import com.circleup.expense_service.repository.SettlementRepository;
 import com.circleup.expense_service.service.ExpenseService;
+import com.circleup.expense_service.service.IdempotencyService;
 import com.circleup.expense_service.service.OutboxPublisherService;
 import com.circleup.expense_service.service.SettlementService;
 import org.apache.kafka.clients.consumer.Consumer;
@@ -82,6 +84,9 @@ class KafkaOutboxPublishingIntegrationTest {
     private ExpenseAuditLogRepository auditLogRepository;
 
     @Autowired
+    private IdempotencyRecordRepository idempotencyRecordRepository;
+
+    @Autowired
     private EmbeddedKafkaBroker embeddedKafkaBroker;
 
     @Autowired
@@ -92,6 +97,8 @@ class KafkaOutboxPublishingIntegrationTest {
         String groupId = "kafka-int-group-" + UUID.randomUUID();
         String correlationId = "corr-kafka-int-" + UUID.randomUUID();
 
+        String expenseIdempotencyKey = "kafka-exp-" + UUID.randomUUID();
+        String settlementIdempotencyKey = "kafka-set-" + UUID.randomUUID();
         UUID expenseId = null;
         UUID settlementId = null;
 
@@ -123,7 +130,8 @@ class KafkaOutboxPublishingIntegrationTest {
                 expenseRequest.setSplitType("EQUAL");
                 expenseRequest.setShares(List.of(share("user-A"), share("user-B")));
 
-                ExpenseResponse createdExpense = expenseService.createExpense(groupId, expenseRequest);
+                ExpenseResponse createdExpense =
+                        expenseService.createExpense(groupId, expenseRequest, expenseIdempotencyKey);
                 expenseId = createdExpense.getId();
 
                 SettlementRequest settlementRequest = new SettlementRequest();
@@ -133,7 +141,7 @@ class KafkaOutboxPublishingIntegrationTest {
                 settlementRequest.setCurrency("INR");
 
                 SettlementResponse createdSettlement =
-                        settlementService.createSettlement(groupId, settlementRequest);
+                        settlementService.createSettlement(groupId, settlementRequest, settlementIdempotencyKey);
                 settlementId = createdSettlement.getId();
             } finally {
                 MDC.clear();
@@ -215,6 +223,9 @@ class KafkaOutboxPublishingIntegrationTest {
                 auditLogRepository.deleteAll(logs);
                 participantRepository.deleteAll(participantRepository.findByExpenseId(expenseId));
                 shareRepository.deleteAll(shareRepository.findByExpenseId(expenseId));
+                idempotencyRecordRepository
+                        .findByIdempotencyKeyAndEndpoint(expenseIdempotencyKey, IdempotencyService.expenseScope(groupId))
+                        .ifPresent(idempotencyRecordRepository::delete);
                 expenseRepository.deleteById(expenseId);
             }
             if (settlementId != null) {
@@ -226,6 +237,9 @@ class KafkaOutboxPublishingIntegrationTest {
                 );
                 List<ExpenseAuditLog> logs = auditLogRepository.findByTargetIdOrderByCreatedAtDesc(settlementId);
                 auditLogRepository.deleteAll(logs);
+                idempotencyRecordRepository
+                        .findByIdempotencyKeyAndEndpoint(settlementIdempotencyKey, IdempotencyService.settlementScope(groupId))
+                        .ifPresent(idempotencyRecordRepository::delete);
                 settlementRepository.deleteById(settlementId);
             }
         }

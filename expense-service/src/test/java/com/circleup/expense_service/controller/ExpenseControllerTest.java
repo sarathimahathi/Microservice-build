@@ -4,7 +4,9 @@ import com.circleup.expense_service.dto.ExpenseAdjustmentResponse;
 import com.circleup.expense_service.dto.ExpenseAdjustmentShareResponse;
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.exception.GlobalExceptionHandler;
+import com.circleup.expense_service.exception.IdempotencyConflictException;
 import com.circleup.expense_service.service.ExpenseService;
+import com.circleup.expense_service.service.IdempotencyService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -119,6 +121,208 @@ class ExpenseControllerTest {
     }
 
     @Test
+    void shouldCreateEqualAndPercentageExpensesWithoutShareMinor() throws Exception {
+        UUID expenseId = UUID.randomUUID();
+        ExpenseResponse response = new ExpenseResponse(
+                expenseId,
+                "group-1",
+                "user-1",
+                "Lunch",
+                1000L,
+                1000L,
+                "INR",
+                "ACTIVE",
+                Instant.now()
+        );
+
+        when(expenseService.createExpenseWithStatus(eq("group-1"), any(), eq("idem-equal-1")))
+                .thenReturn(new IdempotencyService.IdempotencyResult<>(201, response));
+        when(expenseService.createExpenseWithStatus(eq("group-1"), any(), eq("idem-pct-1")))
+                .thenReturn(new IdempotencyService.IdempotencyResult<>(201, response));
+
+        String equalPayload = """
+                {
+                  "payerUserId": "user-1",
+                  "description": "Lunch",
+                  "amountMinor": 1000,
+                  "currency": "INR",
+                  "splitType": "EQUAL",
+                  "shares": [
+                    { "userId": "user-1" },
+                    { "userId": "user-2" }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .header("Idempotency-Key", "idem-equal-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(equalPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(expenseId.toString()));
+
+        String percentagePayload = """
+                {
+                  "payerUserId": "user-1",
+                  "description": "Lunch",
+                  "amountMinor": 1000,
+                  "currency": "INR",
+                  "splitType": "PERCENTAGE",
+                  "shares": [
+                    { "userId": "user-1", "percentageBasisPoints": 5000 },
+                    { "userId": "user-2", "percentageBasisPoints": 5000 }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .header("Idempotency-Key", "idem-pct-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(percentagePayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(expenseId.toString()));
+    }
+
+    @Test
+    void shouldRejectInvalidCreateExpenseDtoViaBeanValidation() throws Exception {
+        String invalidPayload = """
+                {
+                  "payerUserId": "user-1",
+                  "description": "",
+                  "amountMinor": -10,
+                  "currency": "IN",
+                  "splitType": "PERCENTAGE",
+                  "shares": [
+                    { "userId": "user-1", "percentageBasisPoints": 15000 }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .header("Idempotency-Key", "idem-invalid-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Request validation failed"))
+                .andExpect(jsonPath("$.fieldErrors.description").exists());
+    }
+
+    @Test
+    void shouldReturnBadRequestWhenIdempotencyKeyHeaderIsMissing() throws Exception {
+        String payload = """
+                {
+                  "payerUserId": "user-1",
+                  "description": "Lunch",
+                  "amountMinor": 1000,
+                  "currency": "INR",
+                  "splitType": "EQUAL",
+                  "shares": [
+                    { "userId": "user-1" }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Required request header 'Idempotency-Key' is missing"));
+    }
+
+    @Test
+    void shouldReturnConflictOnIdempotencyConflictException() throws Exception {
+        when(expenseService.createExpenseWithStatus(eq("group-1"), any(), eq("idem-conflict-1")))
+                .thenThrow(new IdempotencyConflictException(
+                        "Idempotency-Key was already used with a different request payload"));
+
+        String payload = """
+                {
+                  "payerUserId": "user-1",
+                  "description": "Lunch",
+                  "amountMinor": 1000,
+                  "currency": "INR",
+                  "splitType": "EQUAL",
+                  "shares": [
+                    { "userId": "user-1" }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .header("Idempotency-Key", "idem-conflict-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Idempotency-Key was already used with a different request payload"));
+    }
+
+    @Test
+    void shouldHonorPersistedStatusCodeWhenReplayingStoredResponse() throws Exception {
+        UUID expenseId = UUID.randomUUID();
+        ExpenseResponse response = new ExpenseResponse(
+                expenseId,
+                "group-1",
+                "user-1",
+                "Lunch",
+                1000L,
+                1000L,
+                "INR",
+                "ACTIVE",
+                Instant.now()
+        );
+
+        when(expenseService.createExpenseWithStatus(eq("group-1"), any(), eq("idem-replay-status")))
+                .thenReturn(new IdempotencyService.IdempotencyResult<>(200, response));
+
+        String payload = """
+                {
+                  "payerUserId": "user-1",
+                  "description": "Lunch",
+                  "amountMinor": 1000,
+                  "currency": "INR",
+                  "splitType": "EQUAL",
+                  "shares": [
+                    { "userId": "user-1" }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .header("Idempotency-Key", "idem-replay-status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(expenseId.toString()));
+    }
+
+    @Test
+    void shouldReturnSafeErrorResponsesForMalformedJsonInvalidUuidAndUnexpectedError() throws Exception {
+        mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .header("Idempotency-Key", "idem-malformed-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{bad-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Malformed JSON request body"));
+
+        mockMvc.perform(get("/api/v1/expenses/{expenseId}", "not-a-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Invalid value for parameter 'expenseId'"));
+
+        when(expenseService.getExpensesByGroup("group-err"))
+                .thenThrow(new RuntimeException("SELECT * FROM secret_table failed"));
+
+        mockMvc.perform(get("/api/v1/groups/{groupId}/expenses", "group-err"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.message").value("An unexpected internal error occurred"));
+    }
+
+    @Test
     void shouldReturnBadRequestOnInvalidAdjustment() throws Exception {
         UUID expenseId = UUID.randomUUID();
         when(expenseService.createAdjustment(eq(expenseId), any()))
@@ -126,10 +330,20 @@ class ExpenseControllerTest {
 
         mockMvc.perform(post("/api/v1/expenses/{expenseId}/adjustments", expenseId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\":\"No change\",\"createdBy\":\"user-1\",\"amountDeltaMinor\":0,\"shares\":[]}"))
+                        .content("{\"reason\":\"No change\",\"createdBy\":\"user-1\",\"amountDeltaMinor\":0,\"shares\":[{\"userId\":\"user-1\",\"shareDeltaMinor\":0}]}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("Adjustment amount must be non-zero"));
+    }
+
+    @Test
+    void shouldRejectEmptySharesOnCreateAdjustmentViaBeanValidation() throws Exception {
+        UUID expenseId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/v1/expenses/{expenseId}/adjustments", expenseId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"No change\",\"createdBy\":\"user-1\",\"amountDeltaMinor\":100,\"shares\":[]}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

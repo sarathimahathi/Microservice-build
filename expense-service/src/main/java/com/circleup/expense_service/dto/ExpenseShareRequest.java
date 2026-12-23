@@ -1,18 +1,22 @@
 package com.circleup.expense_service.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
 public class ExpenseShareRequest {
 
     @NotBlank
+    @Size(max = 100)
     private String userId;
 
-    @NotNull
     @PositiveOrZero
     private Long shareMinor;
 
+    @Min(0)
+    @Max(10000)
     private Integer percentageBasisPoints;
 
     public String getUserId() {

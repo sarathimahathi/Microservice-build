@@ -16,6 +16,7 @@ import com.circleup.expense_service.repository.ExpenseAdjustmentShareRepository;
 import com.circleup.expense_service.repository.ExpenseParticipantRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
+import com.circleup.expense_service.repository.IdempotencyRecordRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,8 +24,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -52,12 +55,18 @@ class ExpenseServiceTest {
     @Mock
     private OutboxService outboxService;
     @Mock
+    private IdempotencyRecordRepository idempotencyRecordRepository;
+    @Mock
     private EntityManager entityManager;
 
     private ExpenseService expenseService;
 
     @BeforeEach
     void setUp() {
+        IdempotencyService idempotencyService = new IdempotencyService(
+                idempotencyRecordRepository,
+                new ObjectMapper()
+        );
         expenseService = new ExpenseService(
                 expenseRepository,
                 participantRepository,
@@ -67,6 +76,7 @@ class ExpenseServiceTest {
                 new SplitCalculationService(),
                 auditLogService,
                 outboxService,
+                idempotencyService,
                 entityManager
         );
     }
@@ -94,7 +104,7 @@ class ExpenseServiceTest {
         s2.setUserId("user-2");
         request.setShares(List.of(s1, s2));
 
-        ExpenseResponse response = expenseService.createExpense("group-1", request);
+        ExpenseResponse response = expenseService.createExpense("group-1", request, "expense-key-1");
 
         assertEquals(expenseId, response.getId());
         verify(auditLogService).record(
@@ -522,6 +532,140 @@ class ExpenseServiceTest {
         );
         assertEquals("Resulting share cannot be negative for user: user-2", ex.getMessage());
         verify(adjustmentRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectNullShareElementAndDuplicateTrimmedParticipantOnCreate() {
+        CreateExpenseRequest withNullShare = validEqualExpenseRequest();
+        withNullShare.setShares(Arrays.asList(shareInput("user-1", null, null), null));
+
+        IllegalArgumentException nullEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", withNullShare, "key-null-share")
+        );
+        assertEquals("Share entry cannot be null", nullEx.getMessage());
+
+        CreateExpenseRequest withDuplicateTrimmed = validEqualExpenseRequest();
+        withDuplicateTrimmed.setShares(List.of(
+                shareInput("user-1", null, null),
+                shareInput(" user-1 ", null, null)
+        ));
+
+        IllegalArgumentException dupEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", withDuplicateTrimmed, "key-dup")
+        );
+        assertEquals("Duplicate participant found", dupEx.getMessage());
+    }
+
+    @Test
+    void shouldRejectBlankAndOversizedIdsAndDescription() {
+        String over100 = "x".repeat(101);
+        String over255 = "d".repeat(256);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("   ", validEqualExpenseRequest(), "key-blank-group"));
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense(over100, validEqualExpenseRequest(), "key-long-group"));
+
+        CreateExpenseRequest oversizedPayer = validEqualExpenseRequest();
+        oversizedPayer.setPayerUserId(over100);
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", oversizedPayer, "key-long-payer"));
+
+        CreateExpenseRequest oversizedParticipant = validEqualExpenseRequest();
+        oversizedParticipant.setShares(List.of(shareInput(over100, null, null)));
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", oversizedParticipant, "key-long-part"));
+
+        CreateExpenseRequest oversizedDesc = validEqualExpenseRequest();
+        oversizedDesc.setDescription(over255);
+        IllegalArgumentException descEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", oversizedDesc, "key-long-desc")
+        );
+        assertEquals("Description must not exceed 255 characters", descEx.getMessage());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", validEqualExpenseRequest(), "   "));
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", validEqualExpenseRequest(), "k".repeat(129)));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.getExpensesByGroup("  "));
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.getExpensesByGroup(over100));
+    }
+
+    @Test
+    void shouldRejectNegativeAndZeroExpenseAmountAndInvalidPercentage() {
+        CreateExpenseRequest zeroAmount = validEqualExpenseRequest();
+        zeroAmount.setAmountMinor(0L);
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", zeroAmount, "key-zero"));
+
+        CreateExpenseRequest negativeAmount = validEqualExpenseRequest();
+        negativeAmount.setAmountMinor(-100L);
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", negativeAmount, "key-neg"));
+
+        CreateExpenseRequest badPercentage = validEqualExpenseRequest();
+        badPercentage.setSplitType("PERCENTAGE");
+        badPercentage.setShares(List.of(
+                shareInput("user-1", null, 5000),
+                shareInput("user-2", null, 4000)
+        ));
+        assertThrows(IllegalArgumentException.class,
+                () -> expenseService.createExpense("group-1", badPercentage, "key-pct"));
+    }
+
+    @Test
+    void shouldConvertAdjustmentOverflowToIllegalArgumentException() {
+        UUID expenseId = UUID.randomUUID();
+        Expense expense = buildExpense(expenseId, Long.MAX_VALUE - 10, "ACTIVE");
+
+        when(expenseRepository.findById(expenseId)).thenReturn(Optional.of(expense));
+        when(participantRepository.findByExpenseId(expenseId)).thenReturn(List.of(
+                participant(expenseId, "user-1", "PAYER"),
+                participant(expenseId, "user-2", "PARTICIPANT")
+        ));
+        when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId)).thenReturn(List.of());
+
+        CreateExpenseAdjustmentRequest overflowRequest = buildAdjustmentRequest(
+                "Overflow test",
+                "user-1",
+                100L,
+                List.of(shareDelta("user-1", 100L))
+        );
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> expenseService.createAdjustment(expenseId, overflowRequest)
+        );
+        assertEquals("Adjustment overflows resulting expense amount", ex.getMessage());
+        verify(adjustmentRepository, never()).save(any());
+    }
+
+    private CreateExpenseRequest validEqualExpenseRequest() {
+        CreateExpenseRequest request = new CreateExpenseRequest();
+        request.setPayerUserId("user-1");
+        request.setDescription("Dinner");
+        request.setAmountMinor(1000L);
+        request.setCurrency("INR");
+        request.setSplitType("EQUAL");
+        request.setShares(List.of(
+                shareInput("user-1", null, null),
+                shareInput("user-2", null, null)
+        ));
+        return request;
+    }
+
+    private ExpenseShareRequest shareInput(String userId, Long shareMinor, Integer basisPoints) {
+        ExpenseShareRequest share = new ExpenseShareRequest();
+        share.setUserId(userId);
+        share.setShareMinor(shareMinor);
+        share.setPercentageBasisPoints(basisPoints);
+        return share;
     }
 
     private Expense buildExpense(UUID id, long amountMinor, String status) {

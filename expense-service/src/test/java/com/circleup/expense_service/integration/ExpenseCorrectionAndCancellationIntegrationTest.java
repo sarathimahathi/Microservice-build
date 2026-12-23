@@ -62,7 +62,8 @@ class ExpenseCorrectionAndCancellationIntegrationTest {
                 shareRequest("user-B")
         ));
 
-        ExpenseResponse createdExpense = expenseService.createExpense(groupId, createExpense);
+        ExpenseResponse createdExpense =
+                expenseService.createExpense(groupId, createExpense, UUID.randomUUID().toString());
         assertEquals(10000L, createdExpense.getEffectiveAmountMinor());
 
         // 2. Add a +2000 adjustment (user-A +500, user-B +1500).
@@ -108,7 +109,7 @@ class ExpenseCorrectionAndCancellationIntegrationTest {
         settlementRequest.setCurrency("INR");
 
         SettlementResponse settlement =
-                settlementService.createSettlement(groupId, settlementRequest);
+                settlementService.createSettlement(groupId, settlementRequest, UUID.randomUUID().toString());
 
         Map<String, Long> balancesAfterSettlement = toBalanceMap(
                 balanceService.calculateGroupBalances(groupId)

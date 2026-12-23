@@ -2,11 +2,14 @@ package com.circleup.expense_service.controller;
 
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.exception.GlobalExceptionHandler;
+import com.circleup.expense_service.exception.IdempotencyConflictException;
+import com.circleup.expense_service.service.IdempotencyService;
 import com.circleup.expense_service.service.SettlementService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -14,6 +17,8 @@ import java.time.Instant;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -28,6 +33,99 @@ class SettlementControllerTest {
 
     @MockitoBean
     private SettlementService settlementService;
+
+    @Test
+    void shouldCreateSettlementAndRejectInvalidSettlementDto() throws Exception {
+        UUID settlementId = UUID.randomUUID();
+        SettlementResponse response = new SettlementResponse(
+                settlementId,
+                "group-1",
+                "user-2",
+                "user-1",
+                5000L,
+                "INR",
+                "RECORDED",
+                Instant.now()
+        );
+
+        when(settlementService.createSettlementWithStatus(eq("group-1"), any(), eq("idem-settle-1")))
+                .thenReturn(new IdempotencyService.IdempotencyResult<>(201, response));
+
+        String validPayload = """
+                {
+                  "fromUserId": "user-2",
+                  "toUserId": "user-1",
+                  "amountMinor": 5000,
+                  "currency": "INR"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", "group-1")
+                        .header("Idempotency-Key", "idem-settle-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(settlementId.toString()));
+
+        String invalidPayload = """
+                {
+                  "fromUserId": "",
+                  "toUserId": "user-1",
+                  "amountMinor": 0,
+                  "currency": "12A"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", "group-1")
+                        .header("Idempotency-Key", "idem-settle-invalid")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.fieldErrors.fromUserId").exists());
+    }
+
+    @Test
+    void shouldReturnBadRequestWhenSettlementIdempotencyKeyMissing() throws Exception {
+        String payload = """
+                {
+                  "fromUserId": "user-2",
+                  "toUserId": "user-1",
+                  "amountMinor": 5000,
+                  "currency": "INR"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", "group-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Required request header 'Idempotency-Key' is missing"));
+    }
+
+    @Test
+    void shouldReturnConflictWhenSettlementIdempotencyKeyConflicts() throws Exception {
+        when(settlementService.createSettlementWithStatus(eq("group-1"), any(), eq("idem-settle-conflict")))
+                .thenThrow(new IdempotencyConflictException(
+                        "Idempotency-Key was already used with a different request payload"));
+
+        String payload = """
+                {
+                  "fromUserId": "user-2",
+                  "toUserId": "user-1",
+                  "amountMinor": 5000,
+                  "currency": "INR"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", "group-1")
+                        .header("Idempotency-Key", "idem-settle-conflict")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
 
     @Test
     void shouldCancelSettlement() throws Exception {

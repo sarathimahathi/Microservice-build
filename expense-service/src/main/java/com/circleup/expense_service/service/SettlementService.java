@@ -6,6 +6,7 @@ import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.entity.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,43 +14,87 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class SettlementService {
+    private static final int MAX_ID_LENGTH = 100;
+
     private final EntityManager entityManager;
     private final SettlementRepository settlementRepository;
     private final AuditLogService auditLogService;
     private final OutboxService outboxService;
+    private final IdempotencyService idempotencyService;
 
     public SettlementService(
             SettlementRepository settlementRepository,
             AuditLogService auditLogService,
             OutboxService outboxService,
+            IdempotencyService idempotencyService,
             EntityManager entityManager) {
 
         this.settlementRepository = settlementRepository;
         this.auditLogService = auditLogService;
         this.outboxService = outboxService;
+        this.idempotencyService = idempotencyService;
         this.entityManager = entityManager;
     }
 
     @Transactional
     public SettlementResponse createSettlement(
             String groupId,
-            SettlementRequest request) {
+            SettlementRequest request,
+            String idempotencyKey) {
+
+        return createSettlementInternal(groupId, request, idempotencyKey).body();
+    }
+
+    @Transactional
+    public IdempotencyService.IdempotencyResult<SettlementResponse> createSettlementWithStatus(
+            String groupId,
+            SettlementRequest request,
+            String idempotencyKey) {
+
+        return createSettlementInternal(groupId, request, idempotencyKey);
+    }
+
+    private IdempotencyService.IdempotencyResult<SettlementResponse> createSettlementInternal(
+            String groupId,
+            SettlementRequest request,
+            String idempotencyKey) {
 
         validateRequest(groupId, request);
 
+        String normalizedGroupId = groupId.trim();
+        String normalizedKey = idempotencyService.normalizeAndValidateKey(idempotencyKey);
+        String scope = IdempotencyService.settlementScope(normalizedGroupId);
+        String requestHash = idempotencyService.hashSettlementRequest(normalizedGroupId, request);
+
+        Optional<IdempotencyService.IdempotencyResult<SettlementResponse>> replay =
+                idempotencyService.findReplayAfterLock(
+                        normalizedKey,
+                        scope,
+                        requestHash,
+                        SettlementResponse.class
+                );
+        if (replay.isPresent()) {
+            return replay.get();
+        }
+
+        String normalizedFromUserId = request.getFromUserId().trim();
+        String normalizedToUserId = request.getToUserId().trim();
+        String normalizedCurrency = request.getCurrency().trim().toUpperCase();
+
         Settlement settlement = new Settlement();
 
-        settlement.setGroupId(groupId);
-        settlement.setFromUserId(request.getFromUserId());
-        settlement.setToUserId(request.getToUserId());
+        settlement.setGroupId(normalizedGroupId);
+        settlement.setFromUserId(normalizedFromUserId);
+        settlement.setToUserId(normalizedToUserId);
         settlement.setAmountMinor(request.getAmountMinor());
-        settlement.setCurrency(request.getCurrency().toUpperCase());
+        settlement.setCurrency(normalizedCurrency);
         settlement.setStatus("RECORDED");
-        settlement.setCreatedBy(request.getFromUserId());
+        settlement.setCreatedBy(normalizedFromUserId);
 
         Settlement saved = settlementRepository.save(settlement);
 
@@ -89,18 +134,27 @@ public class SettlementService {
                 eventPayload
         );
 
-        return toResponse(saved);
+        SettlementResponse response = toResponse(saved);
+
+        return idempotencyService.saveResponse(
+                normalizedKey,
+                scope,
+                requestHash,
+                HttpStatus.CREATED.value(),
+                response
+        );
     }
 
     @Transactional(readOnly = true)
     public List<SettlementResponse> getSettlementsByGroup(String groupId) {
-
-        if (groupId == null || groupId.isBlank()) {
-            throw new IllegalArgumentException("Group ID is required");
-        }
+        String normalizedGroupId = normalizeRequiredId(
+                groupId,
+                "Group ID is required",
+                "Group ID must not exceed 100 characters"
+        );
 
         return settlementRepository
-                .findByGroupIdOrderByCreatedAtDesc(groupId)
+                .findByGroupIdOrderByCreatedAtDesc(normalizedGroupId)
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -164,25 +218,29 @@ public class SettlementService {
             String groupId,
             SettlementRequest request) {
 
-        if (groupId == null || groupId.isBlank()) {
-            throw new IllegalArgumentException("Group ID is required");
-        }
+        normalizeRequiredId(
+                groupId,
+                "Group ID is required",
+                "Group ID must not exceed 100 characters"
+        );
 
         if (request == null) {
             throw new IllegalArgumentException("Request body is required");
         }
 
-        if (request.getFromUserId() == null
-                || request.getFromUserId().isBlank()) {
-            throw new IllegalArgumentException("Sender user ID is required");
-        }
+        String fromUserId = normalizeRequiredId(
+                request.getFromUserId(),
+                "Sender user ID is required",
+                "Sender user ID must not exceed 100 characters"
+        );
 
-        if (request.getToUserId() == null
-                || request.getToUserId().isBlank()) {
-            throw new IllegalArgumentException("Receiver user ID is required");
-        }
+        String toUserId = normalizeRequiredId(
+                request.getToUserId(),
+                "Receiver user ID is required",
+                "Receiver user ID must not exceed 100 characters"
+        );
 
-        if (request.getFromUserId().equals(request.getToUserId())) {
+        if (fromUserId.equals(toUserId)) {
             throw new IllegalArgumentException(
                     "Sender and receiver cannot be the same user");
         }
@@ -194,10 +252,27 @@ public class SettlementService {
         }
 
         if (request.getCurrency() == null
-                || !request.getCurrency().matches("[A-Za-z]{3}")) {
+                || !request.getCurrency().trim().matches("[A-Za-z]{3}")) {
             throw new IllegalArgumentException(
                     "Currency must be a 3-letter code");
         }
+    }
+
+    private String normalizeRequiredId(
+            String value,
+            String requiredMessage,
+            String tooLongMessage) {
+
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(requiredMessage);
+        }
+
+        String trimmed = value.trim();
+        if (trimmed.length() > MAX_ID_LENGTH) {
+            throw new IllegalArgumentException(tooLongMessage);
+        }
+
+        return trimmed;
     }
 
     private SettlementResponse toResponse(Settlement settlement) {

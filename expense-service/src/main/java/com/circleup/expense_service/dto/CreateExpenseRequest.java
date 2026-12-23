@@ -7,6 +7,7 @@ import java.util.List;
 public class CreateExpenseRequest {
 
     @NotBlank
+    @Size(max = 100)
     private String payerUserId;
 
     @NotBlank
@@ -19,14 +20,16 @@ public class CreateExpenseRequest {
 
     @NotBlank
     @Size(min = 3, max = 3)
+    @Pattern(regexp = "[A-Za-z]{3}")
     private String currency;
 
     @NotBlank
+    @Size(max = 20)
     private String splitType;
 
     @NotEmpty
     @Valid
-    private List<ExpenseShareRequest> shares;
+    private List<@NotNull @Valid ExpenseShareRequest> shares;
 
     public String getPayerUserId() {
         return payerUserId;

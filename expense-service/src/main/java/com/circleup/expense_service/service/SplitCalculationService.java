@@ -18,11 +18,24 @@ public class SplitCalculationService {
             throw new IllegalArgumentException("Amount must be positive");
         }
 
+        if (splitType == null || splitType.isBlank()) {
+            throw new IllegalArgumentException("Split type is required");
+        }
+
         if (shares == null || shares.isEmpty()) {
             throw new IllegalArgumentException("At least one participant is required");
         }
 
-        return switch (splitType.toUpperCase()) {
+        for (ExpenseShareRequest share : shares) {
+            if (share == null) {
+                throw new IllegalArgumentException("Share entry cannot be null");
+            }
+            if (share.getUserId() == null || share.getUserId().isBlank()) {
+                throw new IllegalArgumentException("Participant user ID is required");
+            }
+        }
+
+        return switch (splitType.trim().toUpperCase()) {
             case "EQUAL" -> calculateEqualSplit(totalAmount, shares);
             case "CUSTOM" -> calculateCustomSplit(totalAmount, shares);
             case "PERCENTAGE" -> calculatePercentageSplit(totalAmount, shares);
@@ -41,7 +54,7 @@ public class SplitCalculationService {
 
         for (int i = 0; i < shares.size(); i++) {
             ExpenseShareRequest share = new ExpenseShareRequest();
-            share.setUserId(shares.get(i).getUserId());
+            share.setUserId(shares.get(i).getUserId().trim());
             share.setShareMinor(baseShare + (i < remainder ? 1 : 0));
             result.add(share);
         }
@@ -54,13 +67,23 @@ public class SplitCalculationService {
             List<ExpenseShareRequest> shares) {
 
         long sum = 0;
+        List<ExpenseShareRequest> result = new ArrayList<>();
 
         for (ExpenseShareRequest share : shares) {
             if (share.getShareMinor() == null || share.getShareMinor() < 0) {
                 throw new IllegalArgumentException("Invalid custom share");
             }
 
-            sum = Math.addExact(sum, share.getShareMinor());
+            sum = safeAdd(
+                    sum,
+                    share.getShareMinor(),
+                    "Custom shares total exceeds supported numeric limit"
+            );
+
+            ExpenseShareRequest normalized = new ExpenseShareRequest();
+            normalized.setUserId(share.getUserId().trim());
+            normalized.setShareMinor(share.getShareMinor());
+            result.add(normalized);
         }
 
         if (sum != totalAmount) {
@@ -68,7 +91,7 @@ public class SplitCalculationService {
                     "Custom shares must equal total expense amount");
         }
 
-        return shares;
+        return result;
     }
 
     private List<ExpenseShareRequest> calculatePercentageSplit(
@@ -84,7 +107,11 @@ public class SplitCalculationService {
                 throw new IllegalArgumentException("Invalid percentage");
             }
 
-            totalBasisPoints = Math.addExact(totalBasisPoints, percentage);
+            totalBasisPoints = safeAddInt(
+                    totalBasisPoints,
+                    percentage,
+                    "Total percentage exceeds supported numeric limit"
+            );
         }
 
         if (totalBasisPoints != 10000) {
@@ -103,16 +130,20 @@ public class SplitCalculationService {
             if (i == shares.size() - 1) {
                 calculatedShare = totalAmount - allocated;
             } else {
-                calculatedShare = Math.multiplyExact(
+                calculatedShare = calculatePercentageShare(
                         totalAmount,
                         original.getPercentageBasisPoints()
-                ) / 10000;
+                );
 
-                allocated += calculatedShare;
+                allocated = safeAdd(
+                        allocated,
+                        calculatedShare,
+                        "Percentage share total exceeds supported numeric limit"
+                );
             }
 
             ExpenseShareRequest calculated = new ExpenseShareRequest();
-            calculated.setUserId(original.getUserId());
+            calculated.setUserId(original.getUserId().trim());
             calculated.setShareMinor(calculatedShare);
             calculated.setPercentageBasisPoints(
                     original.getPercentageBasisPoints());
@@ -121,5 +152,27 @@ public class SplitCalculationService {
         }
 
         return result;
+    }
+
+    private long calculatePercentageShare(long totalAmount, int basisPoints) {
+        long quotient = totalAmount / 10000L;
+        long remainder = totalAmount % 10000L;
+        return (quotient * basisPoints) + ((remainder * basisPoints) / 10000L);
+    }
+
+    private long safeAdd(long a, long b, String overflowMessage) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(overflowMessage);
+        }
+    }
+
+    private int safeAddInt(int a, int b, String overflowMessage) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(overflowMessage);
+        }
     }
 }

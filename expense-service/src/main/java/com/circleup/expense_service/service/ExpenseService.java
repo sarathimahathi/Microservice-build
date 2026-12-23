@@ -18,6 +18,7 @@ import com.circleup.expense_service.repository.ExpenseParticipantRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
 import jakarta.persistence.EntityManager;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,11 +29,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class ExpenseService {
+    private static final int MAX_ID_LENGTH = 100;
+    private static final int MAX_DESCRIPTION_LENGTH = 255;
+
     private final EntityManager entityManager;
     private final ExpenseRepository expenseRepository;
     private final ExpenseParticipantRepository participantRepository;
@@ -42,6 +47,7 @@ public class ExpenseService {
     private final SplitCalculationService splitCalculationService;
     private final AuditLogService auditLogService;
     private final OutboxService outboxService;
+    private final IdempotencyService idempotencyService;
 
     public ExpenseService(
             ExpenseRepository expenseRepository,
@@ -52,6 +58,7 @@ public class ExpenseService {
             SplitCalculationService splitCalculationService,
             AuditLogService auditLogService,
             OutboxService outboxService,
+            IdempotencyService idempotencyService,
             EntityManager entityManager) {
 
         this.expenseRepository = expenseRepository;
@@ -62,30 +69,70 @@ public class ExpenseService {
         this.splitCalculationService = splitCalculationService;
         this.auditLogService = auditLogService;
         this.outboxService = outboxService;
+        this.idempotencyService = idempotencyService;
         this.entityManager = entityManager;
     }
 
     @Transactional
     public ExpenseResponse createExpense(
             String groupId,
-            CreateExpenseRequest request) {
+            CreateExpenseRequest request,
+            String idempotencyKey) {
+
+        return createExpenseInternal(groupId, request, idempotencyKey).body();
+    }
+
+    @Transactional
+    public IdempotencyService.IdempotencyResult<ExpenseResponse> createExpenseWithStatus(
+            String groupId,
+            CreateExpenseRequest request,
+            String idempotencyKey) {
+
+        return createExpenseInternal(groupId, request, idempotencyKey);
+    }
+
+    private IdempotencyService.IdempotencyResult<ExpenseResponse> createExpenseInternal(
+            String groupId,
+            CreateExpenseRequest request,
+            String idempotencyKey) {
 
         validateRequest(groupId, request);
+
+        String normalizedGroupId = groupId.trim();
+        String normalizedKey = idempotencyService.normalizeAndValidateKey(idempotencyKey);
+        String scope = IdempotencyService.expenseScope(normalizedGroupId);
+        String requestHash = idempotencyService.hashExpenseRequest(normalizedGroupId, request);
+
+        Optional<IdempotencyService.IdempotencyResult<ExpenseResponse>> replay =
+                idempotencyService.findReplayAfterLock(
+                        normalizedKey,
+                        scope,
+                        requestHash,
+                        ExpenseResponse.class
+                );
+        if (replay.isPresent()) {
+            return replay.get();
+        }
+
+        String normalizedPayerUserId = request.getPayerUserId().trim();
+        String normalizedDescription = request.getDescription().trim();
+        String normalizedCurrency = request.getCurrency().trim().toUpperCase();
+        String normalizedSplitType = request.getSplitType().trim().toUpperCase();
 
         List<ExpenseShareRequest> calculatedShares =
                 splitCalculationService.calculateSplits(
                         request.getAmountMinor(),
-                        request.getSplitType(),
+                        normalizedSplitType,
                         request.getShares()
                 );
 
         Expense expense = new Expense();
-        expense.setGroupId(groupId);
-        expense.setPayerUserId(request.getPayerUserId());
-        expense.setDescription(request.getDescription());
+        expense.setGroupId(normalizedGroupId);
+        expense.setPayerUserId(normalizedPayerUserId);
+        expense.setDescription(normalizedDescription);
         expense.setAmountMinor(request.getAmountMinor());
-        expense.setCurrency(request.getCurrency().toUpperCase());
-        expense.setCreatedBy(request.getPayerUserId());
+        expense.setCurrency(normalizedCurrency);
+        expense.setCreatedBy(normalizedPayerUserId);
         expense.setStatus("ACTIVE");
 
         Expense savedExpense = expenseRepository.save(expense);
@@ -94,12 +141,13 @@ public class ExpenseService {
         List<Map<String, Object>> shareDetails = new ArrayList<>();
 
         for (ExpenseShareRequest shareRequest : calculatedShares) {
+            String participantUserId = shareRequest.getUserId().trim();
 
             ExpenseShare share = new ExpenseShare();
             share.setExpenseId(savedExpense.getId());
-            share.setUserId(shareRequest.getUserId());
+            share.setUserId(participantUserId);
             share.setShareMinor(shareRequest.getShareMinor());
-            share.setSplitType(request.getSplitType().toUpperCase());
+            share.setSplitType(normalizedSplitType);
             share.setPercentageBasisPoints(
                     shareRequest.getPercentageBasisPoints()
             );
@@ -107,27 +155,27 @@ public class ExpenseService {
             shareRepository.save(share);
 
             Map<String, Object> shareDetail = new LinkedHashMap<>();
-            shareDetail.put("userId", shareRequest.getUserId());
+            shareDetail.put("userId", participantUserId);
             shareDetail.put("shareMinor", shareRequest.getShareMinor());
             shareDetails.add(shareDetail);
 
             ExpenseParticipant participant = new ExpenseParticipant();
             participant.setExpenseId(savedExpense.getId());
-            participant.setUserId(shareRequest.getUserId());
+            participant.setUserId(participantUserId);
             participant.setRole(
-                    shareRequest.getUserId().equals(request.getPayerUserId())
+                    participantUserId.equals(normalizedPayerUserId)
                             ? "PAYER"
                             : "PARTICIPANT"
             );
 
             participantRepository.save(participant);
-            participantIds.add(shareRequest.getUserId());
+            participantIds.add(participantUserId);
         }
 
-        if (!participantIds.contains(request.getPayerUserId())) {
+        if (!participantIds.contains(normalizedPayerUserId)) {
             ExpenseParticipant payer = new ExpenseParticipant();
             payer.setExpenseId(savedExpense.getId());
-            payer.setUserId(request.getPayerUserId());
+            payer.setUserId(normalizedPayerUserId);
             payer.setRole("PAYER");
 
             participantRepository.save(payer);
@@ -141,7 +189,7 @@ public class ExpenseService {
         auditMetadata.put("description", savedExpense.getDescription());
         auditMetadata.put("amountMinor", savedExpense.getAmountMinor());
         auditMetadata.put("currency", savedExpense.getCurrency());
-        auditMetadata.put("splitType", request.getSplitType().toUpperCase());
+        auditMetadata.put("splitType", normalizedSplitType);
         auditMetadata.put("shares", shareDetails);
 
         auditLogService.record(
@@ -170,7 +218,7 @@ public class ExpenseService {
                 eventPayload
         );
 
-        return new ExpenseResponse(
+        ExpenseResponse response = new ExpenseResponse(
                 savedExpense.getId(),
                 savedExpense.getGroupId(),
                 savedExpense.getPayerUserId(),
@@ -181,13 +229,26 @@ public class ExpenseService {
                 savedExpense.getStatus(),
                 savedExpense.getCreatedAt()
         );
+
+        return idempotencyService.saveResponse(
+                normalizedKey,
+                scope,
+                requestHash,
+                HttpStatus.CREATED.value(),
+                response
+        );
     }
 
     @Transactional(readOnly = true)
     public List<ExpenseResponse> getExpensesByGroup(String groupId) {
+        String normalizedGroupId = normalizeRequiredId(
+                groupId,
+                "Group ID is required",
+                "Group ID must not exceed 100 characters"
+        );
 
         return expenseRepository
-                .findByGroupIdOrderByCreatedAtDesc(groupId)
+                .findByGroupIdOrderByCreatedAtDesc(normalizedGroupId)
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -274,9 +335,10 @@ public class ExpenseService {
                 adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId);
 
         long currentEffectiveAmount = calculateEffectiveAmount(expense, existingAdjustments);
-        long resultingAmount = Math.addExact(
+        long resultingAmount = safeAdd(
                 currentEffectiveAmount,
-                request.getAmountDeltaMinor()
+                request.getAmountDeltaMinor(),
+                "Adjustment overflows resulting expense amount"
         );
 
         if (resultingAmount <= 0) {
@@ -390,7 +452,11 @@ public class ExpenseService {
         long total = expense.getAmountMinor();
 
         for (ExpenseAdjustment adjustment : adjustments) {
-            total = Math.addExact(total, adjustment.getAmountDeltaMinor());
+            total = safeAdd(
+                    total,
+                    adjustment.getAmountDeltaMinor(),
+                    "Expense adjustment total overflows supported numeric limit"
+            );
         }
 
         return total;
@@ -412,18 +478,23 @@ public class ExpenseService {
                     adjustmentShareRepository.findByAdjustmentId(previousAdjustment.getId());
 
             for (ExpenseAdjustmentShare previousShare : previousShares) {
-                effectiveSharesByUser.merge(
-                        previousShare.getUserId(),
+                long updated = safeAdd(
+                        effectiveSharesByUser.getOrDefault(previousShare.getUserId(), 0L),
                         previousShare.getShareDeltaMinor(),
-                        Math::addExact
+                        "Participant share overflows supported numeric limit"
                 );
+                effectiveSharesByUser.put(previousShare.getUserId(), updated);
             }
         }
 
         for (ExpenseAdjustmentShareRequest shareRequest : newShares) {
             String userId = shareRequest.getUserId().trim();
             long currentShare = effectiveSharesByUser.getOrDefault(userId, 0L);
-            long resultingShare = Math.addExact(currentShare, shareRequest.getShareDeltaMinor());
+            long resultingShare = safeAdd(
+                    currentShare,
+                    shareRequest.getShareDeltaMinor(),
+                    "Resulting share overflows supported numeric limit for user: " + userId
+            );
 
             if (resultingShare < 0) {
                 throw new IllegalArgumentException(
@@ -479,9 +550,11 @@ public class ExpenseService {
             throw new IllegalArgumentException("Adjustment reason is required");
         }
 
-        if (request.getCreatedBy() == null || request.getCreatedBy().isBlank()) {
-            throw new IllegalArgumentException("Creator user ID is required");
-        }
+        normalizeRequiredId(
+                request.getCreatedBy(),
+                "Creator user ID is required",
+                "Creator user ID must not exceed 100 characters"
+        );
 
         if (request.getAmountDeltaMinor() == null
                 || request.getAmountDeltaMinor() == 0) {
@@ -503,12 +576,16 @@ public class ExpenseService {
         long shareDeltaSum = 0;
 
         for (ExpenseAdjustmentShareRequest share : request.getShares()) {
-            if (share.getUserId() == null || share.getUserId().isBlank()) {
+            if (share == null) {
                 throw new IllegalArgumentException(
-                        "Participant user ID is required");
+                        "Share entry cannot be null");
             }
 
-            String participantUserId = share.getUserId().trim();
+            String participantUserId = normalizeRequiredId(
+                    share.getUserId(),
+                    "Participant user ID is required",
+                    "Participant user ID must not exceed 100 characters"
+            );
 
             if (!userIds.add(participantUserId)) {
                 throw new IllegalArgumentException(
@@ -525,9 +602,11 @@ public class ExpenseService {
                         "Share change amount is required");
             }
 
-            shareDeltaSum = Math.addExact(
+            shareDeltaSum = safeAdd(
                     shareDeltaSum,
-                    share.getShareDeltaMinor());
+                    share.getShareDeltaMinor(),
+                    "Participant share changes overflow supported numeric limit"
+            );
         }
 
         if (shareDeltaSum != request.getAmountDeltaMinor()) {
@@ -540,22 +619,30 @@ public class ExpenseService {
             String groupId,
             CreateExpenseRequest request) {
 
-        if (groupId == null || groupId.isBlank()) {
-            throw new IllegalArgumentException("Group ID is required");
-        }
+        normalizeRequiredId(
+                groupId,
+                "Group ID is required",
+                "Group ID must not exceed 100 characters"
+        );
 
         if (request == null) {
             throw new IllegalArgumentException("Request body is required");
         }
 
-        if (request.getPayerUserId() == null
-                || request.getPayerUserId().isBlank()) {
-            throw new IllegalArgumentException("Payer user ID is required");
-        }
+        normalizeRequiredId(
+                request.getPayerUserId(),
+                "Payer user ID is required",
+                "Payer user ID must not exceed 100 characters"
+        );
 
         if (request.getDescription() == null
                 || request.getDescription().isBlank()) {
             throw new IllegalArgumentException("Description is required");
+        }
+
+        if (request.getDescription().trim().length() > MAX_DESCRIPTION_LENGTH) {
+            throw new IllegalArgumentException(
+                    "Description must not exceed 255 characters");
         }
 
         if (request.getAmountMinor() == null
@@ -564,7 +651,7 @@ public class ExpenseService {
         }
 
         if (request.getCurrency() == null
-                || !request.getCurrency().matches("[A-Za-z]{3}")) {
+                || !request.getCurrency().trim().matches("[A-Za-z]{3}")) {
             throw new IllegalArgumentException("Currency must be a 3-letter code");
         }
 
@@ -580,14 +667,44 @@ public class ExpenseService {
         Set<String> userIds = new HashSet<>();
 
         for (ExpenseShareRequest share : request.getShares()) {
-
-            if (share.getUserId() == null || share.getUserId().isBlank()) {
-                throw new IllegalArgumentException("Participant user ID is required");
+            if (share == null) {
+                throw new IllegalArgumentException("Share entry cannot be null");
             }
 
-            if (!userIds.add(share.getUserId())) {
+            String participantUserId = normalizeRequiredId(
+                    share.getUserId(),
+                    "Participant user ID is required",
+                    "Participant user ID must not exceed 100 characters"
+            );
+
+            if (!userIds.add(participantUserId)) {
                 throw new IllegalArgumentException("Duplicate participant found");
             }
+        }
+    }
+
+    private String normalizeRequiredId(
+            String value,
+            String requiredMessage,
+            String tooLongMessage) {
+
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(requiredMessage);
+        }
+
+        String trimmed = value.trim();
+        if (trimmed.length() > MAX_ID_LENGTH) {
+            throw new IllegalArgumentException(tooLongMessage);
+        }
+
+        return trimmed;
+    }
+
+    private long safeAdd(long a, long b, String overflowMessage) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(overflowMessage);
         }
     }
 }

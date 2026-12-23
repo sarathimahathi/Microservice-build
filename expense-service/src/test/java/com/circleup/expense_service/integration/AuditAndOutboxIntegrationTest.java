@@ -52,7 +52,7 @@ class AuditAndOutboxIntegrationTest {
         createExpense.setSplitType("EQUAL");
         createExpense.setShares(List.of(shareRequest("user-A"), shareRequest("user-B")));
 
-        ExpenseResponse expense = expenseService.createExpense(groupId, createExpense);
+        ExpenseResponse expense = expenseService.createExpense(groupId, createExpense, UUID.randomUUID().toString());
 
         // 2. Expense adjustment
         CreateExpenseAdjustmentRequest adjustment = new CreateExpenseAdjustmentRequest();
@@ -93,7 +93,7 @@ class AuditAndOutboxIntegrationTest {
         settlementRequest.setCurrency("INR");
 
         SettlementResponse settlement =
-                settlementService.createSettlement(groupId, settlementRequest);
+                settlementService.createSettlement(groupId, settlementRequest, UUID.randomUUID().toString());
         settlementService.cancelSettlement(settlement.getId());
 
         List<ExpenseAuditLog> settlementAuditLogs =

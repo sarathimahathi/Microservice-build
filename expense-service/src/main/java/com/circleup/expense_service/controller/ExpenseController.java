@@ -6,7 +6,10 @@ import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseAdjustmentResponse;
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.service.ExpenseService;
+import com.circleup.expense_service.service.IdempotencyService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,12 +26,17 @@ public class ExpenseController {
     }
 
     @PostMapping("/groups/{groupId}/expenses")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ExpenseResponse createExpense(
+    public ResponseEntity<ExpenseResponse> createExpense(
             @PathVariable String groupId,
-            @RequestBody CreateExpenseRequest request) {
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody CreateExpenseRequest request) {
 
-        return expenseService.createExpense(groupId, request);
+        IdempotencyService.IdempotencyResult<ExpenseResponse> result =
+                expenseService.createExpenseWithStatus(groupId, request, idempotencyKey);
+
+        return ResponseEntity
+                .status(result.statusCode())
+                .body(result.body());
     }
 
     @GetMapping("/groups/{groupId}/expenses")
@@ -56,7 +64,7 @@ public class ExpenseController {
     @ResponseStatus(HttpStatus.CREATED)
     public ExpenseAdjustmentResponse createAdjustment(
             @PathVariable UUID expenseId,
-            @RequestBody CreateExpenseAdjustmentRequest request) {
+            @Valid @RequestBody CreateExpenseAdjustmentRequest request) {
 
         return expenseService.createAdjustment(expenseId, request);
     }

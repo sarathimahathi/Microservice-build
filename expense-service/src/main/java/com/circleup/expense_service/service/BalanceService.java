@@ -53,13 +53,17 @@ public class BalanceService {
         if (groupId == null || groupId.isBlank()) {
             throw new IllegalArgumentException("Group ID is required");
         }
+        String normalizedGroupId = groupId.trim();
+        if (normalizedGroupId.length() > 100) {
+            throw new IllegalArgumentException("Group ID must not exceed 100 characters");
+        }
 
         // currency -> userId -> net balance
         Map<String, Map<String, Long>> balances = new HashMap<>();
 
         // 1. Calculate credits and shares for active expenses.
         List<Expense> expenses =
-                expenseRepository.findByGroupIdOrderByCreatedAtDesc(groupId);
+                expenseRepository.findByGroupIdOrderByCreatedAtDesc(normalizedGroupId);
 
         for (Expense expense : expenses) {
 
@@ -86,7 +90,7 @@ public class BalanceService {
                         balances,
                         currency,
                         share.getUserId(),
-                        -share.getShareMinor()
+                        safeNegate(share.getShareMinor())
                 );
             }
 
@@ -112,7 +116,7 @@ public class BalanceService {
                             balances,
                             currency,
                             adjustmentShare.getUserId(),
-                            -adjustmentShare.getShareDeltaMinor()
+                            safeNegate(adjustmentShare.getShareDeltaMinor())
                     );
                 }
             }
@@ -121,7 +125,7 @@ public class BalanceService {
         // 2. Adjust balances using recorded settlements.
         List<Settlement> settlements =
                 settlementRepository
-                        .findByGroupIdOrderByCreatedAtDesc(groupId);
+                        .findByGroupIdOrderByCreatedAtDesc(normalizedGroupId);
 
         for (Settlement settlement : settlements) {
 
@@ -145,7 +149,7 @@ public class BalanceService {
                     balances,
                     currency,
                     settlement.getToUserId(),
-                    -amount
+                    safeNegate(amount)
             );
         }
 
@@ -186,8 +190,26 @@ public class BalanceService {
         userBalances.merge(
                 userId,
                 amount,
-                Math::addExact
+                this::safeAdd
         );
+    }
+
+    private long safeAdd(long a, long b) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(
+                    "Balance calculation exceeds supported numeric limit");
+        }
+    }
+
+    private long safeNegate(long value) {
+        try {
+            return Math.negateExact(value);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(
+                    "Balance calculation exceeds supported numeric limit");
+        }
     }
 
     // 4. Generate simplified settlement suggestions.

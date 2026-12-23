@@ -14,6 +14,9 @@ public class SettlementResponse {
     private String status;
     private Instant createdAt;
 
+    public SettlementResponse() {
+    }
+
     public SettlementResponse(
             UUID id,
             String groupId,

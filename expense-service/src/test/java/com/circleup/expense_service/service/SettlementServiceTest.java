@@ -3,6 +3,7 @@ package com.circleup.expense_service.service;
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.entity.Settlement;
+import com.circleup.expense_service.repository.IdempotencyRecordRepository;
 import com.circleup.expense_service.repository.SettlementRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.NoSuchElementException;
@@ -34,16 +36,24 @@ class SettlementServiceTest {
     private OutboxService outboxService;
 
     @Mock
+    private IdempotencyRecordRepository idempotencyRecordRepository;
+
+    @Mock
     private EntityManager entityManager;
 
     private SettlementService settlementService;
 
     @BeforeEach
     void setUp() {
+        IdempotencyService idempotencyService = new IdempotencyService(
+                idempotencyRecordRepository,
+                new ObjectMapper()
+        );
         settlementService = new SettlementService(
                 settlementRepository,
                 auditLogService,
                 outboxService,
+                idempotencyService,
                 entityManager
         );
     }
@@ -64,7 +74,7 @@ class SettlementServiceTest {
         request.setAmountMinor(5000L);
         request.setCurrency("inr");
 
-        SettlementResponse response = settlementService.createSettlement("group-1", request);
+        SettlementResponse response = settlementService.createSettlement("group-1", request, "settle-key-1");
 
         assertEquals(settlementId, response.getId());
         assertEquals("RECORDED", response.getStatus());
@@ -167,6 +177,59 @@ class SettlementServiceTest {
                 NoSuchElementException.class,
                 () -> settlementService.cancelSettlement(settlementId)
         );
+    }
+
+    @Test
+    void shouldRejectInvalidSettlementAmountsIdsAndNormalizedSameUser() {
+        String over100 = "u".repeat(101);
+
+        SettlementRequest zeroAmount = validSettlementRequest();
+        zeroAmount.setAmountMinor(0L);
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", zeroAmount, "settle-zero"));
+
+        SettlementRequest negativeAmount = validSettlementRequest();
+        negativeAmount.setAmountMinor(-50L);
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", negativeAmount, "settle-neg"));
+
+        SettlementRequest sameUserWithSpaces = validSettlementRequest();
+        sameUserWithSpaces.setFromUserId("user-1");
+        sameUserWithSpaces.setToUserId(" user-1 ");
+        IllegalArgumentException sameUserEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", sameUserWithSpaces, "settle-same")
+        );
+        assertEquals("Sender and receiver cannot be the same user", sameUserEx.getMessage());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.createSettlement("  ", validSettlementRequest(), "settle-blank-group"));
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.createSettlement(over100, validSettlementRequest(), "settle-long-group"));
+
+        SettlementRequest oversizedSender = validSettlementRequest();
+        oversizedSender.setFromUserId(over100);
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", oversizedSender, "settle-long-sender"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", validSettlementRequest(), "  "));
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", validSettlementRequest(), "s".repeat(129)));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.getSettlementsByGroup("  "));
+        assertThrows(IllegalArgumentException.class,
+                () -> settlementService.getSettlementsByGroup(over100));
+    }
+
+    private SettlementRequest validSettlementRequest() {
+        SettlementRequest request = new SettlementRequest();
+        request.setFromUserId("user-2");
+        request.setToUserId("user-1");
+        request.setAmountMinor(5000L);
+        request.setCurrency("INR");
+        return request;
     }
 
     private Settlement buildSettlement(UUID id, String status) {

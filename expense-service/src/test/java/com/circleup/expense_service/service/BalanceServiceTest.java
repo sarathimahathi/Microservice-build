@@ -136,6 +136,52 @@ class BalanceServiceTest {
         assertEquals(-3000L, byUser.get("user-B"));
     }
 
+    @Test
+    void shouldThrowIllegalArgumentExceptionWhenBalanceAggregationOverflows() {
+        UUID expense1Id = UUID.randomUUID();
+        UUID expense2Id = UUID.randomUUID();
+
+        Expense expense1 = buildExpense(expense1Id, "user-A", Long.MAX_VALUE, "ACTIVE");
+        Expense expense2 = buildExpense(expense2Id, "user-A", 100L, "ACTIVE");
+
+        when(expenseRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
+                .thenReturn(List.of(expense1, expense2));
+        when(shareRepository.findByExpenseId(expense1Id)).thenReturn(List.of());
+        when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expense1Id)).thenReturn(List.of());
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> balanceService.calculateGroupBalances("group-1")
+        );
+
+        assertEquals("Balance calculation exceeds supported numeric limit", ex.getMessage());
+    }
+
+    @Test
+    void shouldThrowIllegalArgumentExceptionWhenNegativeBalanceAggregationUnderflows() {
+        UUID expense1Id = UUID.randomUUID();
+        UUID expense2Id = UUID.randomUUID();
+
+        Expense expense1 = buildExpense(expense1Id, "user-A", Long.MAX_VALUE, "ACTIVE");
+        Expense expense2 = buildExpense(expense2Id, "user-C", 100L, "ACTIVE");
+
+        when(expenseRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
+                .thenReturn(List.of(expense1, expense2));
+        when(shareRepository.findByExpenseId(expense1Id))
+                .thenReturn(List.of(buildShare(expense1Id, "user-B", Long.MAX_VALUE)));
+        when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expense1Id))
+                .thenReturn(List.of());
+        when(shareRepository.findByExpenseId(expense2Id))
+                .thenReturn(List.of(buildShare(expense2Id, "user-B", 100L)));
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> balanceService.calculateGroupBalances("group-1")
+        );
+
+        assertEquals("Balance calculation exceeds supported numeric limit", ex.getMessage());
+    }
+
     private Expense buildExpense(UUID id, String payer, long amount, String status) {
         Expense expense = new Expense();
         ReflectionTestUtils.setField(expense, "id", id);
