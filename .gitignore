@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+.env
+*.log
+.logs/
+test-results/
+.expo/
+backups/
+*.apk
+mobile/android/app/debug.keystore
+playwright-report/
+.idea/
