@@ -1,3 +1,4 @@
+param([string]$Domain, [string]$Keystore, [int]$VersionCode=1)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $env:ANDROID_HOME=Join-Path $env:LOCALAPPDATA 'Android\Sdk'
@@ -15,8 +16,28 @@ if (!(Test-Path 'node_modules/.bin/expo.cmd')) {
 npm.cmd run check
 if($LASTEXITCODE -ne 0){throw 'TypeScript check failed'}
 Set-Location android
-.\gradlew.bat :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
-if($LASTEXITCODE -ne 0){throw 'Check the Gradle error above'}
-Copy-Item -LiteralPath 'app/build/outputs/apk/release/app-release.apk' -Destination "$PSScriptRoot\CircleUp-local.apk"
-Set-Location $PSScriptRoot
-Write-Host 'Created CircleUp-local.apk for ARM64 testing only.'
+$options = @(':app:assembleRelease','--no-daemon','--max-workers=2','-PreactNativeArchitectures=arm64-v8a')
+$output = 'CircleUp-local.apk'
+try {
+    $env:EXPO_PUBLIC_APP_ORIGIN='http://localhost:5173'
+    if ($Domain -or $Keystore) {
+        if ($Domain -notmatch '^[a-z0-9.-]+\.[a-z]{2,}$' -or !$Keystore -or $VersionCode -lt 1) {
+            throw 'Supply -Domain app.example.com -Keystore C:\path\circleup.p12 -VersionCode 1'
+        }
+        $env:EXPO_PUBLIC_APP_ORIGIN="https://$($Domain.ToLowerInvariant())"
+        $env:CIRCLE_KEYSTORE=(Resolve-Path -LiteralPath $Keystore).Path
+        $env:CIRCLE_KEY_PASSWORD=[Net.NetworkCredential]::new('',(Read-Host 'Signing password' -AsSecureString)).Password
+        $options += @('-PcircleProduction',"-PcircleVersionCode=$VersionCode")
+        $output = 'CircleUp-release.apk'
+    }
+    # The Expo URL is an environment variable, outside Gradle's normal file inputs.
+    & .\gradlew.bat @options --rerun-tasks
+    if($LASTEXITCODE -ne 0){throw 'Check the Gradle error above'}
+    Copy-Item -LiteralPath 'app/build/outputs/apk/release/app-release.apk' -Destination "$PSScriptRoot\$output"
+    Write-Host "Created $output for ARM64."
+} finally {
+    $env:CIRCLE_KEY_PASSWORD=$null
+    $env:CIRCLE_KEYSTORE=$null
+    $env:EXPO_PUBLIC_APP_ORIGIN=$null
+    Set-Location $PSScriptRoot
+}

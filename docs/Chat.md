@@ -1,0 +1,51 @@
+# Chat in CircleUp
+
+Run the local stack with docker compose up -d --build from the project root. Start Vite with npm.cmd run live from frontend. Open http://localhost:5173 in separate browser profiles for two different users.
+
+## Keys and privacy
+
+Open the lock beside Chats or select a conversation. Choose **Enable encrypted chat** with a separate, unique passphrase of at least 16 characters. A long random phrase from a password manager is preferable. Save it privately. Reloading or opening another device requires this passphrase. A login password reset cannot recover it.
+
+The browser uses [OpenPGP.js](https://docs.openpgpjs.org/) to generate one signing and encryption identity per account. The server stores a public key and passphrase-encrypted private key. Unlocked keys stay in page memory. All current participants must set up their keys before sending. There is no automatic fallback to plaintext. A new member cannot decrypt messages that predate their inclusion. Removing someone cannot take back data already received. Existing private chats survive group membership changes.
+
+Use **Group info** or **Private chat info → Verify encryption fingerprints**. Compare each person's full fingerprint through a separate trusted channel before sharing sensitive content. The browser remembers the first key for each peer and rejects changes. First contact and a fresh browser depend on the key directory until you verify. The code served to the browser and the device must be trustworthy. This design has no forward secrecy, key rotation or lost-passphrase recovery. It has not been independently audited.
+
+New message bodies, captions, filenames, original media types and attachment contents are encrypted and signed on the device. The signed message binds the author, room, recipient list and encrypted attachment digest. Previous messages retain their original storage and show **Before encryption**. Membership, display names, approximate file sizes, timestamps, receipts and typing events remain visible to the service. Location sharing is a separate service outside this encryption boundary.
+
+## Use it
+
+- Group messages appear in the existing group conversation.
+- Use the person icon titled **New private chat** beside Chats to choose someone from your current groups. Alternatively open Group info and select **Message privately**. The same pair always opens the same thread, even across groups. Existing private conversations remain accessible to the two people after leaving the group. No public user search is exposed.
+- The paperclip offers photos, video, camera, audio and PDF. Choose a file, add an optional caption and send. Recipients select Open to fetch it and can download it in the browser. The per-file limit is 8 MiB. Supported containers include JPEG, PNG, GIF, WebP, MP4, MP3, M4A, WAV, Ogg and PDF. Playback depends on browser codecs.
+- One check means the service stored the message. Two gray checks mean every recipient acknowledged receiving it. Two blue checks mean every recipient acknowledged viewing it. Hover over the checks for counts. The recipient list is captured when sent. Older imported messages have no historical receipt data.
+- A read requires a visible message bubble in the focused conversation. It does not imply someone opened an attachment. The client acknowledges incoming messages even when another thread is open. Unread counts come from PostgreSQL. Typing expires automatically and is never stored.
+
+## Architecture
+
+APISIX routes /api/chat/* and /ws/chat to the Spring Boot chat container on internal port 8086. Groups redirects earlier GET and POST requests for /api/groups/{id}/messages to the new path. REST checks use Keycloak JWTs and gateway authorization. A client requests a single-use, 20-second socket ticket from POST /api/chat/ticket and presents it in the WebSocket subprotocol. The socket expires with the JWT. Text and typing travel over the socket. REST handles paginated history, binary attachments, receipt batches, direct conversation creation and offline catch-up. The client falls back to HTTP for text when disconnected.
+
+The service owns the chat schema in the existing groups database. Its circle_chat database login has limited read grants on Groups data to validate membership, profile status and disabled groups. The chat-db setup job waits for the Groups migrations. Chat Flyway migration V1 copies public.group_messages and preserves its IDs. The original table is a historical copy after migration. Keep the chat schema and circle_chat role in backups and restore plans. For a deployment upgrade, pause writes during the first cutover, back up groups, rerun deploy/prepare.py with the same domain, rebuild the services and reload the gateway.
+
+## pgAdmin
+
+Refresh **CircleUp Docker → Databases → groups → Schemas → chat → Tables**. Look for messages, directs and receipts. Open Query Tool on groups to inspect metadata without downloading file bytes.
+
+```sql
+SELECT id, room, name, encrypted, sent_at, mime, bytes, recipients, delivered, seen
+FROM chat.timeline ORDER BY id DESC LIMIT 25;
+
+SELECT message, recipient, delivered_at, read_at
+FROM chat.receipts ORDER BY message DESC LIMIT 25;
+```
+
+## Tests and limits
+
+With the development stack running, use npm.cmd run test:live -- chat.spec.js --workers=1 from frontend. The test creates fresh local accounts, conversations and attachments. See [deployment rehearsal](Deployment.md) for a two-instance HTTPS test that creates new accounts, requires different socket nodes, checks delivery, blocks a harmless test marker and reopens encrypted history.
+
+### Attachment scanning
+
+[YARA-X](https://virustotal.github.io/yara-x/docs/intro/getting-started/) runs in a local WebAssembly worker before encryption and again before displaying or downloading decrypted files. A scan error or timeout blocks the attachment. The bundled rules in frontend/src/scan.worker.ts cover an antivirus test marker, suspicious PDF features, executable indicators, scripts and embedded ZIP data. This limited rule set can miss threats or block legitimate files. Maintain the rules and update the scanner. There is no cloud sample submission, automatic signature feed or guarantee of safety. A modified sender can bypass local checks, so recipient scanning is essential.
+
+### Replicas
+
+APISIX distributes both WebSocket and REST traffic between chat and chat2. Both share the chat schema and a private Redis instance. Tickets expire after 20 seconds and are consumed atomically. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/) distributes events. PostgreSQL remains the durable record. Live notifications can be lost during a broker outage. Reconnect or reload to refresh history and pending deliveries. Redis and PostgreSQL are still single points of failure. For additional instances update both gateway upstream lists, redeploy and test. Before exposing this publicly, use HTTPS, monitor connection limits, enforce storage quotas and arrange a security review.

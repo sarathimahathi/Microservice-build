@@ -13,7 +13,7 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import * as Notices from "expo-notifications";
 
-const origin = "http://localhost:5173";
+const origin = process.env.EXPO_PUBLIC_APP_ORIGIN || "http://localhost:5173";
 const task = "circle-location";
 // Hold only a short-lived access token in memory. Never save a password to disk.
 let share: { group: string; token: string; until: number } | undefined;
@@ -148,7 +148,7 @@ export default function App() {
         onShouldStartLoadWithRequest={(r) => {
           if (
             r.url.startsWith(origin + "/") ||
-            r.url.startsWith("http://localhost:8180/") ||
+            (origin === "http://localhost:5173" && r.url.startsWith("http://localhost:8180/")) ||
             r.url === "about:blank" ||
             r.url.startsWith("blob:")
           )

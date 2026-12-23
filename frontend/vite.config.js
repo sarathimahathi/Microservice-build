@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 export default defineConfig({
   optimizeDeps: {
+    exclude: ["@virustotal/yara-x"],
     include: ["maplibre-gl"],
   },
   server: {

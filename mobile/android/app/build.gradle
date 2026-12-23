@@ -3,6 +3,11 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+def production = project.hasProperty("circleProduction")
+if (production && (!System.getenv("CIRCLE_KEYSTORE") || !System.getenv("CIRCLE_KEY_PASSWORD") ||
+        !(System.getenv("EXPO_PUBLIC_APP_ORIGIN") ==~ /https:\/\/[a-z0-9.-]+\.[a-z]{2,}/))) {
+    throw new GradleException("Production requires an HTTPS origin and release signing credentials.")
+}
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -89,15 +94,23 @@ android {
 
     namespace 'dev.circle.local'
     defaultConfig {
-        applicationId 'dev.circle.local'
+        applicationId = production ? 'dev.circle.groups' : 'dev.circle.local'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        versionCode = (project.findProperty('circleVersionCode') ?: '1').toInteger()
         versionName "1.0.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
     signingConfigs {
+        if (production) {
+            circleRelease {
+                storeFile file(System.getenv("CIRCLE_KEYSTORE"))
+                storePassword System.getenv("CIRCLE_KEY_PASSWORD")
+                keyAlias 'circleup'
+                keyPassword System.getenv("CIRCLE_KEY_PASSWORD")
+            }
+        }
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
@@ -110,9 +123,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig = production ? signingConfigs.circleRelease : signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

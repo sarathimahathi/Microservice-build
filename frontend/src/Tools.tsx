@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { MapPin } from "lucide-react";
+import mapWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { api, nativeMessage, startBackground, type Group } from "./api";
 type Point = { lat: number; lng: number; until: number };
 function MapView({ points }: { points: Record<string, Point> }) {
@@ -9,8 +10,9 @@ function MapView({ points }: { points: Record<string, Point> }) {
     let cancelled = false,
       dispose = () => {};
     import("maplibre-gl")
-      .then(({ Map, Marker, LngLatBounds }) => {
+      .then(({ Map, Marker, LngLatBounds, setWorkerUrl }) => {
         if (cancelled) return;
+        setWorkerUrl(mapWorker);
         const map = new Map({
           container: target.current!,
           style: {

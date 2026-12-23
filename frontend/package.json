@@ -9,9 +9,11 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@virustotal/yara-x": "1.25.0",
     "keycloak-js": "^26.2.0",
     "lucide-react": "0.575.0",
     "maplibre-gl": "^6.22.0",
+    "openpgp": "6.3.3",
     "react": "19.2.5",
     "react-dom": "19.2.5"
   },

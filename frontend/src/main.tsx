@@ -17,12 +17,15 @@ import {
   Search,
   Settings,
   Users,
+  UserRound,
   X,
 } from "lucide-react";
 import { api, login, logout, me, type Group } from "./api";
 import { Management, Registration, Actions, Inbox } from "./Management";
 import { Wallpaper } from "./Wallpaper";
+import { connect, subscribe } from "./realtime";
 import { Chat } from "./Chat";
+import { Unlock, Fingerprints, LockedLocation } from "./Unlock";
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
@@ -37,11 +40,12 @@ function Avatar({ g }: { g: Group }) {
         "avatar " + colors[parseInt(g.id.slice(0, 4), 16) % colors.length]
       }
     >
-      <Users size={23} />
+      {g.direct ? <UserRound size={23} /> : <Users size={23} />}
     </span>
   );
 }
 function App() {
+  const [ready, unlocked] = useState(false);
   const [notice, show] = useState("");
   const [filter, filterBy] = useState("All");
   const [menu, more] = useState(false);
@@ -72,7 +76,87 @@ function App() {
       .catch((e) => warn(e.message));
   }
 
-  const [groups, setGroups] = useState<Group[]>([]);
+  const [rooms, setGroups] = useState<Group[]>([]);
+  const [directs, setDirects] = useState<Group[]>([]);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const groups = [...directs, ...rooms];
+  const contacts = [
+    ...new Map(
+      rooms
+        .flatMap((r) => r.members)
+        .filter((m) => m.uid !== me.uid)
+        .map((m) => [m.uid, m]),
+    ).values(),
+  ];
+  async function loadDirect() {
+    const peers =
+      await api<{ id: string; uid: string; name: string }[]>("chat/direct");
+    setDirects(
+      peers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        direct: true,
+        owner: "",
+        invite: null,
+        members: [{ uid: p.uid, name: p.name }, me],
+      })),
+    );
+  }
+  async function startDirect(uid: string) {
+    try {
+      const { id } = await api<{ id: string }>(
+        "chat/direct/" + encodeURIComponent(uid),
+        "POST",
+      );
+      await loadDirect();
+      search("");
+      choose(id);
+    } catch (e) {
+      warn((e as Error).message);
+    }
+  }
+  const directIds = useRef(new Set<string>());
+  directIds.current = new Set(directs.map((d) => d.id));
+  useEffect(() => {
+    if (!ready) return;
+    let timer: number;
+    function counts() {
+      clearTimeout(timer);
+      timer = window.setTimeout(
+        () =>
+          api<{ room: string; total: number }[]>("chat/unread")
+            .then((rows) =>
+              setUnread(Object.fromEntries(rows.map((x) => [x.room, x.total]))),
+            )
+            .catch(() => {}),
+        180,
+      );
+    }
+    const stop = subscribe((e) => {
+      if (e.type === "direct" || e.type === "ready")
+        loadDirect().catch(() => {});
+      if (e.type === "message") {
+        const m = e.message;
+        preview((old) => ({
+          ...old,
+          [m.room]:
+            (m.sender === me.uid ? "You" : m.name) +
+            ": " +
+            (m.body || m.filename),
+        }));
+      }
+      if (e.type === "read" || e.type === "message" || e.type === "ready")
+        counts();
+    });
+    loadDirect().catch(() => {});
+    counts();
+    const disconnect = connect();
+    return () => {
+      stop();
+      disconnect();
+      clearTimeout(timer);
+    };
+  }, [ready]);
   const [id, select] = useState("");
   const [register, need] = useState(false);
   const [archives, setArchives] = useState<
@@ -99,7 +183,10 @@ function App() {
   const g = groups.find((item) => item.id === id);
   const visible = groups.filter(
     (item) =>
-      (filter === "All" || stars.includes(item.id)) &&
+      (filter === "All" ||
+        (filter === "Unread"
+          ? unread[item.id] > 0
+          : stars.includes(item.id))) &&
       item.name.toLowerCase().includes(query.toLowerCase()),
   );
   function choose(next: string) {
@@ -113,7 +200,10 @@ function App() {
   async function load() {
     const list = await api<Group[]>("groups");
     setGroups(list);
-    if (!list.some((item) => item.id === current.current)) {
+    if (
+      !directIds.current.has(current.current) &&
+      !list.some((item) => item.id === current.current)
+    ) {
       current.current = list[0]?.id || "";
       select(current.current);
     }
@@ -225,6 +315,20 @@ function App() {
         <Inbox reload={load} />
         <header>
           <h1>Chats</h1>
+          {!ready && (
+            <button
+              title="Chat encryption"
+              onClick={() => open("Chat encryption")}
+            >
+              🔒
+            </button>
+          )}
+          <button
+            title="New private chat"
+            onClick={() => open("New private chat")}
+          >
+            <UserRound />
+          </button>
           <button
             title="Chat options"
             aria-expanded={menu}
@@ -262,8 +366,8 @@ function App() {
         <div className="search">
           <Search size={18} />
           <input
-            placeholder="Search groups"
-            aria-label="Search groups"
+            placeholder="Search chats"
+            aria-label="Search chats"
             value={query}
             onChange={(e) => search(e.target.value)}
           />
@@ -275,7 +379,12 @@ function App() {
           >
             All
           </button>
-          <button onClick={() => pending("Unread tracking")}>Unread</button>
+          <button
+            aria-pressed={filter === "Unread"}
+            onClick={() => filterBy("Unread")}
+          >
+            Unread
+          </button>
           <button
             aria-pressed={filter === "Favourites"}
             onClick={() => filterBy("Favourites")}
@@ -308,7 +417,11 @@ function App() {
         )}
         {!visible.length && !!groups.length && (
           <p className="noResults">
-            {query ? "No matching chats" : "Add favourites from Group info"}
+            {query
+              ? "No matching chats"
+              : filter === "Unread"
+                ? "No unread chats"
+                : "Add favourites from Group info"}
           </p>
         )}
         {visible.map((item) => {
@@ -328,6 +441,9 @@ function App() {
                       .join(", ")}
                 </small>
               </div>
+              {!!unread[item.id] && (
+                <span className="chatCount">{unread[item.id]}</span>
+              )}
               {stars.includes(item.id) && (
                 <Star size={15} fill="currentColor" />
               )}
@@ -348,9 +464,16 @@ function App() {
               <ArrowLeft />
             </button>
             <Avatar g={g} />
-            <button className="title" onClick={() => open("Group info")}>
+            <button
+              className="title"
+              onClick={() => open(g.direct ? "Private chat" : "Group info")}
+            >
               <strong>{g.name}</strong>
-              <small>{g.members.map((m) => m.name).join(", ")}</small>
+              <small>
+                {g.direct
+                  ? "Private chat"
+                  : g.members.map((m) => m.name).join(", ")}
+              </small>
             </button>
             <button title="Video call" onClick={() => pending("Video calling")}>
               <Video />
@@ -358,20 +481,30 @@ function App() {
             <button title="Voice call" onClick={() => pending("Voice calling")}>
               <Phone />
             </button>
-            <button title="Group info" onClick={() => open("Group info")}>
+            <button
+              title={g.direct ? "Private chat info" : "Group info"}
+              onClick={() => open(g.direct ? "Private chat" : "Group info")}
+            >
               <EllipsisVertical />
             </button>
           </header>
-          <Chat
-            key={g.id}
-            g={g}
-            pending={pending}
-            onPreview={(text) =>
-              preview((old) =>
-                old[g.id] === text ? old : { ...old, [g.id]: text },
-              )
-            }
-          />
+          {!ready ? (
+            <>
+              <Unlock done={() => unlocked(true)} />
+              {!g.direct && <LockedLocation g={g} key={g.id} />}
+            </>
+          ) : (
+            <Chat
+              key={g.id}
+              g={g}
+              pending={pending}
+              onPreview={(text) =>
+                preview((old) =>
+                  old[g.id] === text ? old : { ...old, [g.id]: text },
+                )
+              }
+            />
+          )}
         </article>
       ) : (
         <main>Select or create a group</main>
@@ -390,8 +523,42 @@ function App() {
                 <X />
               </button>
             </header>
-            {panel === "Group info" && g ? (
+            {panel === "Chat encryption" ? (
+              <Unlock
+                done={() => {
+                  unlocked(true);
+                  open("");
+                }}
+              />
+            ) : panel === "New private chat" ? (
               <>
+                <p>Choose someone from a shared group.</p>
+                {!contacts.length && (
+                  <p>Join a group or invite a member first.</p>
+                )}
+                {contacts.map((m) => (
+                  <button
+                    className="row"
+                    key={m.uid}
+                    onClick={() => startDirect(m.uid)}
+                  >
+                    <UserRound /> {m.name}
+                  </button>
+                ))}
+              </>
+            ) : panel === "Private chat" && g ? (
+              <>
+                <p>Only you and {g.name} can open this conversation.</p>
+                <Fingerprints room={g.id} />
+                <button onClick={() => toggleStar(g.id)}>
+                  {stars.includes(g.id)
+                    ? "Remove from favourites"
+                    : "Add to favourites"}
+                </button>
+              </>
+            ) : panel === "Group info" && g ? (
+              <>
+                <Fingerprints room={g.id} />
                 {g.owner === me.uid && (
                   <button
                     onClick={async () => {
@@ -440,6 +607,11 @@ function App() {
                 {g.members.map((m) => (
                   <p key={m.uid}>
                     {m.name} {m.uid === g.owner ? "· Owner" : ""}
+                    {m.uid !== me.uid && (
+                      <button onClick={() => startDirect(m.uid)}>
+                        Message privately
+                      </button>
+                    )}
                     {m.uid !== g.owner && g.owner === me.uid && (
                       <>
                         <button onClick={() => manage("owner/" + m.uid, "PUT")}>

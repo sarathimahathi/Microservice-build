@@ -1,0 +1,127 @@
+name: circleup-production
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?}
+      GROUPS_PASSWORD: ${GROUPS_PASSWORD:?}
+      LOCATION_PASSWORD: ${LOCATION_PASSWORD:?}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2.5
+    command: start --import-realm
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      KC_HOSTNAME: https://${DOMAIN:?}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/identity
+      KC_DB_USERNAME: identity
+      KC_DB_PASSWORD: ${IDENTITY_PASSWORD:?}
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - ./generated/circle-realm.json:/opt/keycloak/data/import/circle-realm.json:ro
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+  kafka-init:
+    image: alpine:3.21
+    volumes: ["events:/data"]
+    command: chown 1000:1000 /data
+  kafka:
+    restart: unless-stopped
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx320m"
+    volumes: ["events:/tmp/kraft-combined-logs"]
+  groups:
+    restart: unless-stopped
+    build:
+      context: ../backend
+      args: {SERVICE: group}
+    environment:
+      DB_PASSWORD: ${GROUPS_PASSWORD:?}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: https://${DOMAIN:?}/realms/circle
+    depends_on:
+      postgres: {condition: service_healthy}
+      keycloak: {condition: service_started}
+      kafka: {condition: service_started}
+  location:
+    restart: unless-stopped
+    build:
+      context: ../backend
+      args: {SERVICE: location}
+    environment:
+      DB_PASSWORD: ${LOCATION_PASSWORD:?}
+      WEB_ORIGINS: https://${DOMAIN:?}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: https://${DOMAIN:?}/realms/circle
+    depends_on:
+      postgres: {condition: service_healthy}
+      groups: {condition: service_started}
+      redis: {condition: service_started}
+  chat-db:
+    image: postgres:16-alpine
+    depends_on: [groups]
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      CHAT_PASSWORD: ${CHAT_PASSWORD:?}
+    volumes: ["../backend/chat/init.sh:/init-chat.sh:ro"]
+    command: ["sh", "/init-chat.sh"]
+  chat: &chat
+    build:
+      context: ../backend
+      args: {SERVICE: chat}
+    restart: unless-stopped
+    environment:
+      DB_PASSWORD: ${CHAT_PASSWORD:?}
+      WEB_ORIGINS: https://${DOMAIN:?}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: https://${DOMAIN:?}/realms/circle
+    depends_on:
+      chat-db: {condition: service_completed_successfully}
+      redis: {condition: service_started}
+  chat2: *chat
+  gateway:
+    image: apache/apisix:3.12.0-debian
+    restart: unless-stopped
+    depends_on: [groups, location, chat, chat2]
+    volumes:
+      - ../backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./generated/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+  web:
+    build: ../frontend
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports: ["80:80", "443:443"]
+    depends_on: [gateway, keycloak]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  db:
+  events:
+  certificates:

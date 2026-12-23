@@ -11,6 +11,7 @@ export type Rules = {
 };
 export type Member = { uid: string; name: string };
 export type Group = {
+  direct?: boolean;
   id: string;
   name: string;
   owner: string;
@@ -20,7 +21,8 @@ export type Group = {
 };
 export const me = { uid: "me", name: "You" };
 const auth = new Keycloak({
-  url: "http://localhost:8180",
+  url:
+    location.protocol === "https:" ? location.origin : "http://localhost:8180",
   realm: "circle",
   clientId: "circle-web",
 });
@@ -64,23 +66,37 @@ export async function api<T>(
     method,
     headers: {
       Authorization: "Bearer " + auth.token,
-      "Content-Type": "application/json",
+      ...(body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
     },
-    body: JSON.stringify(body),
+    body: body instanceof FormData ? body : JSON.stringify(body),
   });
   if (!response.ok)
     throw Error(
       (
         {
           403: "Access denied or feature disabled",
-          409: "Group is full",
-          428: "Registration required",
+          409: path==="chat/identity"?"Chat keys already exist. Reload to unlock.":"Group is full",
+          428: path.endsWith("/claim") ? "A participant needs to unlock Chat to refresh their device keys." : "Registration required",
           404: "Invite not found",
           400: "Check your input",
+          413: "Files must be 8 MB or smaller",
+          415: "Unsupported file. Choose an image, MP4, audio file or PDF.",
         } as Record<number, string>
       )[response.status] || "Request failed (" + response.status + ")",
     );
   const text = await response.text();
   if (text) return JSON.parse(text);
   return undefined as T;
+}
+
+export async function attachment(path: string, signal: AbortSignal) {
+  await auth.updateToken(30);
+  const response = await fetch("/api/" + path, {
+    headers: { Authorization: "Bearer " + auth.token },
+    signal,
+  });
+  if (!response.ok) throw Error("Attachment unavailable");
+  return response.blob();
 }

@@ -1,4 +1,8 @@
-# CircleUp · Identity, Groups and Location
+# CircleUp · Identity, Groups, Chat and Location
+
+See [Chat setup and usage](docs/Chat.md) for group and private messages, file sharing, receipts and the PostgreSQL chat schema.
+
+For a shared HTTPS server, PostgreSQL commands, Windows installation and Android release signing, see the [deployment guide](docs/Deployment.md). The root Compose file below is for local development.
 
 This branch keeps the React member and admin screens and the Android WebView shell. Select a group to see its members and open the live map. The app uses live data. The full implementation remains on the Location branch.
 
@@ -6,6 +10,7 @@ This branch keeps the React member and admin screens and the Android WebView she
 |---|---|---|
 | Identity (Keycloak) | 8180 | Login, OAuth code flow with PKCE, signed JWTs and roles |
 | Groups (Spring Boot) | 8082 | Membership, invitations, registration, reports and scoped rules |
+| Chat (Spring Boot) | 8086 internal | Group and private messages, media, receipts and typing over the gateway |
 | Location (Spring Boot) | 8084 | Read, update and stop time-limited location sharing |
 
 Docker also runs PostgreSQL for Identity, Groups and Location, Redis for expiring coordinates, Kafka for events and APISIX on 9080 for authorization and routing. See the [implementation walkthrough](docs/Workflow.md) for the current branch and test steps. The [realm configuration](backend/identity/circle.json) defines Identity. It needs no Java wrapper. [Compose](compose.yaml) binds published ports to the local machine.

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { signup, keySetup } from "./encrypted-user";
 
 async function login(page, name, path = "/") {
   page.on("pageerror", (error) => console.error(error.message));
@@ -17,7 +18,8 @@ test("owner and mobile-width member share a group", async ({
   page,
 }) => {
   const name = "Weekend plans " + Date.now().toString().slice(-5);
-  await login(page, "asha");
+  const owner = await signup(page);
+  await keySetup(page, owner);
   await page.locator('aside [title="New group"]').click();
   await page.getByPlaceholder("Group name").fill(name);
   await page.locator("section form button").click();
@@ -28,9 +30,11 @@ test("owner and mobile-width member share a group", async ({
   const member = await browser.newPage({
     viewport: { width: 390, height: 844 },
   });
-  await login(member, "ravi", invite);
+  const guest = await signup(member);
+  await member.goto(invite);
   await member.locator("section form button").click();
   await expect(member.locator("article strong")).toHaveText(name);
+  await keySetup(member, guest);
   const message = "Hello from " + name;
   await page.getByPlaceholder("Type a message").fill(message);
   await page.getByRole("button", { name: "Send message" }).click();

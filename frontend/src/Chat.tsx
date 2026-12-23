@@ -20,13 +20,20 @@ import {
 } from "lucide-react";
 import { api, me } from "./api";
 
-type Message = {
-  id: number;
-  sender: string;
-  name: string;
-  body: string;
-  sentAt: string;
-};
+import {
+  acknowledge,
+  online,
+  sendText,
+  subscribe,
+  typing,
+  type Message,
+} from "./realtime";
+import { Media } from "./Media";
+import { seal, reveal } from "./secure";
+
+async function historyPage(path: string) {
+  return Promise.all((await api<Message[]>(path)).map(reveal));
+}
 
 const attachments = [
   ["Document", FileText, "#7954ef"],
@@ -72,7 +79,31 @@ export function Chat({
     return () => document.removeEventListener("keydown", close);
   }, []);
 
-  const path = "groups/" + id + "/messages";
+  const path = "chat/" + id + "/messages";
+  const [file, attach] = useState<File>();
+  const picker = useRef<HTMLInputElement>(null);
+  const [writers, setWriters] = useState<Record<string, string>>({});
+  const [live, setLive] = useState(online);
+  const lastTyping = useRef(0);
+  const stopTimer = useRef<number>(0);
+  function stopTyping() {
+    clearTimeout(stopTimer.current);
+    if (lastTyping.current) typing(id, false);
+    lastTyping.current = 0;
+  }
+  function change(value: string) {
+    setDraft(value);
+    if (!value.trim()) {
+      stopTyping();
+      return;
+    }
+    if (Date.now() - lastTyping.current > 1400) {
+      typing(id, true);
+      lastTyping.current = Date.now();
+    }
+    clearTimeout(stopTimer.current);
+    stopTimer.current = window.setTimeout(stopTyping, 2300);
+  }
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [error, warn] = useState("");
@@ -85,7 +116,9 @@ export function Chat({
   useEffect(() => {
     if (latest)
       onPreview(
-        (latest.sender === me.uid ? "You" : latest.name) + ": " + latest.body,
+        (latest.sender === me.uid ? "You" : latest.name) +
+          ": " +
+          (latest.body || latest.filename),
       );
   }, [latest]);
   function append(batch: Message[]) {
@@ -93,65 +126,200 @@ export function Chat({
     const nearBottom =
       box && box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     setMessages((current) => {
-      const last = current[current.length - 1]?.id ?? 0;
-      const fresh = batch.filter(
-        (m) => m.id > last || !current.some((old) => old.id === m.id),
-      );
-      return fresh.length
-        ? [...current, ...fresh].sort((a, b) => a.id - b.id)
-        : current;
+      const byId = new Map(current.map((m) => [m.id, m]));
+      for (const m of batch) {
+        const old = byId.get(m.id);
+        byId.set(
+          m.id,
+          old
+            ? {
+                ...m,
+                delivered: Math.max(old.delivered, m.delivered),
+                seen: Math.max(old.seen, m.seen),
+              }
+            : m,
+        );
+      }
+      return [...byId.values()].sort((a, b) => a.id - b.id);
     });
     if (nearBottom)
       requestAnimationFrame(() => (box.scrollTop = box.scrollHeight));
   }
 
+  const readIds = useRef(new Set<number>());
+  const high = useRef(0);
   useEffect(() => {
-    let active = true;
-    let timer: number;
+    let active = true,
+      initial = true;
+    const timers = new Map<string, number>();
+    function clear(uid: string) {
+      clearTimeout(timers.get(uid));
+      setWriters((prev) => {
+        const updated = { ...prev };
+        delete updated[uid];
+        return updated;
+      });
+    }
     async function refresh() {
       try {
-        const batch = await api<Message[]>(path);
-        if (!active) return;
-        append(batch);
-        setLoaded(true);
-        if (!feed.current?.querySelector(".bubble"))
-          setOlder(batch.length === 50);
+        let after = high.current;
+        while (active) {
+          const batch = await historyPage(
+            path + (after ? "?after=" + after : ""),
+          );
+          if (!active) return;
+          if (initial) setOlder(batch.length === 50);
+          initial = false;
+          if (batch.length) {
+            append(batch);
+            high.current = Math.max(high.current, batch[batch.length - 1].id);
+            acknowledge(
+              id,
+              batch.filter((m) => m.sender !== me.uid).map((m) => m.id),
+              false,
+            ).catch(() => {});
+          }
+          setLoaded(true);
+          if (!after || batch.length < 50) break;
+          after = high.current;
+        }
+        if (active && after) append(await historyPage(path));
       } catch (e) {
         if (active) warn((e as Error).message);
-      } finally {
-        if (active) timer = window.setTimeout(refresh, 2500);
       }
     }
+    const unsubscribe = subscribe((e) => {
+      if (e.type === "ready") {
+        setLive(true);
+        refresh();
+      }
+      if (e.type === "offline") setLive(false);
+      if (e.type === "message" && e.message.room === id) {
+        append([e.message]);
+        clear(e.message.sender);
+      }
+      if (e.type === "receipt" && e.room === id)
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === e.id
+              ? {
+                  ...m,
+                  delivered: Math.max(m.delivered, e.delivered),
+                  seen: Math.max(m.seen, e.seen),
+                }
+              : m,
+          ),
+        );
+      if ((e.type === "typing" || e.type === "stop") && e.room === id) {
+        clear(e.uid);
+        if (e.type === "typing") {
+          setWriters((prev) => ({ ...prev, [e.uid]: e.name }));
+          timers.set(
+            e.uid,
+            window.setTimeout(() => clear(e.uid), 3500),
+          );
+        }
+      }
+    });
     refresh();
+    const timer = setInterval(() => {
+      if (!online()) refresh();
+    }, 6000);
     return () => {
       active = false;
-      clearTimeout(timer);
+      unsubscribe();
+      clearInterval(timer);
+      timers.forEach((t) => clearTimeout(t));
+      stopTyping();
     };
-  }, [path]);
+  }, [id]);
+
+  useEffect(() => {
+    const box = feed.current;
+    if (!box) return;
+    let timer: number;
+    function inspect() {
+      if (
+        !box ||
+        document.visibilityState !== "visible" ||
+        !document.hasFocus() ||
+        !box.clientWidth ||
+        document.querySelector(".overlay")
+      )
+        return;
+      const bounds = box.getBoundingClientRect();
+      const ids = [
+        ...Array.from(box.querySelectorAll<HTMLElement>("[data-incoming]")),
+      ]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.bottom > bounds.top && r.top < bounds.bottom && r.height > 0;
+        })
+        .map((el) => Number(el.dataset.incoming))
+        .filter((i) => !readIds.current.has(i))
+        .slice(0, 100);
+      if (!ids.length) return;
+      ids.forEach((i) => readIds.current.add(i));
+      acknowledge(id, ids, true).catch(() =>
+        ids.forEach((i) => readIds.current.delete(i)),
+      );
+    }
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(inspect, 250);
+    };
+    schedule();
+    window.addEventListener("focus", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    box.addEventListener("scroll", schedule);
+    const tick = setInterval(inspect, 2000);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(tick);
+      box.removeEventListener("scroll", schedule);
+      window.removeEventListener("focus", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [messages, id]);
 
   async function previous() {
     try {
-      const batch = await api<Message[]>(path + "?before=" + messages[0].id);
-      setMessages((current) => [
-        ...batch,
-        ...current.filter((m) => m.id > (batch[batch.length - 1]?.id ?? 0)),
-      ]);
+      const box = feed.current;
+      const batch = await historyPage(path + "?before=" + messages[0].id);
+      const height = box?.scrollHeight || 0;
+      append(batch);
+      if (box)
+        requestAnimationFrame(() => {
+          box.scrollTop += box.scrollHeight - height;
+        });
       setOlder(batch.length === 50);
+      await acknowledge(
+        id,
+        batch.filter((m) => m.sender !== me.uid).map((m) => m.id),
+        false,
+      );
     } catch (e) {
       warn((e as Error).message);
     }
   }
 
   async function send() {
-    if (!draft.trim() || busy) return;
+    if ((!draft.trim() && !file) || busy) return;
     setBusy(true);
+    stopTyping();
     try {
-      const message = await api<Message>(path, "POST", { body: draft });
-      setMessages((current) =>
-        current.some((m) => m.id === message.id)
-          ? current
-          : [...current, message],
-      );
+      let message: Message;
+      const { payload, attachment } = await seal(id, draft, file);
+      if (attachment) {
+        const form = new FormData();
+        form.append("file", attachment, "attachment.pgp");
+        form.append("body", payload);
+        message = await reveal(
+          await api<Message>("chat/" + id + "/media", "POST", form),
+        );
+      } else message = await sendText(id, payload);
+      append([message]);
+      attach(undefined);
       setDraft("");
       warn("");
       requestAnimationFrame(() => {
@@ -166,7 +334,12 @@ export function Chat({
 
   return (
     <>
-      <div className="thread" ref={feed} role="log" aria-label="Group messages">
+      <div
+        className="thread"
+        ref={feed}
+        role="log"
+        aria-label={g.direct ? "Private messages" : "Group messages"}
+      >
         <div className="history">
           {older && (
             <button className="day" onClick={previous}>
@@ -185,9 +358,18 @@ export function Chat({
                 dateLabel(m.sentAt) !== dateLabel(messages[i - 1].sentAt)) && (
                 <div className="day">{dateLabel(m.sentAt)}</div>
               )}
-              <div className={m.sender === me.uid ? "bubble mine" : "bubble"}>
+              <div
+                data-incoming={
+                  m.sender !== me.uid && !m.unavailable ? m.id : undefined
+                }
+                className={m.sender === me.uid ? "bubble mine" : "bubble"}
+              >
+                {m.filename && <Media message={m} />}
                 {m.sender !== me.uid && <b>{m.name}</b>}
                 <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>
+                {!m.encrypted && (
+                  <small className="legacy">Before encryption</small>
+                )}
                 <time
                   dateTime={m.sentAt}
                   title={new Date(m.sentAt).toLocaleString()}
@@ -196,6 +378,35 @@ export function Chat({
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
+                  {m.sender === me.uid && (
+                    <span
+                      className={
+                        "receipt " +
+                        (m.seen === m.recipients && m.recipients ? "seen" : "")
+                      }
+                      aria-label={
+                        m.recipients && m.seen === m.recipients
+                          ? "Read"
+                          : m.recipients && m.delivered === m.recipients
+                            ? "Delivered"
+                            : "Sent"
+                      }
+                      title={
+                        m.recipients
+                          ? m.delivered +
+                            " of " +
+                            m.recipients +
+                            " delivered · " +
+                            m.seen +
+                            " read"
+                          : "Sent"
+                      }
+                    >
+                      {m.recipients && m.delivered === m.recipients
+                        ? "✓✓"
+                        : "✓"}
+                    </span>
+                  )}
                 </time>
               </div>
             </div>
@@ -203,6 +414,34 @@ export function Chat({
         </div>
       </div>
       <footer>
+        <input
+          ref={picker}
+          hidden
+          type="file"
+          aria-label="Choose attachment"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            if (f.size > 8388608 || !f.size) {
+              warn("Choose a non-empty file up to 8 MB");
+              return;
+            }
+            warn("");
+            attach(f);
+          }}
+        />
+        {(file || Object.keys(writers).length > 0 || !live) && (
+          <div className="threadNotice" role="status">
+            {file ? (
+              <button onClick={() => attach(undefined)}>× {file.name}</button>
+            ) : Object.keys(writers).length ? (
+              Object.values(writers).join(", ") + " typing…"
+            ) : (
+              "Reconnecting…"
+            )}
+          </div>
+        )}
         <button
           aria-label="Attach"
           title="Attach"
@@ -220,30 +459,45 @@ export function Chat({
               onClick={() => showMenu(false)}
             />
             <div className="attachMenu" aria-label="Attachments">
-              {attachments.map(([label, Icon, color]) => (
-                <button
-                  key={label}
-                  title={
-                    label === "Location" && !allowed
-                      ? "Location unavailable for this group"
-                      : undefined
-                  }
-                  onClick={() => {
-                    showMenu(false);
-                    if (label !== "Location") pending(label);
-                    else if (allowed) showMap(true);
-                    else
-                      warn(
-                        g.rules?.pins
-                          ? "Invite more members to enable location"
-                          : "Location is disabled for this group",
-                      );
-                  }}
-                >
-                  <Icon color={color} strokeWidth={2.5} />
-                  {label}
-                </button>
-              ))}
+              {attachments
+                .filter(([label]) => !g.direct || label !== "Location")
+                .map(([label, Icon, color]) => (
+                  <button
+                    key={label}
+                    title={
+                      label === "Location" && !allowed
+                        ? "Location unavailable for this group"
+                        : undefined
+                    }
+                    onClick={() => {
+                      showMenu(false);
+                      const accepts: Record<string, string> = {
+                        "Photos & videos":
+                          "image/jpeg,image/png,image/gif,image/webp,video/mp4",
+                        Camera: "image/jpeg,image/png",
+                        Document: "application/pdf",
+                        Audio: "audio/mpeg,audio/ogg,audio/wav,audio/mp4",
+                      };
+                      if (accepts[label] && picker.current) {
+                        picker.current.accept = accepts[label];
+                        if (label === "Camera")
+                          picker.current.setAttribute("capture", "environment");
+                        else picker.current.removeAttribute("capture");
+                        picker.current.click();
+                      } else if (label !== "Location") pending(label);
+                      else if (allowed) showMap(true);
+                      else
+                        warn(
+                          g.rules?.pins
+                            ? "Invite more members to enable location"
+                            : "Location is disabled for this group",
+                        );
+                    }}
+                  >
+                    <Icon color={color} strokeWidth={2.5} />
+                    {label}
+                  </button>
+                ))}
             </div>
           </>
         )}
@@ -264,13 +518,14 @@ export function Chat({
             maxLength={2000}
             value={draft}
             readOnly={busy}
-            onChange={(e) => setDraft(e.target.value)}
+            onBlur={stopTyping}
+            onChange={(e) => change(e.target.value)}
           />
-          {draft.trim() ? (
+          {draft.trim() || file ? (
             <button
               className="sendChat"
               aria-label="Send message"
-              disabled={busy || !draft.trim()}
+              disabled={busy}
             >
               <Send size={19} />
             </button>

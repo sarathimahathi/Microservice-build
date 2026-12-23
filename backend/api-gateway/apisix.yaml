@@ -113,4 +113,37 @@ routes:
       type: roundrobin
       nodes:
         "location:8084": 1
+  - id: 20
+    uri: "/api/chat/*"
+    plugins:
+      limit-count:
+        count: 900
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "chat:8086": 1
+        "chat2:8086": 1
+  - id: 21
+    uri: /ws/chat
+    enable_websocket: true
+    plugins:
+      limit-count:
+        count: 120
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "chat:8086": 1
+        "chat2:8086": 1
 #END

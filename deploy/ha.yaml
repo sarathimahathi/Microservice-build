@@ -1,0 +1,243 @@
+# Use together with deploy/compose.yaml under a distinct project name.
+name: circleup-ha
+x-pg: &pg
+  image: circleup-patroni:17
+  build: ./ha
+  restart: unless-stopped
+  command: [patroni]
+  depends_on: [dcs1,dcs2,dcs3]
+  environment: &pgenv
+    PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?}
+    PATRONI_REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?}
+    PATRONI_RESTAPI_USERNAME: operator
+    PATRONI_RESTAPI_PASSWORD: ${PATRONI_PASSWORD:?}
+x-dcs: &dcs
+  image: circleup-patroni:17
+  build: ./ha
+  restart: unless-stopped
+  command: [etcd]
+  networks: [quorum]
+x-redis: &cache
+  image: redis:7-alpine
+  restart: unless-stopped
+  user: redis
+  command: ["sh","/ha/redis.sh","server"]
+x-redis-client: &client
+  SPRING_DATA_REDIS_SENTINEL_MASTER: circle
+  SPRING_DATA_REDIS_SENTINEL_NODES: sentinel1:26379,sentinel2:26379,sentinel3:26379
+  SPRING_DATA_REDIS_SENTINEL_PASSWORD: ${REDIS_PASSWORD:?}
+  SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+services:
+  postgres: {profiles: [standalone-only]}
+  redis: {profiles: [standalone-only]}
+  dcs1:
+    <<: *dcs
+    environment:
+      NODE: dcs1
+    volumes:
+      - dcs1data:/var/lib/postgresql/data
+  pg1:
+    <<: *pg
+    environment:
+      <<: *pgenv
+      NODE: pg1
+    volumes:
+      - pg1data:/var/lib/postgresql/data
+    networks: [default,quorum]
+  cache1:
+    <<: *cache
+    networks:
+      data:
+        ipv4_address: ${CACHE_PREFIX:-172.29.218}.11
+    environment:
+      NODE: ${CACHE_PREFIX:-172.29.218}.11
+      CACHE_PRIMARY: ${CACHE_PREFIX:-172.29.218}.11
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - cache1data:/data
+      - ./ha/redis.sh:/ha/redis.sh:ro
+  sentinel1:
+    <<: *cache
+    networks:
+      data:
+        ipv4_address: ${CACHE_PREFIX:-172.29.218}.21
+    environment:
+      NODE: ${CACHE_PREFIX:-172.29.218}.21
+      CACHE_PRIMARY: ${CACHE_PREFIX:-172.29.218}.11
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - sentinel1data:/data
+      - ./ha/redis.sh:/ha/redis.sh:ro
+    command: ["sh","/ha/redis.sh","sentinel"]
+    depends_on: [cache1,cache2,cache3]
+  dcs2:
+    <<: *dcs
+    environment:
+      NODE: dcs2
+    volumes:
+      - dcs2data:/var/lib/postgresql/data
+  pg2:
+    <<: *pg
+    environment:
+      <<: *pgenv
+      NODE: pg2
+    volumes:
+      - pg2data:/var/lib/postgresql/data
+    networks: [default,quorum]
+  cache2:
+    <<: *cache
+    networks:
+      data:
+        ipv4_address: ${CACHE_PREFIX:-172.29.218}.12
+    environment:
+      NODE: ${CACHE_PREFIX:-172.29.218}.12
+      CACHE_PRIMARY: ${CACHE_PREFIX:-172.29.218}.11
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - cache2data:/data
+      - ./ha/redis.sh:/ha/redis.sh:ro
+  sentinel2:
+    <<: *cache
+    networks:
+      data:
+        ipv4_address: ${CACHE_PREFIX:-172.29.218}.22
+    environment:
+      NODE: ${CACHE_PREFIX:-172.29.218}.22
+      CACHE_PRIMARY: ${CACHE_PREFIX:-172.29.218}.11
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - sentinel2data:/data
+      - ./ha/redis.sh:/ha/redis.sh:ro
+    command: ["sh","/ha/redis.sh","sentinel"]
+    depends_on: [cache1,cache2,cache3]
+  dcs3:
+    <<: *dcs
+    environment:
+      NODE: dcs3
+    volumes:
+      - dcs3data:/var/lib/postgresql/data
+  pg3:
+    <<: *pg
+    environment:
+      <<: *pgenv
+      NODE: pg3
+    volumes:
+      - pg3data:/var/lib/postgresql/data
+    networks: [default,quorum]
+  cache3:
+    <<: *cache
+    networks:
+      data:
+        ipv4_address: ${CACHE_PREFIX:-172.29.218}.13
+    environment:
+      NODE: ${CACHE_PREFIX:-172.29.218}.13
+      CACHE_PRIMARY: ${CACHE_PREFIX:-172.29.218}.11
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - cache3data:/data
+      - ./ha/redis.sh:/ha/redis.sh:ro
+  sentinel3:
+    <<: *cache
+    networks:
+      data:
+        ipv4_address: ${CACHE_PREFIX:-172.29.218}.23
+    environment:
+      NODE: ${CACHE_PREFIX:-172.29.218}.23
+      CACHE_PRIMARY: ${CACHE_PREFIX:-172.29.218}.11
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - sentinel3data:/data
+      - ./ha/redis.sh:/ha/redis.sh:ro
+    command: ["sh","/ha/redis.sh","sentinel"]
+    depends_on: [cache1,cache2,cache3]
+  db-init:
+    image: postgres:17
+    depends_on: [pg1,pg2,pg3]
+    environment:
+      PGHOST: pg1,pg2,pg3
+      PGTARGETSESSIONATTRS: read-write
+      PGCONNECT_TIMEOUT: "3"
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?}
+      GROUPS_PASSWORD: ${GROUPS_PASSWORD:?}
+      LOCATION_PASSWORD: ${LOCATION_PASSWORD:?}
+    volumes: ["./ha/bootstrap.sql:/bootstrap.sql:ro"]
+    command:
+      - sh
+      - -ec
+      - |
+        until psql -Atc "select 1 from pg_stat_replication where sync_state='sync'" 2>/dev/null | grep -q 1; do sleep 2; done
+        exec psql -v ON_ERROR_STOP=1 -f /bootstrap.sql
+  chat-db:
+    environment:
+      PGHOST: pg1,pg2,pg3
+      PGTARGETSESSIONATTRS: read-write
+      PGCONNECT_TIMEOUT: "3"
+  keycloak:
+    environment:
+      KC_DB_URL: "jdbc:postgresql://pg1:5432,pg2:5432,pg3:5432/identity?targetServerType=primary&connectTimeout=3&hostRecheckSeconds=2"
+    depends_on: !override
+      db-init: {condition: service_completed_successfully}
+  groups:
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://pg1:5432,pg2:5432,pg3:5432/groups?targetServerType=primary&connectTimeout=3&hostRecheckSeconds=2"
+    depends_on: !override
+      db-init: {condition: service_completed_successfully}
+      kafka: {condition: service_started}
+      keycloak: {condition: service_started}
+  location:
+    networks: [default,data]
+    environment:
+      <<: *client
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://pg1:5432,pg2:5432,pg3:5432/location?targetServerType=primary&connectTimeout=3&hostRecheckSeconds=2"
+    depends_on: !override
+      db-init: {condition: service_completed_successfully}
+      kafka: {condition: service_started}
+      keycloak: {condition: service_started}
+      sentinel1: {condition: service_started}
+      sentinel2: {condition: service_started}
+      sentinel3: {condition: service_started}
+  chat:
+    networks: [default,data]
+    environment:
+      <<: *client
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://pg1:5432,pg2:5432,pg3:5432/groups?targetServerType=primary&connectTimeout=3&hostRecheckSeconds=2&currentSchema=chat"
+    depends_on: !override
+      db-init: {condition: service_completed_successfully}
+      chat-db: {condition: service_completed_successfully}
+      sentinel1: {condition: service_started}
+      sentinel2: {condition: service_started}
+      sentinel3: {condition: service_started}
+  chat2:
+    networks: [default,data]
+    environment:
+      <<: *client
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://pg1:5432,pg2:5432,pg3:5432/groups?targetServerType=primary&connectTimeout=3&hostRecheckSeconds=2&currentSchema=chat"
+    depends_on: !override
+      db-init: {condition: service_completed_successfully}
+      chat-db: {condition: service_completed_successfully}
+      sentinel1: {condition: service_started}
+      sentinel2: {condition: service_started}
+      sentinel3: {condition: service_started}
+networks:
+  data:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CACHE_PREFIX:-172.29.218}.0/24
+  quorum:
+    internal: true
+volumes:
+  dcs1data:
+  pg1data:
+  cache1data:
+  sentinel1data:
+  dcs2data:
+  pg2data:
+  cache2data:
+  sentinel2data:
+  dcs3data:
+  pg3data:
+  cache3data:
+  sentinel3data:

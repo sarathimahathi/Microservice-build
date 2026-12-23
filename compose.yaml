@@ -1,6 +1,8 @@
 services:
   postgres:
     image: postgres:16-alpine
+    # pgAdmin on this PC. Windows PostgreSQL keeps its own port 5432.
+    ports: ["127.0.0.1:5433:5432"]
     environment:
       POSTGRES_PASSWORD: local-postgres
     volumes:
@@ -91,9 +93,28 @@ services:
       kafka: {condition: service_started}
       redis: {condition: service_started}
       location-db: {condition: service_completed_successfully}
+  chat-db:
+    image: postgres:16-alpine
+    depends_on: [groups]
+    environment:
+      PGPASSWORD: local-postgres
+      CHAT_PASSWORD: local-chat
+    volumes: ["./backend/chat/init.sh:/init-chat.sh:ro"]
+    command: ["sh", "/init-chat.sh"]
+  chat: &chat
+    build:
+      context: backend
+      args: {SERVICE: chat}
+    restart: unless-stopped
+    environment:
+      DB_PASSWORD: local-chat
+    depends_on:
+      chat-db: {condition: service_completed_successfully}
+      redis: {condition: service_started}
+  chat2: *chat
   gateway:
     image: apache/apisix:3.12.0-debian
-    depends_on: [groups, location]
+    depends_on: [groups, location, chat, chat2]
     ports: ["127.0.0.1:9080:9080"]
     volumes:
       - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
