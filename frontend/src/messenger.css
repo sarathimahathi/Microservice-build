@@ -1,0 +1,476 @@
+body {
+  margin: 0;
+}
+.app {
+  --soft: #f7f6f5;
+  --line: #e6e5e4;
+  --green: #008c55;
+  color: #111b21;
+  grid-template-rows: 39px minmax(0, 1fr);
+  grid-template-columns: 64px clamp(340px, 27vw, 485px) minmax(0, 1fr);
+}
+.brand {
+  grid-column: 1/-1;
+  background: var(--soft);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 15px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.brand svg {
+  color: #0bae63;
+  stroke-width: 2.5;
+}
+.app button {
+  color: inherit;
+}
+.app button:hover,
+.app nav a:hover {
+  background: #f1f1f1;
+}
+.app .primary,
+.app .createChat,
+.app .sendChat {
+  background: #14a762;
+  color: white;
+}
+.app .primary:hover,
+.app .createChat:hover,
+.app .sendChat:hover {
+  background: #008659;
+}
+.app nav {
+  background: var(--soft);
+  padding: 11px 0;
+  gap: 5px;
+  color: #606263;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.app nav a {
+  color: inherit;
+}
+.app nav button,
+.app nav a,
+.app header > button:not(.title),
+footer > button,
+footer form button {
+  height: 41px;
+  width: 41px;
+  flex: none;
+  padding: 0;
+}
+.app nav button:first-of-type {
+  background: #eae9e8;
+  color: #101010;
+}
+.app nav hr {
+  width: 60%;
+  border: 0;
+  border-top: 1px solid #dedcdb;
+  margin: 9px auto;
+}
+.self {
+  width: 31px;
+  height: 31px;
+  font-size: 14px;
+  background: #ffdfd1;
+  color: #b84b24;
+}
+.app aside {
+  scrollbar-width: thin;
+  scrollbar-color: #ccc transparent;
+}
+.app aside > header {
+  height: 66px;
+  position: relative;
+  padding: 8px 20px;
+  gap: 7px;
+}
+.app h1 {
+  color: #111;
+  font-size: 24px;
+  letter-spacing: -0.5px;
+  font-weight: 600;
+}
+.app .search {
+  margin: 0 20px;
+  padding: 0 14px;
+  gap: 4px;
+  color: #606569;
+}
+.search input {
+  padding: 11px 8px;
+  background: transparent;
+  color: #222;
+}
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 20px 14px;
+}
+.filters button {
+  border: 1px solid #d1d1d1;
+  color: #585d60;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 6px 13px;
+  min-height: 33px;
+}
+.filters button:last-child {
+  padding: 4px 8px;
+}
+.filters button[aria-pressed="true"] {
+  background: #d9fdd3;
+  border-color: #b5e0ae;
+  color: #085b35;
+}
+.app aside > .row {
+  margin: 2px 10px;
+  width: calc(100% - 20px);
+  padding: 12px 14px;
+  gap: 14px;
+}
+.app aside > .row.active {
+  background: #f5f4f3;
+}
+.app aside > .row strong,
+.app .title strong {
+  color: #12181c;
+  font-size: 16px;
+  font-weight: 500;
+}
+.app aside > .row small,
+.app .title small {
+  font-size: 14px;
+  color: #697278;
+}
+.app aside > .row > svg {
+  color: #737a7c;
+}
+.avatar {
+  height: 50px;
+  width: 50px;
+  border: 1px solid #00000009;
+}
+.avatar svg {
+  width: 23px;
+  fill: currentColor;
+  stroke-width: 1.6;
+}
+.app .violet.avatar {
+  background: #e8e1ff;
+  color: #6447e1;
+}
+.app .peach.avatar {
+  background: #ffe3d6;
+  color: #ca4e23;
+}
+.app .rose.avatar {
+  background: #ffdde9;
+  color: #d62b6a;
+}
+.app .mint.avatar {
+  background: #d7f5ed;
+  color: #087b63;
+}
+.app .blue.avatar {
+  background: #dcecff;
+  color: #3573ae;
+}
+.app article {
+  position: relative;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #f6f1ea;
+}
+.app article > header {
+  height: 67px;
+  box-shadow: 0 1px 3px #0001;
+  z-index: 1;
+  padding: 8px 18px;
+  gap: 10px;
+}
+article > header .avatar {
+  width: 42px;
+  height: 42px;
+}
+.app article .title {
+  padding: 4px;
+  overflow: hidden;
+}
+.app article .title:hover {
+  background: none;
+}
+.app .title small {
+  font-size: 13px;
+  margin-top: 2px;
+}
+.app .thread {
+  position: relative;
+  overflow-x: hidden;
+  padding: 0 6%;
+  scrollbar-width: thin;
+}
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: #e8ddcf;
+  pointer-events: none;
+}
+.history {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 20px 0 6px;
+}
+.history > div {
+  flex: none;
+}
+.day,
+.intro {
+  margin: 10px auto 14px;
+  background: #fff;
+  color: #50595e;
+  border-radius: 8px;
+  font-size: 12px;
+  box-shadow: 0 1px 2px #0002;
+}
+.intro {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  background: #fff1d1;
+  width: fit-content;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.intro svg {
+  width: 16px;
+}
+.history .bubble {
+  padding: 6px 10px;
+  line-height: 1.4;
+  font-size: 15px;
+  border-radius: 8px;
+  position: relative;
+  color: #13191e;
+}
+.history .bubble:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -7px;
+  border-top: 10px solid white;
+  border-left: 12px solid transparent;
+}
+.history .bubble.mine:before {
+  left: auto;
+  right: -7px;
+  border-top-color: #d9fdd3;
+  border-left: 0;
+  border-right: 12px solid transparent;
+}
+.app footer {
+  position: relative;
+  margin: 9px 13px 13px;
+  padding: 5px 7px;
+  box-shadow: 0 1px 7px #24170922;
+  gap: 0;
+}
+.app footer input {
+  font-size: 16px;
+  padding: 9px 7px;
+}
+.app footer .clip svg {
+  transform: rotate(-45deg);
+}
+.app footer .clip[aria-expanded="true"] svg {
+  transform: none;
+}
+.app footer .clip[aria-expanded="true"] {
+  background: var(--soft);
+  z-index: 6;
+}
+.app .dismiss,
+.app .dismiss:hover {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+  z-index: 4;
+}
+.attachMenu,
+.options {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: -40px;
+  background: white;
+  box-shadow:
+    0 5px 28px #0002,
+    0 0 2px #0002;
+  border-radius: 16px;
+  padding: 6px;
+  width: 205px;
+  z-index: 5;
+  max-height: calc(100dvh - 130px);
+  overflow: auto;
+}
+.options {
+  bottom: auto;
+  top: 92%;
+  right: 16px;
+  left: auto;
+}
+.attachMenu button,
+.options button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 13px;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+.attachMenu svg {
+  height: 19px;
+  width: 19px;
+}
+.mapStatus,
+.app .chatWarning {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  right: 8px;
+  background: white;
+  box-shadow: 0 2px 6px #0002;
+  border-radius: 22px;
+  color: #087e60;
+  font-size: 13px;
+}
+.mapStatus:empty {
+  display: none;
+}
+.app .chatWarning {
+  width: auto;
+  height: auto;
+  padding: 8px 14px;
+}
+.locationPanel {
+  width: min(460px, 94vw);
+}
+.locationPanel > button {
+  background: #e5f7ec;
+  color: #086148;
+  margin: 3px;
+}
+.locationPanel h3 {
+  margin: 18px 0 6px;
+}
+.locationPanel p,
+.noResults {
+  color: #55626a;
+  font-size: 14px;
+}
+.noResults {
+  text-align: center;
+}
+.coming {
+  position: fixed;
+  bottom: 85px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #172926;
+  color: white;
+  z-index: 12;
+  padding: 11px 18px;
+  border-radius: 24px;
+  white-space: nowrap;
+  box-shadow: 0 2px 12px #0002;
+}
+.app > .alert {
+  color: white;
+  background: #254842;
+  z-index: 12;
+}
+.app > main {
+  min-height: 0;
+}
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: 50px minmax(0, 1fr);
+    grid-template-rows: 32px minmax(0, 1fr);
+  }
+  .app.focused {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .focused .brand {
+    display: none;
+  }
+  .app aside > header {
+    padding: 6px 12px;
+    height: 58px;
+  }
+  .app .search {
+    margin: 0 10px;
+  }
+  .filters {
+    gap: 4px;
+    padding: 10px;
+    flex-wrap: wrap;
+  }
+  .filters button {
+    font-size: 13px;
+    padding: 5px 9px;
+  }
+  .app aside > .row {
+    padding: 10px 5px;
+    gap: 10px;
+  }
+  .avatar {
+    width: 43px;
+    height: 43px;
+  }
+  .app article > header {
+    padding: 4px;
+    gap: 2px;
+    height: 60px;
+  }
+  .app article > header > button:not(.title) {
+    width: 34px;
+  }
+  article > header .avatar {
+    width: 34px;
+    height: 34px;
+  }
+  .app .title strong {
+    font-size: 15px;
+  }
+  .app .title small {
+    font-size: 12px;
+  }
+  .app footer {
+    margin: 6px 7px max(7px, env(safe-area-inset-bottom));
+    padding: 4px;
+  }
+  .app .attachMenu {
+    left: 0;
+  }
+  .app .thread {
+    padding: 0 15px;
+  }
+  .app footer > button,
+  .app footer form button {
+    width: 36px;
+  }
+  .app footer form {
+    gap: 2px;
+  }
+}

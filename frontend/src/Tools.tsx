@@ -51,8 +51,15 @@ function MapView({ points }: { points: Record<string, Point> }) {
     </>
   );
 }
-export function GroupTools({ g }: { g: Group }) {
-  const [tab, set] = useState("");
+export function GroupTools({
+  g,
+  open,
+  setOpen,
+}: {
+  g: Group;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   const [sharing, share] = useState(0);
   const [points, locate] = useState<Record<string, Point>>({});
   const [error, warn] = useState("");
@@ -154,20 +161,33 @@ export function GroupTools({ g }: { g: Group }) {
     };
   }, [sharing, path]);
   return (
-    <div className="tools">
-      <button onClick={() => set("Live map")}>
-        <MapPin />
-        Live map ({Object.keys(points).length})
-      </button>
-      {!!sharing && <button onClick={() => share(0)}>Stop sharing</button>}
-      {error && <button onClick={() => warn("")}>{error} ×</button>}
-      {tab && (
+    <>
+      <div className="mapStatus">
+        {(!!sharing || !!Object.keys(points).length) && (
+          <button onClick={() => setOpen(true)}>
+            <MapPin size={15} />
+            Live map ({Object.keys(points).length})
+          </button>
+        )}
+        {!!sharing && <button onClick={() => share(0)}>Stop sharing</button>}
+        {error && !open && <button onClick={() => warn("")}>{error} ×</button>}
+      </div>
+      {open && (
         <div className="overlay">
-          <section>
+          <section
+            className="locationPanel"
+            role="dialog"
+            aria-label="Location"
+          >
             <header>
-              <h2>{tab}</h2>
-              <button onClick={() => set("")}>Close</button>
+              <h2>Location</h2>
+              <button onClick={() => setOpen(false)}>Close</button>
             </header>
+            {error && (
+              <button role="alert" onClick={() => warn("")}>
+                {error} ×
+              </button>
+            )}
             <p>
               Shares while this group is open. Map tiles come from
               OpenStreetMap.
@@ -198,6 +218,7 @@ export function GroupTools({ g }: { g: Group }) {
             >
               Remove my pin
             </button>
+            <h3>Share live location</h3>
             {sharing ? (
               <button onClick={() => share(0)}>Stop sharing</button>
             ) : (
@@ -217,6 +238,6 @@ export function GroupTools({ g }: { g: Group }) {
           </section>
         </div>
       )}
-    </div>
+    </>
   );
 }

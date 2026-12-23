@@ -61,8 +61,24 @@ public class Groups {
     @GetMapping
     public List<Group> list(@AuthenticationPrincipal Jwt user) {
         policy.profile(user);
-        return db.sql("select gid from members join circles on gid=circles.id where uid=? and not disabled order by gid").param(user.getSubject())
+        return db.sql("select gid from members join circles on gid=circles.id where uid=? and not disabled and not archived order by gid").param(user.getSubject())
             .query(UUID.class).list().stream().map(id -> group(user,id)).toList();
+    }
+
+    @GetMapping("/archived")
+    public Object archived(@AuthenticationPrincipal Jwt u) {
+        policy.profile(u);
+        return db.sql("""
+            select c.id,c.name from members m join circles c on m.gid=c.id
+            where m.uid=? and m.archived and not c.disabled order by c.name
+            """).param(u.getSubject()).query().listOfRows();
+    }
+
+    @PutMapping("/{id}/archive/{archived}")
+    public void archive(@AuthenticationPrincipal Jwt u, @PathVariable UUID id, @PathVariable boolean archived) {
+        group(u,id);
+        db.sql("update members set archived=? where gid=? and uid=?")
+            .params(archived,id,u.getSubject()).update();
     }
 
     @GetMapping("/{id}")
@@ -107,6 +123,8 @@ public class Groups {
             db.sql("insert into members(gid,uid,name) values (?,?,?)")
                 .params(id,user.getSubject(),p.name()).update();
         }
+        db.sql("update members set archived=false where gid=? and uid=? and archived")
+            .params(id,user.getSubject()).update();
         return group(user,id);
     }
 
