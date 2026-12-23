@@ -138,7 +138,7 @@ public class ExpenseService {
 
         Expense expense = expenseRepository.findById(expenseId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException("Expense not found"));
+                        new java.util.NoSuchElementException("Expense not found"));
 
         return new ExpenseResponse(
                 expense.getId(),

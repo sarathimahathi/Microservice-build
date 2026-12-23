@@ -92,20 +92,20 @@ public class BalanceService {
             String currency = settlement.getCurrency();
             long amount = settlement.getAmountMinor();
 
-            // Sender paid money: decrease their balance.
+            // Sender paid money: their outstanding debt decreases.
             addBalance(
                     balances,
                     currency,
                     settlement.getFromUserId(),
-                    -amount
+                    amount
             );
 
-            // Receiver received money: increase their balance.
+// Receiver received money: the amount owed to them decreases.
             addBalance(
                     balances,
                     currency,
                     settlement.getToUserId(),
-                    amount
+                    -amount
             );
         }
 
