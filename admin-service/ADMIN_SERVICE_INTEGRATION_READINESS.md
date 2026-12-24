@@ -191,7 +191,7 @@ Stack traces, SQL errors, raw tokens, and credentials are never included in HTTP
 
 - **Deferred Downstream Enforcement:** `EnforcementInstruction` values (`CONTENT_REMOVAL_REQUESTED`, `USER_WARNED`, `USER_SUSPENSION_REQUESTED`, `GROUP_RESTRICTED`) are recorded in `moderation_actions` and handed to `NoOpEnforcementDispatchAdapter`, which logs locally without modifying external services.
 - **No Target Existence Lookup:** `targetType` and `targetId` are persisted as opaque references without remote cross-service verification.
-- **Live Container Startup Not Verified Against External Infra:** Starting the container without external `admin_db` fails on DB connection as expected (`SQL State 08001`), so live container startup with external `admin_db` + live Identity Service JWKS remains unverified.
+- **External System Integration Pending:** While isolated Docker runtime smoke testing succeeded against a disposable PostgreSQL 18.7 container and a temporary RSA-2048 public key, live integration with the CircleUp Identity Service (actual JWT issuer, JWKS endpoint, and role-claim contract), Apache APISIX gateway routing, Compose-managed `admin_db`, and downstream moderation enforcement has not yet been verified; therefore, production deployment readiness is not claimed.
 
 ---
 
@@ -215,7 +215,33 @@ Stack traces, SQL errors, raw tokens, and credentials are never included in HTTP
 - **Docker Image Verification:** `docker build -t circleup/admin-service:latest .` succeeded; verified non-root `uid=100(appuser) gid=101(appgroup)`, `EXPOSE 8083`, `HEALTHCHECK` readiness probe, and fail-closed startup failure when DB is absent.
 
 ### Awaiting External Integration
-- Live connection to Compose-managed `admin_db` PostgreSQL instance
-- Live JWT verification against CircleUp Identity Service JWKS/issuer and confirmed claim names
-- Apache APISIX gateway routing tests
-- Downstream enforcement dispatch to User, Group, Expense, and Media services
+- Actual CircleUp Identity Service JWT issuer, JWKS endpoint, and role-claim integration
+- Live connection to shared/Compose-managed `admin_db` PostgreSQL infrastructure
+- Apache APISIX API Gateway routing and end-to-end gateway verification
+- Downstream moderation enforcement dispatch to User, Group, Expense, and Media services
+
+---
+
+## 17. Docker Runtime Smoke-Test Verification
+
+An isolated end-to-end Docker runtime smoke test was executed using a disposable PostgreSQL 18.7 container and a temporary RSA-2048 key pair (with the private key kept strictly outside the container).
+
+| Step / Check | Scope / Target | Verified Result |
+|---|---|---|
+| Fresh Docker image build | `circleup/admin-service:docker-smoke` | Built successfully |
+| Isolated Docker network | `circleup-admin-smoke-net` | Created successfully |
+| Disposable PostgreSQL 18 container | `admin-smoke-db` | Started and `pg_isready` confirmed accepting connections |
+| Temporary RSA-2048 key pair | Host temp dir + container read-only mount | Public key mounted read-only; private key remained outside container |
+| Admin Service container | `admin-service-smoke` | Started successfully |
+| Container runtime user | `admin-service-smoke` | Ran as non-root user `appuser` |
+| Docker container health | `HEALTHCHECK` | `Up (healthy)` |
+| PostgreSQL connectivity | `admin-smoke-db` | Connected to PostgreSQL `18.7` |
+| Flyway schema migration | `V1__init_admin_schema.sql` | Validated and applied V1 migration (`init admin schema`) |
+| Spring Boot runtime | Container port `8083` | Application started successfully on port `8083` |
+| Actuator health endpoint | `GET /actuator/health` | Returned HTTP `200` with status `UP` |
+| Unauthenticated boundary check | `GET /api/v1/admin/reports` | Returned HTTP `401` with `AUTHENTICATION_REQUIRED` |
+| Environment cleanup | Containers, network, temp RSA keys | `admin-service-smoke`, `admin-smoke-db`, `circleup-admin-smoke-net`, and temporary RSA keys removed |
+
+### Verified vs. Pending Integration Scope
+- **Verified:** Containerized Java 21 / Spring Boot `4.2.1` startup as non-root `appuser`, PostgreSQL `18.7` connectivity, Flyway `V1` schema migration (`init admin schema`), Docker health check (`Up (healthy)`), `/actuator/health` (`200` `UP`), and fail-closed `401 AUTHENTICATION_REQUIRED` enforcement using a read-only mounted RSA public key.
+- **Pending (Not Production-Ready Until Verified):** Actual Identity Service JWT issuer, JWKS, and role-claim integration; Apache APISIX gateway integration; and downstream moderation enforcement across User, Group, Expense, and Media services. Production deployment readiness is not claimed until these external integrations are completed and verified.
