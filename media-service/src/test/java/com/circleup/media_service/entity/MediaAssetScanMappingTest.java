@@ -4,10 +4,15 @@ import com.circleup.media_service.repository.MediaAssetRepository;
 import jakarta.persistence.Column;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.LockModeType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.parser.PartTree;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,13 +85,18 @@ class MediaAssetScanMappingTest {
     }
 
     @Test
-    void mediaAssetRepositoryDerivedQueriesParseAgainstMediaAssetFields() {
-        Method[] methods = MediaAssetRepository.class.getDeclaredMethods();
-        assertThat(methods).hasSize(7);
+    void mediaAssetRepositoryDerivedQueriesParseAgainstMediaAssetFields() throws NoSuchMethodException {
+        List<Method> derivedMethods = Arrays.stream(MediaAssetRepository.class.getDeclaredMethods())
+                .filter(m -> !m.isAnnotationPresent(Query.class))
+                .toList();
+        assertThat(derivedMethods).hasSize(7);
 
-        for (Method method : methods) {
+        for (Method method : derivedMethods) {
             PartTree tree = new PartTree(method.getName(), MediaAsset.class);
             assertThat(tree).isNotNull();
         }
+
+        Method lockMethod = MediaAssetRepository.class.getDeclaredMethod("findByIdForUpdate", java.util.UUID.class);
+        assertThat(lockMethod.getAnnotation(Lock.class).value()).isEqualTo(LockModeType.PESSIMISTIC_WRITE);
     }
 }

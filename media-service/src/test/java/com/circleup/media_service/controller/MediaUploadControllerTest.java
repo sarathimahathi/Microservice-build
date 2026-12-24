@@ -1,5 +1,6 @@
 package com.circleup.media_service.controller;
 
+import com.circleup.media_service.config.SecurityConfig;
 import com.circleup.media_service.config.WebMvcConfig;
 import com.circleup.media_service.dto.CreateUploadIntentRequest;
 import com.circleup.media_service.dto.UploadIntentResponse;
@@ -33,6 +34,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -40,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = MediaUploadController.class)
 @Import({
+    SecurityConfig.class,
     GlobalExceptionHandler.class,
     ServletActorAuthenticationResolver.class,
     ActorAuthenticationInterceptor.class,
@@ -82,7 +85,7 @@ class MediaUploadControllerTest {
                 ));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-99")
+                        .with(jwt().jwt(token -> token.subject("user-99")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -137,7 +140,7 @@ class MediaUploadControllerTest {
                 .thenThrow(new GroupAccessDeniedException("Actor is not an active member of group"));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "outsider")
+                        .with(jwt().jwt(token -> token.subject("outsider")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -153,7 +156,7 @@ class MediaUploadControllerTest {
     @Test
     void returnsBadRequestForEmptyFilenameAndZeroOrNegativeSize() throws Exception {
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -168,7 +171,7 @@ class MediaUploadControllerTest {
                 .andExpect(jsonPath("$.fieldErrors.expectedSizeBytes").exists());
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -189,7 +192,7 @@ class MediaUploadControllerTest {
                 .thenThrow(new InvalidImageException(ErrorCode.FILE_TOO_LARGE, "Image exceeds 10 MB limit"));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -210,7 +213,7 @@ class MediaUploadControllerTest {
                 .thenThrow(new PessimisticLockingFailureException("Lock timeout"));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -223,7 +226,7 @@ class MediaUploadControllerTest {
                 .andExpect(jsonPath("$.status").value(400));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -236,7 +239,7 @@ class MediaUploadControllerTest {
                 .andExpect(jsonPath("$.status").value(409));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -256,7 +259,7 @@ class MediaUploadControllerTest {
                 .thenThrow(new StorageException("MinIO failure for groups/group-1/originals/private-key"));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -269,7 +272,7 @@ class MediaUploadControllerTest {
                 .andExpect(jsonPath("$.status").value(503));
 
         mockMvc.perform(post("/api/v1/groups/group-1/media/uploads")
-                        .principal(() -> "user-1")
+                        .with(jwt().jwt(token -> token.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

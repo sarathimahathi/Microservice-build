@@ -169,6 +169,10 @@ public class OutboxEvent {
         return createdAt;
     }
 
+    public void setCreatedAt(Instant createdAt) {
+        this.createdAt = createdAt;
+    }
+
     public Instant getPublishedAt() {
         return publishedAt;
     }

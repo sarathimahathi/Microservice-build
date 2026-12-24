@@ -1,7 +1,10 @@
 package com.circleup.media_service.service;
 
+import com.circleup.media_service.config.MinioConfig.MinioPresignClient;
 import com.circleup.media_service.config.MinioProperties;
 import com.circleup.media_service.exception.StorageException;
+import com.circleup.media_service.exception.UploadedObjectNotFoundException;
+import io.minio.Checksum;
 import io.minio.GetObjectArgs;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.Http;
@@ -10,6 +13,7 @@ import io.minio.PostPolicy;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
+import io.minio.StatObjectResponse;
 import io.minio.errors.ErrorResponseException;
 import io.minio.errors.MinioException;
 import java.io.InputStream;
@@ -24,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -41,11 +46,32 @@ public class MinioStorageService {
     private static final Pattern SAFE_OBJECT_KEY_PATTERN = Pattern.compile("^[a-zA-Z0-9/._-]+$");
 
     private final MinioClient minioClient;
+    private final MinioPresignClient presignClient;
     private final MinioProperties minioProperties;
 
-    public MinioStorageService(MinioClient minioClient, MinioProperties minioProperties) {
+    @Autowired
+    public MinioStorageService(
+            MinioClient minioClient,
+            MinioPresignClient presignClient,
+            MinioProperties minioProperties
+    ) {
         this.minioClient = minioClient;
+        this.presignClient = presignClient != null
+                ? presignClient
+                : new MinioPresignClient(minioClient, normalizeEndpoint(minioProperties.resolvePresignEndpoint()));
         this.minioProperties = minioProperties;
+    }
+
+    public MinioStorageService(MinioClient minioClient, MinioProperties minioProperties) {
+        this(
+                minioClient,
+                new MinioPresignClient(minioClient, normalizeEndpoint(minioProperties.resolvePresignEndpoint())),
+                minioProperties
+        );
+    }
+
+    private static String normalizeEndpoint(String endpoint) {
+        return endpoint == null ? "" : endpoint.trim().replaceAll("/+$", "");
     }
 
     /**
@@ -179,10 +205,58 @@ public class MinioStorageService {
     }
 
     /**
+     * Retrieves server-side object metadata from MinIO using {@code HEAD} ({@code statObject})
+     * without downloading object bytes into memory or logging private object keys.
+     */
+    public StoredObjectMetadata statObject(String objectKey) {
+        validateObjectKey(objectKey);
+        String bucket = minioProperties.getBucket();
+        try {
+            StatObjectResponse stat = minioClient.statObject(
+                    StatObjectArgs.builder()
+                            .bucket(bucket)
+                            .object(objectKey)
+                            .build()
+            );
+            String rawSha256 = stat.checksums() != null
+                    ? stat.checksums().get(Checksum.Algorithm.SHA256)
+                    : null;
+            String normalizedSha256 = (rawSha256 != null && !rawSha256.isBlank() && rawSha256.length() <= 64)
+                    ? rawSha256.trim()
+                    : null;
+            return new StoredObjectMetadata(
+                    stat.size(),
+                    stat.contentType(),
+                    stat.etag(),
+                    normalizedSha256
+            );
+        } catch (ErrorResponseException ex) {
+            if (isNotFoundError(ex)) {
+                throw new UploadedObjectNotFoundException("Uploaded media object was not found in storage");
+            }
+            log.error("MinIO metadata lookup failed in bucket '{}': {}", bucket, ex.getClass().getSimpleName());
+            throw new StorageException("Failed to inspect uploaded object metadata", ex);
+        } catch (MinioException ex) {
+            log.error("MinIO metadata lookup failed in bucket '{}': {}", bucket, ex.getClass().getSimpleName());
+            throw new StorageException("Failed to inspect uploaded object metadata", ex);
+        } catch (RuntimeException ex) {
+            log.error("Unexpected metadata lookup error in bucket '{}': {}", bucket, ex.getClass().getSimpleName());
+            throw new StorageException("Failed to inspect uploaded object metadata", ex);
+        }
+    }
+
+    /**
      * Returns the configured private bucket name without exposing connection credentials.
      */
     public String getBucketName() {
         return minioProperties.getBucket();
+    }
+
+    /**
+     * Returns the configured default presigned URL expiration in seconds.
+     */
+    public int getPresignedUrlExpirySeconds() {
+        return minioProperties.getPresignedUrlExpirySeconds();
     }
 
     /**
@@ -201,7 +275,7 @@ public class MinioStorageService {
 
         String bucket = minioProperties.getBucket();
         try {
-            String url = minioClient.getPresignedObjectUrl(
+            String url = presignClient.client().getPresignedObjectUrl(
                     GetPresignedObjectUrlArgs.builder()
                             .method(Http.Method.GET)
                             .bucket(bucket)
@@ -250,13 +324,13 @@ public class MinioStorageService {
             policy.addEqualsCondition("Content-Type", contentType);
             policy.addContentLengthRangeCondition(minSizeBytes, maxSizeBytes);
 
-            Map<String, String> signedFields = minioClient.getPresignedPostFormData(policy);
+            Map<String, String> signedFields = presignClient.client().getPresignedPostFormData(policy);
             Map<String, String> formFields = new LinkedHashMap<>();
             formFields.put("key", objectKey);
             formFields.put("Content-Type", contentType);
             formFields.putAll(signedFields);
 
-            String baseEndpoint = minioProperties.getEndpoint().replaceAll("/+$", "");
+            String baseEndpoint = presignClient.endpoint().replaceAll("/+$", "");
             String uploadUrl = baseEndpoint + "/" + bucket;
 
             log.debug("Generated presigned POST policy in bucket '{}' (expires in {}s)", bucket, expirySeconds);
@@ -290,6 +364,17 @@ public class MinioStorageService {
     public record PresignedPostUpload(
             String uploadUrl,
             Map<String, String> formFields
+    ) {
+    }
+
+    /**
+     * Stored object metadata returned by MinIO {@code statObject} without reading payload bytes.
+     */
+    public record StoredObjectMetadata(
+            long sizeBytes,
+            String contentType,
+            String etag,
+            String checksumSha256
     ) {
     }
 

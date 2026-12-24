@@ -7,15 +7,13 @@ import com.circleup.media_service.entity.MediaAsset;
 import com.circleup.media_service.entity.MediaAuditLog;
 import com.circleup.media_service.entity.MediaStatus;
 import com.circleup.media_service.entity.ScanStatus;
-import com.circleup.media_service.entity.StorageUsage;
 import com.circleup.media_service.entity.UploadSession;
 import com.circleup.media_service.entity.UploadSessionStatus;
-import com.circleup.media_service.exception.AuthenticationRequiredException;
-import com.circleup.media_service.exception.StorageQuotaExceededException;
 import com.circleup.media_service.repository.MediaAssetRepository;
 import com.circleup.media_service.repository.MediaAuditLogRepository;
 import com.circleup.media_service.repository.StorageUsageRepository;
 import com.circleup.media_service.repository.UploadSessionRepository;
+import com.circleup.media_service.security.ActorIdentityValidator;
 import com.circleup.media_service.security.GroupAuthorizationClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -23,6 +21,7 @@ import java.time.Instant;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,19 +40,41 @@ public class UploadSessionService {
 
     private static final Logger log = LoggerFactory.getLogger(UploadSessionService.class);
     private static final int MAX_GROUP_ID_LENGTH = 100;
-    private static final int MAX_ACTOR_ID_LENGTH = 100;
     private static final int MAX_FILENAME_LENGTH = 255;
     private static final Pattern SAFE_GROUP_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]+$");
 
     private final MediaAssetRepository mediaAssetRepository;
     private final UploadSessionRepository uploadSessionRepository;
-    private final StorageUsageRepository storageUsageRepository;
+    private final StorageQuotaService storageQuotaService;
     private final MediaAuditLogRepository mediaAuditLogRepository;
     private final ImageValidationService imageValidationService;
     private final MinioStorageService minioStorageService;
     private final GroupAuthorizationClient groupAuthorizationClient;
     private final UploadProperties uploadProperties;
     private final Clock clock;
+
+    @Autowired
+    public UploadSessionService(
+            MediaAssetRepository mediaAssetRepository,
+            UploadSessionRepository uploadSessionRepository,
+            StorageQuotaService storageQuotaService,
+            MediaAuditLogRepository mediaAuditLogRepository,
+            ImageValidationService imageValidationService,
+            MinioStorageService minioStorageService,
+            GroupAuthorizationClient groupAuthorizationClient,
+            UploadProperties uploadProperties,
+            Clock clock
+    ) {
+        this.mediaAssetRepository = mediaAssetRepository;
+        this.uploadSessionRepository = uploadSessionRepository;
+        this.storageQuotaService = storageQuotaService;
+        this.mediaAuditLogRepository = mediaAuditLogRepository;
+        this.imageValidationService = imageValidationService;
+        this.minioStorageService = minioStorageService;
+        this.groupAuthorizationClient = groupAuthorizationClient;
+        this.uploadProperties = uploadProperties;
+        this.clock = clock;
+    }
 
     public UploadSessionService(
             MediaAssetRepository mediaAssetRepository,
@@ -66,15 +87,17 @@ public class UploadSessionService {
             UploadProperties uploadProperties,
             Clock clock
     ) {
-        this.mediaAssetRepository = mediaAssetRepository;
-        this.uploadSessionRepository = uploadSessionRepository;
-        this.storageUsageRepository = storageUsageRepository;
-        this.mediaAuditLogRepository = mediaAuditLogRepository;
-        this.imageValidationService = imageValidationService;
-        this.minioStorageService = minioStorageService;
-        this.groupAuthorizationClient = groupAuthorizationClient;
-        this.uploadProperties = uploadProperties;
-        this.clock = clock;
+        this(
+                mediaAssetRepository,
+                uploadSessionRepository,
+                new StorageQuotaService(storageUsageRepository, groupAuthorizationClient, clock),
+                mediaAuditLogRepository,
+                imageValidationService,
+                minioStorageService,
+                groupAuthorizationClient,
+                uploadProperties,
+                clock
+        );
     }
 
     /**
@@ -88,8 +111,8 @@ public class UploadSessionService {
             String actorUserId,
             CreateUploadIntentRequest request
     ) {
+        String normalizedActorId = ActorIdentityValidator.validateAndNormalize(actorUserId);
         String normalizedGroupId = validateGroupId(groupId);
-        String normalizedActorId = validateActorUserId(actorUserId);
         if (request == null) {
             throw new IllegalArgumentException("Upload intent request must not be null");
         }
@@ -106,10 +129,10 @@ public class UploadSessionService {
         );
         String canonicalContentType = format.getMimeType();
 
-        reserveQuota(normalizedGroupId, expectedSizeBytes);
+        Instant now = clock.instant();
+        storageQuotaService.reserveQuota(normalizedGroupId, expectedSizeBytes, now);
 
         String objectKey = minioStorageService.generateOpaqueObjectKey("groups/" + normalizedGroupId + "/originals");
-        Instant now = clock.instant();
         Duration expiry = Duration.ofSeconds(uploadProperties.getSessionExpirySeconds());
         Instant expiresAt = now.plus(expiry);
 
@@ -179,33 +202,6 @@ public class UploadSessionService {
         );
     }
 
-    private void reserveQuota(String groupId, long expectedSizeBytes) {
-        storageUsageRepository.ensureGroupRowExists(groupId);
-        StorageUsage usage = storageUsageRepository.findByGroupIdForUpdate(groupId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Storage quota row missing after initialization for group '" + groupId + "'"
-                ));
-
-        long projectedBytes;
-        try {
-            projectedBytes = Math.addExact(
-                    usage.getUsedBytes(),
-                    Math.addExact(usage.getReservedBytes(), expectedSizeBytes)
-            );
-        } catch (ArithmeticException ex) {
-            throw new StorageQuotaExceededException("Group storage quota calculation overflowed");
-        }
-
-        if (projectedBytes > usage.getQuotaLimitBytes()) {
-            throw new StorageQuotaExceededException(
-                    "Upload exceeds remaining storage quota for group '" + groupId + "'"
-            );
-        }
-
-        usage.setReservedBytes(usage.getReservedBytes() + expectedSizeBytes);
-        storageUsageRepository.save(usage);
-    }
-
     private String validateGroupId(String groupId) {
         if (groupId == null || groupId.isBlank()) {
             throw new IllegalArgumentException("groupId must not be blank");
@@ -213,17 +209,6 @@ public class UploadSessionService {
         String trimmed = groupId.trim();
         if (trimmed.length() > MAX_GROUP_ID_LENGTH || !SAFE_GROUP_ID_PATTERN.matcher(trimmed).matches()) {
             throw new IllegalArgumentException("groupId contains invalid characters or exceeds maximum length");
-        }
-        return trimmed;
-    }
-
-    private String validateActorUserId(String actorUserId) {
-        if (actorUserId == null || actorUserId.isBlank()) {
-            throw new AuthenticationRequiredException("Authenticated actor user ID is required");
-        }
-        String trimmed = actorUserId.trim();
-        if (trimmed.length() > MAX_ACTOR_ID_LENGTH) {
-            throw new IllegalArgumentException("Authenticated actor user ID exceeds maximum length");
         }
         return trimmed;
     }

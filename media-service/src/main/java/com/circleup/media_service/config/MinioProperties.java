@@ -17,6 +17,14 @@ public class MinioProperties {
     @NotBlank(message = "minio.endpoint must be configured")
     private String endpoint;
 
+    /**
+     * Optional externally reachable MinIO URL (for example http://localhost:9000 when running in Docker
+     * with internal minio.endpoint=http://minio:9000) used directly for SigV4 presigned URL signing.
+     */
+    private String publicEndpoint = "";
+
+    private String region = "us-east-1";
+
     @NotBlank(message = "minio.access-key must be configured")
     private String accessKey;
 
@@ -68,5 +76,25 @@ public class MinioProperties {
 
     public void setPresignedUrlExpirySeconds(int presignedUrlExpirySeconds) {
         this.presignedUrlExpirySeconds = presignedUrlExpirySeconds;
+    }
+
+    public String getPublicEndpoint() {
+        return publicEndpoint;
+    }
+
+    public void setPublicEndpoint(String publicEndpoint) {
+        this.publicEndpoint = publicEndpoint;
+    }
+
+    public String getRegion() {
+        return region;
+    }
+
+    public void setRegion(String region) {
+        this.region = region;
+    }
+
+    public String resolvePresignEndpoint() {
+        return (publicEndpoint != null && !publicEndpoint.isBlank()) ? publicEndpoint.trim() : endpoint;
     }
 }

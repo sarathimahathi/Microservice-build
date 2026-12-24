@@ -1,7 +1,10 @@
 package com.circleup.media_service.service;
 
+import com.circleup.media_service.config.MinioConfig;
 import com.circleup.media_service.config.MinioProperties;
 import com.circleup.media_service.exception.StorageException;
+import com.circleup.media_service.exception.UploadedObjectNotFoundException;
+import io.minio.Checksum;
 import io.minio.GetObjectArgs;
 import io.minio.GetObjectResponse;
 import io.minio.GetPresignedObjectUrlArgs;
@@ -284,5 +287,72 @@ class MinioStorageServiceTest {
                 Duration.ofSeconds(120)))
                 .isInstanceOf(StorageException.class)
                 .hasMessageNotContaining("secret-object-key");
+    }
+
+    @Test
+    void returnsStoredObjectMetadataFromStatObject() throws Exception {
+        StatObjectResponse stat = mock(StatObjectResponse.class);
+        when(stat.size()).thenReturn(4096L);
+        when(stat.contentType()).thenReturn("image/png");
+        when(stat.etag()).thenReturn("\"abc123\"");
+        when(stat.checksums()).thenReturn(Map.of(Checksum.Algorithm.SHA256, "deadbeef"));
+        when(minioClient.statObject(any(StatObjectArgs.class))).thenReturn(stat);
+
+        MinioStorageService.StoredObjectMetadata metadata =
+                storageService.statObject("groups/g1/originals/abc");
+
+        assertThat(metadata.sizeBytes()).isEqualTo(4096L);
+        assertThat(metadata.contentType()).isEqualTo("image/png");
+        assertThat(metadata.etag()).isEqualTo("\"abc123\"");
+        assertThat(metadata.checksumSha256()).isEqualTo("deadbeef");
+    }
+
+    @Test
+    void throwsNotFoundOrStorageExceptionOnStatObjectFailureWithoutLeakingKey() throws Exception {
+        ErrorResponse notFound = new ErrorResponse(
+                "NoSuchKey",
+                "The specified key does not exist.",
+                "circleup-media",
+                "groups/g1/originals/missing-key",
+                "/circleup-media/groups/g1/originals/missing-key",
+                "req-1",
+                "host-1");
+        when(minioClient.statObject(any(StatObjectArgs.class)))
+                .thenThrow(new ErrorResponseException(notFound, null, null))
+                .thenThrow(new MinioException("MinIO down"));
+
+        assertThatThrownBy(() -> storageService.statObject("groups/g1/originals/missing-key"))
+                .isInstanceOf(UploadedObjectNotFoundException.class)
+                .hasMessageNotContaining("missing-key");
+
+        assertThatThrownBy(() -> storageService.statObject("groups/g1/originals/secret-key"))
+                .isInstanceOf(StorageException.class)
+                .hasMessageNotContaining("secret-key");
+    }
+
+    @Test
+    void signsPresignedUrlsUsingConfiguredPublicEndpointAndRegionWithoutNetworkLookup() {
+        MinioProperties splitProps = new MinioProperties();
+        splitProps.setEndpoint("http://minio:9000");
+        splitProps.setPublicEndpoint("http://public-minio.invalid:9000");
+        splitProps.setRegion("us-east-1");
+        splitProps.setAccessKey("test-access-key");
+        splitProps.setSecretKey("test-secret-key");
+        splitProps.setBucket("circleup-media");
+        splitProps.setPresignedUrlExpirySeconds(180);
+
+        MinioConfig config = new MinioConfig();
+        MinioConfig.MinioPresignClient presignClient = config.minioPresignClient(minioClient, splitProps);
+        MinioStorageService splitService = new MinioStorageService(minioClient, presignClient, splitProps);
+
+        String key = "groups/g1/originals/550e8400-e29b-41d4-a716-446655440000";
+        MinioStorageService.PresignedPostUpload postUpload = splitService.generatePresignedPostUpload(
+                key, "image/png", 1L, 10_485_760L, Duration.ofSeconds(180));
+        String getUrl = splitService.generatePresignedGetUrl(key, Duration.ofSeconds(180));
+
+        assertThat(postUpload.uploadUrl()).isEqualTo("http://public-minio.invalid:9000/circleup-media");
+        assertThat(postUpload.formFields()).containsKeys("key", "Content-Type", "policy", "x-amz-signature");
+        assertThat(getUrl).startsWith("http://public-minio.invalid:9000/circleup-media/" + key);
+        assertThat(getUrl).contains("X-Amz-Signature=");
     }
 }

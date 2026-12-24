@@ -16,6 +16,10 @@ public interface MediaThumbnailRepository extends JpaRepository<MediaThumbnail, 
 
     List<MediaThumbnail> findByMediaAssetId(UUID mediaAssetId);
 
+    List<MediaThumbnail> findByMediaAssetIdAndStatus(UUID mediaAssetId, ThumbnailStatus status);
+
+    List<MediaThumbnail> findByMediaAssetIdInAndStatus(Collection<UUID> mediaAssetIds, ThumbnailStatus status);
+
     Optional<MediaThumbnail> findByMediaAssetIdAndVariant(UUID mediaAssetId, ThumbnailVariant variant);
 
     List<MediaThumbnail> findByStatusIn(Collection<ThumbnailStatus> statuses);

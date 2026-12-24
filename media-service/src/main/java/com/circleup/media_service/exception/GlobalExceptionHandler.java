@@ -16,6 +16,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Translates domain, validation, security, and storage exceptions into consistent API responses
@@ -36,10 +37,35 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.FORBIDDEN, "Forbidden", ex.getMessage(), Map.of());
     }
 
+    @ExceptionHandler(GroupPreconditionRequiredException.class)
+    public ResponseEntity<ApiErrorResponse> handlePreconditionRequired(GroupPreconditionRequiredException ex) {
+        return build(HttpStatus.PRECONDITION_REQUIRED, "Precondition Required", ex.getMessage(), Map.of());
+    }
+
     @ExceptionHandler(AuthorizationServiceException.class)
     public ResponseEntity<ApiErrorResponse> handleAuthorizationUnavailable(AuthorizationServiceException ex) {
         log.warn("Authorization check unavailable: {}", ex.getMessage());
         return build(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler({ResourceNotFoundException.class, UploadedObjectNotFoundException.class})
+    public ResponseEntity<ApiErrorResponse> handleNotFound(RuntimeException ex) {
+        return build(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(UploadSessionExpiredException.class)
+    public ResponseEntity<ApiErrorResponse> handleExpired(UploadSessionExpiredException ex) {
+        return build(HttpStatus.GONE, "Gone", ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler({InvalidUploadStateException.class, DuplicateResourceException.class})
+    public ResponseEntity<ApiErrorResponse> handleConflictDomainErrors(RuntimeException ex) {
+        return build(HttpStatus.CONFLICT, "Conflict", ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(UploadVerificationException.class)
+    public ResponseEntity<ApiErrorResponse> handleVerificationFailure(UploadVerificationException ex) {
+        return build(HttpStatus.BAD_REQUEST, "Upload Verification Failed", ex.getMessage(), Map.of());
     }
 
     @ExceptionHandler(StorageQuotaExceededException.class)
@@ -75,11 +101,18 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Validation Failed", "Request validation failed", fieldErrors);
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, HttpMessageNotReadableException.class})
+    @ExceptionHandler({
+        IllegalArgumentException.class,
+        HttpMessageNotReadableException.class,
+        MethodArgumentTypeMismatchException.class
+    })
     public ResponseEntity<ApiErrorResponse> handleBadRequest(Exception ex) {
-        String message = ex instanceof HttpMessageNotReadableException
-                ? "Malformed or unreadable JSON request body"
-                : ex.getMessage();
+        String message = switch (ex) {
+            case HttpMessageNotReadableException ignored -> "Malformed or unreadable JSON request body";
+            case MethodArgumentTypeMismatchException mismatch ->
+                    "Invalid value for parameter '" + mismatch.getName() + "'";
+            default -> ex.getMessage();
+        };
         return build(HttpStatus.BAD_REQUEST, "Bad Request", message, Map.of());
     }
 

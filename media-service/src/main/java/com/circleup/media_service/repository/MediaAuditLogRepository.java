@@ -13,4 +13,6 @@ public interface MediaAuditLogRepository extends JpaRepository<MediaAuditLog, UU
     List<MediaAuditLog> findByGroupIdOrderByCreatedAtDesc(String groupId);
 
     List<MediaAuditLog> findByTargetTypeAndTargetIdOrderByCreatedAtDesc(String targetType, UUID targetId);
+
+    boolean existsByTargetTypeAndTargetIdAndAction(String targetType, UUID targetId, String action);
 }

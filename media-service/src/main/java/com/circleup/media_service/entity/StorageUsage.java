@@ -25,7 +25,7 @@ import java.util.UUID;
 )
 public class StorageUsage {
 
-    private static final long DEFAULT_QUOTA_LIMIT_BYTES = 1_073_741_824L;
+    public static final long DEFAULT_QUOTA_LIMIT_BYTES = 1_073_741_824L;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -129,5 +129,9 @@ public class StorageUsage {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }
