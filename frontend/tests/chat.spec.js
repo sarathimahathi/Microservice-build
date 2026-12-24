@@ -1,31 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { signup, keySetup } from "./encrypted-user";
 
-async function login(browser, user) {
-  const page = await browser.newPage();
-  page.on("response", (r) => {
-    if (r.status() >= 400 && r.url().includes("/api/chat/"))
-      console.log(r.status(), r.url());
-  });
-  await page.goto("/");
-  await page.locator("#username").fill(user);
-  await page.locator("#password").fill("CircleDemo47!");
-  const loaded = page.waitForRequest((r) => r.url().endsWith("/api/groups"));
-  await page.locator("#kc-login").click();
-  const authorization = await (await loaded).headerValue("authorization");
-  const headers = { authorization };
-  await expect(page.getByTitle("New private chat")).toBeVisible();
-  return { page, headers };
-}
-
 test("private chat over WebSocket, receipts, typing, media and isolation", async ({
   browser,
 }) => {
   async function encryptedUser() {
     const page = await (await browser.newContext()).newPage();
     const account = await signup(page);
-    const ws = await keySetup(page, account);
-    return { page, ws, ...account };
+    await keySetup(page);
+    return { page, ...account };
   }
   const a = await encryptedUser(),
     b = await encryptedUser();
@@ -43,6 +26,37 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   });
   await a.page.locator("aside .row").filter({ hasText: tag }).click();
   await b.page.locator("aside .row").filter({ hasText: tag }).click();
+  const groupText = "Group history " + Date.now();
+  await a.page.getByLabel("Message", { exact: true }).fill(groupText);
+  const missingKey = "**/api/chat/*/keys";
+  await a.page.route(missingKey, async (route) => {
+    const response = await route.fetch();
+    const people = await response.json();
+    people[0].publicKey = null;
+    people[0].name = "Test member";
+    await route.fulfill({ response, json: people });
+  });
+  await a.page.getByLabel("Send message").click();
+  await expect(
+    a.page.locator(".pendingMessage").getByLabel("Pending"),
+  ).toBeVisible();
+  await expect(
+    b.page.locator(".bubble").filter({ hasText: groupText }),
+  ).toHaveCount(0);
+  await expect(a.page.getByLabel("Message", { exact: true })).toHaveValue("");
+  await a.page.getByLabel("Message", { exact: true }).fill("Cancel this draft");
+  await a.page.getByLabel("Send message").click();
+  await a.page
+    .locator(".pendingMessage")
+    .filter({ hasText: "Cancel this draft" })
+    .getByText("Cancel send")
+    .click();
+  await expect(a.page.locator(".pendingMessage")).toHaveCount(1);
+  await a.page.unroute(missingKey);
+  await expect(a.page.locator(".pendingMessage")).toHaveCount(0);
+  await expect(
+    b.page.locator(".bubble").filter({ hasText: groupText }),
+  ).toBeVisible();
   await a.page.getByTitle("Group info").click();
   const created = a.page.waitForResponse((r) =>
     r.url().includes("/chat/direct/"),
@@ -80,7 +94,24 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   await b.page
     .locator("input[type=file]")
     .setInputFiles("public/circle-192.png");
+  const noDevice = "**/api/chat/*/claim";
+  let mediaUploads = 0;
+  await b.page.route("**/api/chat/*/media", async (route) => {
+    mediaUploads++;
+    const server = await route.fetch();
+    expect(server.ok()).toBeTruthy();
+    await route.abort("connectionreset");
+  });
+  await b.page.route(noDevice, (route) => route.fulfill({ status: 428 }));
   await b.page.getByLabel("Send message").click();
+  await expect(b.page.locator(".pendingMessage")).toContainText(
+    "circle-192.png",
+  );
+  await b.page.unroute(noDevice);
+  await expect(b.page.locator(".pendingMessage")).toHaveCount(0, {
+    timeout: 25000,
+  });
+  expect(mediaUploads).toBe(1);
   await a.page.locator(".chatFile").last().click();
   await expect(a.page.locator(".chatMedia img").last()).toBeVisible();
   const history = await (
@@ -112,7 +143,7 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   expect(replay.status()).toBe(400);
   expect(media.mime).toBe("application/octet-stream");
   expect(media.filename).toBe("attachment.pgp");
-  const c = await login(browser, "manager");
+  const c = await encryptedUser();
   for (const path of ["messages", "media/" + media.id]) {
     const r = await c.page.request.get(api + "chat/" + room + "/" + path, {
       headers: c.headers,
@@ -138,13 +169,47 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
     },
   );
   expect(unsupported.status()).toBe(415);
+  await b.page.getByTitle("Chat encryption").click();
+  await b.page.route("**/api/chat/backups/*", (route) =>
+    route.fulfill({ json: { envelope: "A".repeat(80) } }),
+  );
+  await b.page.getByText("Back up now").click();
+  await expect(b.page.getByText(/Incomplete backup/)).toBeVisible();
+  await b.page.unroute("**/api/chat/backups/*");
+  await b.page.getByText("Back up now").click();
+  await expect(b.page.getByText(/Backup complete\. 3 encrypted/)).toBeVisible();
+  const { createHash } = await import("node:crypto");
+  const hash = createHash("sha256").update(first.body).digest("hex");
+  const backupPath = api + "chat/backups/" + hash;
+  const saved = await (
+    await b.page.request.get(backupPath, { headers: b.headers })
+  ).json();
+  expect(saved.envelope).toMatch(/^[a-zA-Z0-9+/=]+$/);
+  expect(
+    await (await c.page.request.get(backupPath, { headers: c.headers })).json(),
+  ).toEqual({});
+  expect(
+    (
+      await c.page.request.post(api + "chat/backups", {
+        headers: c.headers,
+        data: { hash, envelope: saved.envelope },
+      })
+    ).status(),
+  ).toBe(403);
+  await b.page.getByText("Emergency recovery", { exact: true }).click();
+  await b.page.getByText("Show recovery code").click();
+  const code = await b.page.locator(".recoveryCode").innerText();
   const sameDevice = b.page.context();
   const reopened = await sameDevice.newPage();
   await b.page.close();
   const offline = "Offline " + tag;
+  await a.page.context().setOffline(true);
   await a.page.getByLabel("Message", { exact: true }).fill(offline);
   await a.page.getByLabel("Send message").click();
   const later = a.page.locator(".bubble").filter({ hasText: offline });
+  await expect(later.getByLabel("Pending")).toBeVisible();
+  await expect(later.getByLabel("Sent", { exact: true })).toHaveCount(0);
+  await a.page.context().setOffline(false);
   await expect(later.getByLabel("Sent", { exact: true })).toBeVisible();
   const back = { page: reopened };
   await back.page.goto("/");
@@ -158,17 +223,124 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   await fresh.locator("#username").fill(b.name);
   await fresh.locator("#password").fill(b.password);
   await fresh.locator("#kc-login").click();
-  await keySetup(fresh, b, false);
+  await fresh.getByTitle("Chat encryption").click();
+  const panel = fresh.locator(".overlay .keyPanel");
+  await panel.getByText("Emergency recovery", { exact: true }).click();
+  await panel.locator("input").fill(code);
+  await panel.getByText("Link device", { exact: true }).click();
+  await keySetup(fresh);
   await fresh.locator("aside .row").filter({ hasNotText: tag }).first().click();
-  await expect(
-    fresh.getByText(/Message key unavailable/).first(),
-  ).toBeVisible();
-  await expect(fresh.getByText(message, { exact: true })).toHaveCount(0);
+  await expect(fresh.getByText(message, { exact: true })).toBeVisible();
+  await expect(fresh.getByText(offline, { exact: true })).toBeVisible();
+  await fresh.locator(".chatFile").last().click();
+  await expect(fresh.locator(".chatMedia img").last()).toBeVisible();
   const next = "After enrollment " + Date.now();
   await a.page.getByLabel("Message", { exact: true }).fill(next);
   await a.page.getByLabel("Send message").click();
   await expect(fresh.getByText(next, { exact: true })).toBeVisible();
   await expect(back.page.getByText(next, { exact: true })).toBeVisible();
+  await fresh.locator("aside .row").filter({ hasText: tag }).click();
+  await expect(
+    fresh.locator(".bubble").filter({ hasText: groupText }),
+  ).toBeVisible();
+  // Keep only the virtual authenticator across a clean sign-in.
+  const cdp = await fresh.context().newCDPSession(fresh);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      ctap2Version: "ctap2_1",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      hasPrf: true,
+      hasHmacSecret: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await fresh.getByTitle("Chat encryption").click();
+  await fresh.getByText("Create backup passkey").click();
+  await expect(fresh.getByText("Passkey restore ready")).toBeVisible();
+  await expect(fresh.getByText(/Backup complete/)).toBeVisible();
+  const endpoint = api + "chat/restore-passkeys";
+  const entries = await (
+    await fresh.request.get(endpoint, { headers: b.headers })
+  ).json();
+  expect(entries).toHaveLength(1);
+  expect(Object.keys(entries[0]).sort()).toEqual([
+    "credential",
+    "envelope",
+    "signature",
+  ]);
+  expect(JSON.stringify(entries).includes(code)).toBe(false);
+  expect(
+    await (await fresh.request.get(endpoint, { headers: c.headers })).json(),
+  ).toEqual([]);
+  const origin = new URL(fresh.url()).origin;
+  await fresh.goto("about:blank");
+  await cdp.send("Storage.clearDataForOrigin", {
+    origin,
+    storageTypes: "indexeddb,local_storage",
+  });
+  await fresh.context().clearCookies();
+  await fresh.goto("/");
+  await fresh.locator("#username").fill(b.name);
+  await fresh.locator("#password").fill(b.password);
+  await fresh.locator("#kc-login").click();
+  await keySetup(fresh);
+  await fresh.locator("aside .row").filter({ hasNotText: tag }).first().click();
+  await expect(fresh.getByText(message, { exact: true })).toBeVisible();
+  await fresh.locator(".chatFile").last().click();
+  await expect(fresh.locator(".chatMedia img").last()).toBeVisible();
+  await fresh.locator("aside .row").filter({ hasText: tag }).click();
+  await expect(
+    fresh.locator(".bubble").filter({ hasText: groupText }),
+  ).toBeVisible();
+  // A changed envelope must not trigger a credential prompt or unlock chat.
+  await fresh.goto("about:blank");
+  await cdp.send("Storage.clearDataForOrigin", {
+    origin,
+    storageTypes: "indexeddb,local_storage",
+  });
+  let prompted = false;
+  cdp.on("WebAuthn.credentialAsserted", () => {
+    prompted = true;
+  });
+  await fresh.route("**/api/chat/restore-passkeys", (route) =>
+    route.fulfill({
+      json: [{ ...entries[0], envelope: "A".repeat(108) }],
+    }),
+  );
+  await fresh.goto("/");
+  await expect(fresh.getByTitle("Chat encryption")).toContainText(
+    "Link device",
+  );
+  expect(prompted).toBe(false);
+  await fresh.getByTitle("Chat encryption").click();
+  await panel.getByText("Emergency recovery", { exact: true }).click();
+  await panel.locator("input").fill(code);
+  await panel.getByText("Link device", { exact: true }).click();
+  await keySetup(fresh);
   await fresh.close();
-  await Promise.all([a, back, c].map((x) => x.page.close()));
+  const receiver = await back.page.context().newPage();
+  await back.page.close();
+  const afterClose = "Sent before closing " + Date.now();
+  await a.page.getByLabel("Message", { exact: true }).fill(afterClose);
+  await a.page.getByLabel("Send message").click();
+  await expect(
+    a.page
+      .locator(".bubble")
+      .filter({ hasText: afterClose })
+      .getByLabel("Sent", { exact: true }),
+  ).toBeVisible();
+  await a.page.close();
+  await receiver.goto("/");
+  await keySetup(receiver);
+  await receiver.locator("aside .row").filter({ hasText: afterClose }).click();
+  await expect(
+    receiver.locator(".bubble").filter({ hasText: afterClose }),
+  ).toHaveCount(1);
+  await receiver.close();
+  await c.page.close();
 });

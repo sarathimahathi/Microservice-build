@@ -55,7 +55,11 @@ public class Prekeys {
     @PostMapping("/{room}/claim")
     @Transactional
     public List<Key> claim(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room) {
-        String uid=store.user(jwt);
+        return claimFor(store.user(jwt),room);
+    }
+
+    @Transactional
+    public List<Key> claimFor(String uid,UUID room) {
         List<Key> result=new ArrayList<>();
         var people=store.audience(room,uid).stream().map(ChatStore.Person::uid).sorted().toList();
         for(String person:people){

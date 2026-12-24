@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { LockKeyhole } from "lucide-react";
-import { identity, unlock, contacts } from "./secure";
+import { backupChats, recoveryCode, contacts, setupPasskey } from "./secure";
 import { GroupTools } from "./Tools";
 import type { Group } from "./api";
 import { Paperclip, MapPin } from "lucide-react";
@@ -41,86 +41,199 @@ export function LockedLocation({ g }: { g: Group }) {
   );
 }
 
-export function Unlock({ done }: { done: () => void }) {
-  const [keys, setKeys] = useState<Awaited<ReturnType<typeof identity>>>();
-  const [error, warn] = useState("");
-  const [busy, working] = useState(false);
-  useEffect(() => {
-    identity()
-      .then(setKeys)
-      .catch(() => warn("Cannot reach Chat. Reload to try again."));
-  }, []);
-  const setup = keys && !keys.protectedKey;
+export function EncryptionInfo({
+  linked,
+  onLinked,
+}: {
+  linked?: boolean;
+  onLinked: () => void;
+}) {
+  const [legacy, askLegacy] = useState(false);
+  const [setupStatus, setSetupStatus] = useState("");
+  async function setup(passphrase?: string) {
+    setRunning(true);
+    setSetupStatus("");
+    try {
+      if (!passphrase && !(await recoveryCode())) {
+        askLegacy(true);
+        return;
+      }
+      const synced = await setupPasskey(passphrase);
+      askLegacy(false);
+      onLinked();
+      setSetupStatus(
+        synced
+          ? "Passkey saved. Use the same synced passkey on your next device."
+          : "Passkey saved, but sync is unconfirmed. Check your password manager or add a synced passkey before switching devices.",
+      );
+      await backup();
+    } catch (e) {
+      setSetupStatus(
+        e instanceof Error && e.message.includes("PRF support")
+          ? e.message
+          : "Passkey setup did not finish. Check your provider supports synced passkeys with PRF and try again.",
+      );
+    } finally {
+      setRunning(false);
+    }
+  }
+  const [code, show] = useState<string | null>();
+  const [running, setRunning] = useState(false);
+  const [status, setStatus] = useState("");
+  async function backup() {
+    setRunning(true);
+    setStatus("Checking conversations… Keep this page open.");
+    try {
+      const { checked, unavailable, failed } = await backupChats();
+      setStatus(
+        unavailable || failed
+          ? `Incomplete backup. ${unavailable} messages unavailable, ${failed} backups unverified. Try again on the original device.`
+          : `Backup complete. ${checked} encrypted messages checked.`,
+      );
+    } catch {
+      setStatus("Backup interrupted. Check your connection and try again.");
+    } finally {
+      setRunning(false);
+    }
+  }
+  return (
+    <>
+      <p>
+        New messages and attachments are end-to-end encrypted automatically.
+        Only participating devices can read them. Location sharing is separate.
+      </p>
+      <p>
+        This browser remembers your keys after sign-in. Only use a trusted
+        browser. Clearing site data removes local keys for any messages still
+        awaiting backup.
+      </p>
+      <h3>
+        {linked ? "Passkey restore ready" : "Automatic restore with a passkey"}
+      </h3>
+      <p>
+        Save a passkey in a synced password manager that supports PRF. After
+        sign-in on a new device, verify with your fingerprint, face or PIN to
+        restore chats.
+      </p>
+      {legacy ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = String(new FormData(e.currentTarget).get("legacy"));
+            e.currentTarget.reset();
+            void setup(value);
+          }}
+        >
+          <input
+            required
+            type="password"
+            name="legacy"
+            autoComplete="off"
+            placeholder="Original chat passphrase"
+            aria-label="Original chat passphrase"
+          />
+          <button disabled={running}>Confirm and create passkey</button>
+        </form>
+      ) : (
+        <button disabled={running} onClick={() => setup()}>
+          {linked ? "Add another passkey" : "Create backup passkey"}
+        </button>
+      )}
+      {setupStatus && <p role="status">{setupStatus}</p>}
+      <h3>Encrypted backup</h3>
+      <p>
+        Messages and media are backed up as this browser decrypts them. Before
+        switching devices, check that backup completed. Keep your recovery code
+        private for emergencies.
+      </p>
+      <button disabled={running} onClick={backup}>
+        {running ? "Backing up…" : "Back up now"}
+      </button>
+      {status && <p role="status">{status}</p>}
+      <details
+        onToggle={(e) => {
+          if (!e.currentTarget.open) show(undefined);
+        }}
+      >
+        <summary>Emergency recovery</summary>
+        {code === undefined ? (
+          <button
+            onClick={async () => {
+              try {
+                show(await recoveryCode());
+              } catch {
+                show("Unable to read the code on this device.");
+              }
+            }}
+          >
+            Show recovery code
+          </button>
+        ) : code ? (
+          <code className="recoveryCode">{code}</code>
+        ) : (
+          <p>
+            This account uses your original chat passphrase instead of a
+            recovery code.
+          </p>
+        )}
+      </details>
+    </>
+  );
+}
+
+export function Recovery({
+  link,
+  error,
+  busy,
+}: {
+  link: (code?: string) => void;
+  error: string;
+  busy: boolean;
+}) {
   return (
     <div className="keyPanel">
       <form
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          if (!keys || busy) return;
-          const data = new FormData(e.currentTarget);
-          const pass = String(data.get("pass"));
-          if (setup && pass !== data.get("confirm")) {
-            warn("Passphrases do not match");
-            return;
-          }
-          working(true);
-          try {
-            await unlock(pass, keys);
-            done();
-          } catch (err) {
-            warn(
-              setup
-                ? (err as Error).message
-                : "Cannot unlock. Check your chat passphrase and fingerprint.",
-            );
-            working(false);
-          }
+          link(String(new FormData(e.currentTarget).get("code")));
         }}
       >
-        <LockKeyhole size={26} />
-        <h2>{setup ? "Set up encrypted chat" : "Unlock encrypted chat"}</h2>
+        <LockKeyhole size={24} />
+        <h2>Link this device</h2>
         <p>
-          {setup
-            ? "Choose a separate passphrase of at least 16 characters. Save it securely. You’ll need it on every device and it cannot be reset."
-            : "Enter your chat passphrase on this device. It stays in this tab."}
+          Use the synced passkey you saved on your original device. This browser
+          will remember your keys and restore messages and media as you open
+          chats.
         </p>
-        <p>New messages use one-time keys. Only devices enrolled when a message was sent can open it. Clearing site data removes this device’s history keys.</p>
-        {keys && (
-          <>
-            <input
-              type="password"
-              name="pass"
-              aria-label="Chat passphrase"
-              placeholder="Chat passphrase"
-              minLength={16}
-              required
-              autoComplete={setup ? "new-password" : "current-password"}
-            />
-            {setup && (
-              <input
-                type="password"
-                name="confirm"
-                aria-label="Confirm chat passphrase"
-                placeholder="Confirm chat passphrase"
-                required
-                autoComplete="new-password"
-              />
-            )}
-            <button disabled={busy} className="primary">
-              {busy
-                ? "Opening…"
-                : setup
-                  ? "Enable encrypted chat"
-                  : "Unlock chat"}
-            </button>
-          </>
-        )}
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() => link()}
+        >
+          Restore with passkey
+        </button>
         {error && <p role="alert">{error}</p>}
+        <details>
+          <summary>Emergency recovery</summary>
+          <p>
+            Use your recovery code or original chat passphrase if the passkey is
+            unavailable.
+          </p>
+          <input
+            type="password"
+            required
+            autoComplete="off"
+            name="code"
+            aria-label="Recovery code or passphrase"
+            placeholder="Recovery code or passphrase"
+          />
+          <button disabled={busy}>{busy ? "Linking…" : "Link device"}</button>
+        </details>
       </form>
     </div>
   );
 }
-
 export function Fingerprints({ room }: { room: string }) {
   const [rows, display] = useState<string[]>([]);
   return (

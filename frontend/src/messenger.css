@@ -359,6 +359,10 @@ article > header .avatar {
 }
 .app .chatWarning {
   width: auto;
+  max-width: min(420px, calc(100% - 16px));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
   height: auto;
   padding: 8px 14px;
 }
@@ -478,6 +482,8 @@ article > header .avatar {
 .chatCount { margin-left:auto; background:#08775d; color:white; padding:3px 7px; font-size:12px; border-radius:16px }
 .receipt { margin-left:5px; font-weight:bold; letter-spacing:-2px; padding-right:2px; color:#566966 }
 .receipt.seen { color:#0073c7 }
+.pendingClock {display:inline-flex;vertical-align:middle;letter-spacing:normal}
+.pendingClock svg {width:14px;height:14px}
 .app footer .threadNotice { position:absolute; bottom:calc(100% + 6px); left:10px; max-width:90%; background:white; color:#006a54; padding:6px 12px; border-radius:14px; box-shadow:0 2px 8px #0002; font-size:13px; overflow-wrap:anywhere }
 .app .threadNotice button,.app .chatFile { width:auto; height:auto; color:#006650; background:#ffffff85; border-radius:8px; padding:6px; overflow-wrap:anywhere; text-align:left }
 .chatMedia { display:grid; gap:6px; max-width:min(310px,60vw) }
@@ -493,4 +499,9 @@ article > header .avatar {
 .keyPanel input {min-width:0; border:1px solid #b7cac5; border-radius:8px; padding:10px}
 .keyPanel button.primary {width:auto; padding:10px; background:#05645b; color:white}
 .keyPanel svg {color:#05645b}
-.legacy {display:block; font-size:11px; color:#665326}
+.app aside .privacyNotice {display:flex;align-items:center;justify-content:center;gap:7px;width:calc(100% - 32px);height:auto;margin:0 16px 10px;padding:8px 10px;border-radius:10px;background:#e6f6ef;color:#09644f;font-size:13px;font-weight:550}
+.app aside .privacyNotice:hover {background:#d6eee4}
+.app .privacyThread {font-size:12px;line-height:1.45;text-align:center;max-width:95%;color:#305b50}
+.recoveryCode {display:block;overflow-wrap:anywhere;user-select:all;padding:12px;background:#eef6f4}
+.pendingMessage small {display:block;margin-top:5px;font-size:12px;color:#305b50}
+.app .pendingMessage button {display:block;width:auto;height:auto;padding:5px 0;color:#075349;font-size:12px;text-decoration:underline}

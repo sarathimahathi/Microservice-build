@@ -4,18 +4,9 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 const origin = "https://circle.localhost";
 const browser = await chromium.launch({ channel: "msedge" });
-const passphrases = new Map();
+
 const nodes = new Map();
-async function unlock(page, create) {
-  if (create) passphrases.set(page, randomUUID());
-  const phrase = passphrases.get(page);
-  await page.getByLabel("Chat passphrase", { exact: true }).fill(phrase);
-  if (create) await page.getByLabel("Confirm chat passphrase").fill(phrase);
-  await page
-    .getByRole("button", {
-      name: create ? "Enable encrypted chat" : "Unlock chat",
-    })
-    .click();
+async function waitForChat(page) {
   await expect(page.getByPlaceholder("Type a message")).toBeVisible({
     timeout: 20000,
   });
@@ -70,8 +61,8 @@ try {
   await member.goto(invite);
   await member.locator("section form button").click();
   await expect(member.locator("article strong")).toHaveText(name);
-  await unlock(page, true);
-  await unlock(member, true);
+  await waitForChat(page);
+  await waitForChat(member);
   await expect.poll(() => nodes.size).toBe(2);
   for (
     let retry = 0;
@@ -80,7 +71,7 @@ try {
   ) {
     nodes.delete(member);
     await member.reload();
-    await unlock(member, false);
+    await waitForChat(member);
     await expect.poll(() => nodes.size).toBe(2);
   }
   console.log("Chat instances", ...nodes.values());
@@ -120,7 +111,7 @@ try {
     timeout: 30000,
   });
   await member.reload();
-  await unlock(member, false);
+  await waitForChat(member);
   await member.locator("aside .row").filter({ hasNotText: name }).click();
   await expect(member.getByText(privateText, { exact: true })).toBeVisible();
   await page.locator("aside .row").filter({ hasText: name }).click();

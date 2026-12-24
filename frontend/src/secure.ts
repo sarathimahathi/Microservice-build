@@ -1,11 +1,28 @@
 import * as pgp from "openpgp";
-import { api, me } from "./api";
+import { api, me, DeviceKeysPending } from "./api";
 import type { Message } from "./realtime";
 import { scan } from "./scan";
-import { claim, enroll, openOnce } from "./deviceKeys";
+import {
+  createRestorePasskey,
+  linkedPasskeys,
+  recoverWithPasskey,
+} from "./passkeys";
+import {
+  claim,
+  pinFingerprint,
+  useWorkerIdentity,
+  type Slot,
+  enroll,
+  openOnce,
+  prepareDevice,
+  prepareBackup,
+  checkBackup,
+  credential,
+  saveCredential,
+} from "./deviceKeys";
 
 type Identity = { publicKey: string | null; protectedKey: string | null };
-type Contact = { uid: string; name: string; publicKey: string | null };
+export type Contact = { uid: string; name: string; publicKey: string | null };
 let secret: pgp.PrivateKey | undefined;
 const peers = new Map<string, pgp.Key>();
 const config = { maxDecompressedMessageSize: 10 * 1024 * 1024 };
@@ -20,43 +37,142 @@ async function remember(uid: string, armoredKey: string) {
   const key = await pgp.readKey({ armoredKey });
   if (key.isPrivate() || !key.getUserIDs().includes(uid))
     throw Error("Invalid chat identity");
-  const pin = "circle-key:" + me.uid + ":" + uid;
-  const previous = localStorage.getItem(pin);
-  if (previous && previous !== key.getFingerprint())
-    throw Error("Chat fingerprint changed. Verify with your contact.");
-  localStorage.setItem(pin, key.getFingerprint());
+  await pinFingerprint(uid, key.getFingerprint());
   peers.set(uid, key);
   return key;
 }
 
-export async function unlock(passphrase: string, existing: Identity) {
-  let { publicKey, protectedKey } = existing;
-  if (!protectedKey) {
-    if (passphrase.length < 16) throw Error("Use at least 16 characters");
-    const pair = await pgp.generateKey({
-      type: "ecc",
-      curve: "curve25519Legacy",
-      userIDs: [{ name: me.uid }],
-      passphrase,
-    });
-    protectedKey = pair.privateKey;
-    publicKey = pair.publicKey;
-    await api("chat/identity", "POST", { publicKey, protectedKey });
-  }
-  const locked = await pgp.readPrivateKey({ armoredKey: protectedKey });
-  const opened = await pgp.decryptKey({ privateKey: locked, passphrase });
+export async function startEncryption(input?: string) {
+  if (!navigator.locks)
+    throw Error("Encrypted chat requires HTTPS or localhost.");
+  return navigator.locks.request("circle-login:" + me.uid, async () => {
+    await prepareDevice();
+    let { publicKey, protectedKey } = await identity();
+    if (!protectedKey && !publicKey) {
+      if (input || localStorage.getItem("circle-key:" + me.uid + ":" + me.uid))
+        throw Error("Missing account identity");
+      const passphrase =
+        "CU-" +
+        Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) =>
+          v.toString(16).padStart(2, "0"),
+        ).join("");
+      const pair = await pgp.generateKey({
+        type: "ecc",
+        curve: "curve25519Legacy",
+        userIDs: [{ name: me.uid }],
+        passphrase,
+      });
+      protectedKey = pair.privateKey;
+      publicKey = pair.publicKey;
+      // Persist before publishing so an interrupted response cannot strand the account.
+      const key = await pgp.readKey({ armoredKey: publicKey });
+      await saveCredential(key.getFingerprint(), passphrase);
+      await api("chat/identity", "POST", { publicKey, protectedKey });
+    }
+    if (!publicKey || !protectedKey) throw Error("Incomplete identity");
+    const accountKey = await remember(me.uid, publicKey);
+    const fingerprint = accountKey.getFingerprint();
+    const local = input ? undefined : await credential(fingerprint);
+    if (!local && !input) {
+      // Cancellation, missing sync and unsupported platforms leave emergency linking available.
+      input = await recoverWithPasskey(accountKey).catch(() => undefined);
+    }
+    if (!local && !input) return false;
+    const opened = local?.startsWith("-----BEGIN PGP PRIVATE KEY BLOCK-----")
+      ? await pgp.readPrivateKey({ armoredKey: local })
+      : await pgp.decryptKey({
+          privateKey: await pgp.readPrivateKey({ armoredKey: protectedKey }),
+          passphrase: input || local!,
+        });
+    if (fingerprint !== opened.getFingerprint() || !opened.isDecrypted())
+      throw Error("Chat key mismatch");
+    const legacyCache = local?.startsWith(
+      "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+    );
+    if (
+      !(await prepareBackup(
+        fingerprint,
+        input || (legacyCache ? undefined : local),
+      ))
+    )
+      return false;
+    if (input) {
+      // Cache the unlocked identity under the device vault, never the user's original passphrase.
+      await saveCredential(
+        fingerprint,
+        /^CU-[0-9a-f]{48}$/.test(input) ? input : opened.armor(),
+      );
+    }
+    await enroll(opened);
+    secret = opened;
+    deliveryIdentity = { fingerprint, protectedKey };
+    return true;
+  });
+}
+
+export let deliveryIdentity:
+  { fingerprint: string; protectedKey: string } | undefined;
+export async function unlockDelivery({
+  fingerprint,
+  protectedKey,
+}: NonNullable<typeof deliveryIdentity>) {
+  const local = await credential(fingerprint);
+  if (!local) throw Error("No linked device");
+  const key = local.startsWith("-----BEGIN PGP PRIVATE KEY BLOCK-----")
+    ? await pgp.readPrivateKey({ armoredKey: local })
+    : await pgp.decryptKey({
+        privateKey: await pgp.readPrivateKey({ armoredKey: protectedKey }),
+        passphrase: local,
+      });
   if (
-    !publicKey ||
-    (await remember(me.uid, publicKey)).getFingerprint() !==
-      opened.getFingerprint()
+    !key.isDecrypted() ||
+    key.getFingerprint() !== fingerprint ||
+    !key.getUserIDs().includes(me.uid)
   )
-    throw Error("Chat key mismatch");
-  await enroll(opened);
-  secret = opened;
+    throw Error("Wrong outbox identity");
+  await pinFingerprint(me.uid, fingerprint);
+  secret = key;
+  useWorkerIdentity(key);
+}
+export function lockDelivery() {
+  secret = undefined;
+  useWorkerIdentity();
+  peers.clear();
+}
+
+export async function hasRestorePasskey() {
+  if (!secret) throw Error("Device not linked");
+  return (await linkedPasskeys(secret.toPublic())).length > 0;
+}
+
+export async function setupPasskey(legacy?: string) {
+  if (!secret) throw Error("Device not linked");
+  const code = await recoveryCode();
+  if (!code) {
+    if (!legacy) throw Error("Enter your original chat passphrase.");
+    const { protectedKey } = await identity();
+    if (!protectedKey) throw Error("Missing account key");
+    const opened = await pgp.decryptKey({
+      privateKey: await pgp.readPrivateKey({ armoredKey: protectedKey }),
+      passphrase: legacy,
+    });
+    if (opened.getFingerprint() !== secret.getFingerprint())
+      throw Error("Account key mismatch");
+  }
+  return createRestorePasskey(secret, code || legacy!);
+}
+
+export async function recoveryCode() {
+  if (!secret) throw Error("Device not linked");
+  const stored = await credential(secret.getFingerprint());
+  return stored?.startsWith("CU-") ? stored : null;
 }
 
 export async function contacts(room: string) {
   const rows = await api<Contact[]>("chat/" + room + "/keys");
+  return verifyContacts(rows);
+}
+export function verifyContacts(rows: Contact[]) {
   return Promise.all(
     rows.map(async (row) => ({
       ...row,
@@ -74,15 +190,13 @@ async function digest(bytes: Uint8Array) {
   ).join("");
 }
 
-export async function seal(room: string, body: string, file?: File) {
-  if (!secret) throw Error("Unlock encrypted chat first");
-  const people = await contacts(room);
-  const missing = people.filter((p) => !p.key);
-  if (missing.length)
-    throw Error(
-      "Waiting for encrypted chat setup: " +
-        missing.map((p) => p.name).join(", "),
-    );
+export async function prepareMessage(
+  room: string,
+  people: { uid: string }[],
+  body: string,
+  file?: File,
+) {
+  if (!secret) throw Error("Chat encryption is not ready yet.");
   const roster = people
     .map((p) => p.uid)
     .sort()
@@ -111,7 +225,29 @@ export async function seal(room: string, body: string, file?: File) {
       type: "application/octet-stream",
     });
   }
-  const { keys: encryptionKeys, ids } = await claim(room, people);
+  return { draft: { room, roster, body, media }, attachment };
+}
+
+export type Draft = Awaited<ReturnType<typeof prepareMessage>>["draft"];
+export class AudienceChanged extends Error {}
+export async function seal(
+  draft: Draft,
+  people: Awaited<ReturnType<typeof contacts>>,
+  slots?: Slot[],
+) {
+  if (!secret) throw Error("Chat encryption is not ready yet.");
+  const { room, roster, body, media } = draft;
+  if (
+    people
+      .map((p) => p.uid)
+      .sort()
+      .join(",") !== roster
+  )
+    throw new AudienceChanged(
+      "Members changed. Review the chat before sending again.",
+    );
+  if (people.some((p) => !p.key)) throw new DeviceKeysPending();
+  const { keys: encryptionKeys, ids } = await claim(room, people, slots);
   const text = JSON.stringify({
     ids,
     room,
@@ -129,7 +265,7 @@ export async function seal(room: string, body: string, file?: File) {
   const payload = "cu2:" + roster + ":" + ids + ":" + encrypted;
   if (payload.length > 131072)
     throw Error("Too many recipients for this message");
-  return { payload, attachment };
+  return payload;
 }
 
 async function author(m: Message) {
@@ -201,6 +337,43 @@ export async function reveal(m: Message): Promise<Message> {
       body: "Message key unavailable on this device or verification failed",
     };
   }
+}
+
+export async function backupChats() {
+  const lists = await Promise.all(
+    ["groups", "groups/archived", "chat/direct"].map((path) =>
+      api<{ id: string }[]>(path),
+    ),
+  );
+  const rooms = new Set(lists.flat().map((room) => room.id));
+  let unavailable = 0;
+  let failed = 0;
+  let checked = 0;
+  for (const room of rooms) {
+    let before = "";
+    while (true) {
+      const page = await api<Message[]>("chat/" + room + "/messages" + before);
+      for (const m of page) {
+        if (
+          !m.body.startsWith("cu2:") ||
+          !m.body.split(":", 2)[1].split(",").includes(me.uid)
+        )
+          continue;
+        checked++;
+        if ((await reveal(m)).unavailable) unavailable++;
+        else {
+          try {
+            await checkBackup(await digest(new TextEncoder().encode(m.body)));
+          } catch {
+            failed++;
+          }
+        }
+      }
+      if (page.length < 50) break;
+      before = "?before=" + Math.min(...page.map((m) => m.id));
+    }
+  }
+  return { checked, unavailable, failed };
 }
 
 export async function verifiedBlob(m: Message, blob: Blob) {

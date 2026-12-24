@@ -20,14 +20,14 @@ export type Group = {
   rules?: Rules;
 };
 export const me = { uid: "me", name: "You" };
-const auth = new Keycloak({
+let auth: Keycloak;
+export async function login() {
+  auth = new Keycloak({
   url:
     location.protocol === "https:" ? location.origin : "http://localhost:8180",
   realm: "circle",
   clientId: "circle-web",
-});
-
-export async function login() {
+  });
   if (
     !(await auth.init({
       onLoad: "login-required",
@@ -52,9 +52,14 @@ export async function startBackground(group: string, until: number) {
   await auth.updateToken(30);
   nativeMessage({ type: "start", group, until, token: auth.token });
 }
-export function logout() {
+let stopDelivery: (()=>Promise<void>)|undefined;
+export function onLogout(stop:()=>Promise<void>) { stopDelivery=stop; }
+export async function logout() {
+  await stopDelivery?.();
   return auth.logout({ redirectUri: location.origin + "/" });
 }
+
+export class DeviceKeysPending extends Error {}
 
 export async function api<T>(
   path: string,
@@ -72,13 +77,15 @@ export async function api<T>(
     },
     body: body instanceof FormData ? body : JSON.stringify(body),
   });
+  if (response.status === 428 && path.endsWith("/claim"))
+    throw new DeviceKeysPending();
   if (!response.ok)
     throw Error(
       (
         {
           403: "Access denied or feature disabled",
           409: path==="chat/identity"?"Chat keys already exist. Reload to unlock.":"Group is full",
-          428: path.endsWith("/claim") ? "A participant needs to unlock Chat to refresh their device keys." : "Registration required",
+          428: "Registration required",
           404: "Invite not found",
           400: "Check your input",
           413: "Files must be 8 MB or smaller",

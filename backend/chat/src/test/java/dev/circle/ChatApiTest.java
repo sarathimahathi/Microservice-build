@@ -11,6 +11,6 @@ class ChatApiTest {
         for (var file:new MockMultipartFile[]{
             new MockMultipartFile("file","photo.png","image/png",new byte[]{1,2}),
             new MockMultipartFile("file","attachment.pgp","application/octet-stream",new byte[0])})
-            assertEquals(415,assertThrows(ResponseStatusException.class,()->api.upload(null,null,file,"")).getStatusCode().value());
+            assertEquals(415,assertThrows(ResponseStatusException.class,()->api.upload(null,null,file,"",null)).getStatusCode().value());
     }
 }

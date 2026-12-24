@@ -102,6 +102,19 @@ services:
     volumes: ["./backend/chat/init.sh:/init-chat.sh:ro"]
     command: ["sh", "/init-chat.sh"]
   chat: &chat
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8086
+          printf 'GET /actuator/health HTTP/1.0\r\n\r\n' >&3
+          head -1 <&3 | grep -q ' 200 '
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 20s
     build:
       context: backend
       args: {SERVICE: chat}
@@ -114,7 +127,11 @@ services:
   chat2: *chat
   gateway:
     image: apache/apisix:3.12.0-debian
-    depends_on: [groups, location, chat, chat2]
+    depends_on:
+      groups: {condition: service_started}
+      location: {condition: service_started}
+      chat: {condition: service_healthy}
+      chat2: {condition: service_healthy}
     ports: ["127.0.0.1:9080:9080"]
     volumes:
       - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro

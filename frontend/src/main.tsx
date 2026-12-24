@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowLeft,
+  LockKeyhole,
   EllipsisVertical,
   Archive,
   Phone,
@@ -24,8 +25,15 @@ import { api, login, logout, me, type Group } from "./api";
 import { Management, Registration, Actions, Inbox } from "./Management";
 import { Wallpaper } from "./Wallpaper";
 import { connect, subscribe } from "./realtime";
+import { startOutbox } from "./outbox";
 import { Chat } from "./Chat";
-import { Unlock, Fingerprints, LockedLocation } from "./Unlock";
+import {
+  Recovery,
+  EncryptionInfo,
+  Fingerprints,
+  LockedLocation,
+} from "./Unlock";
+import { startEncryption, hasRestorePasskey } from "./secure";
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
@@ -46,6 +54,41 @@ function Avatar({ g }: { g: Group }) {
 }
 function App() {
   const [ready, unlocked] = useState(false);
+  const [registered, setRegistered] = useState(false);
+  const [linkNeeded, requireLink] = useState(false);
+  const [keyError, keyWarning] = useState("");
+  const [busy, working] = useState(false);
+  const [passkey, setPasskey] = useState<boolean>();
+  async function prepare(code?: string) {
+    if (busy) return;
+    working(true);
+    keyWarning("");
+    try {
+      const ok = await startEncryption(code);
+      requireLink(!ok);
+      unlocked(ok);
+      if (ok)
+        void hasRestorePasskey()
+          .then(setPasskey)
+          .catch(() => {});
+      else if (!code)
+        keyWarning(
+          "No passkey restored your chats. Retry with a synced passkey or use emergency recovery.",
+        );
+      if (ok) open((old) => (old === "Link device" ? "" : old));
+    } catch {
+      keyWarning(
+        code
+          ? "Could not link this device. Check your code or passphrase."
+          : "Encrypted chat unavailable. Check the connection and browser storage.",
+      );
+    } finally {
+      working(false);
+    }
+  }
+  useEffect(() => {
+    if (registered) void prepare();
+  }, [registered]);
   const [notice, show] = useState("");
   const [filter, filterBy] = useState("All");
   const [menu, more] = useState(false);
@@ -151,7 +194,9 @@ function App() {
     loadDirect().catch(() => {});
     counts();
     const disconnect = connect();
+    const stopOutbox = startOutbox();
     return () => {
+      stopOutbox();
       stop();
       disconnect();
       clearTimeout(timer);
@@ -200,6 +245,7 @@ function App() {
   async function load() {
     const list = await api<Group[]>("groups");
     setGroups(list);
+    setRegistered(true);
     if (
       !directIds.current.has(current.current) &&
       !list.some((item) => item.id === current.current)
@@ -217,15 +263,20 @@ function App() {
     load().catch((e) =>
       e.message === "Registration required" ? need(true) : warn(e.message),
     );
-    const timer = setInterval(
-      () =>
-        load().catch((e) => {
-          setGroups([]);
-          warn(e.message);
-        }),
-      10000,
-    );
-    return () => clearInterval(timer);
+    function refreshGroups() {
+      if (!navigator.onLine) return;
+      void load().catch((e) => {
+        if (e instanceof TypeError || !navigator.onLine) return;
+        setGroups([]);
+        warn(e.message);
+      });
+    }
+    const timer = setInterval(refreshGroups, 10000);
+    window.addEventListener("online", refreshGroups);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", refreshGroups);
+    };
   }, []);
   async function submit(form: FormData) {
     const group = await api<Group>(
@@ -315,14 +366,6 @@ function App() {
         <Inbox reload={load} />
         <header>
           <h1>Chats</h1>
-          {!ready && (
-            <button
-              title="Chat encryption"
-              onClick={() => open("Chat encryption")}
-            >
-              🔒
-            </button>
-          )}
           <button
             title="New private chat"
             onClick={() => open("New private chat")}
@@ -363,6 +406,27 @@ function App() {
             <MessageSquarePlus />
           </button>
         </header>
+        <button
+          className="privacyNotice"
+          title="Chat encryption"
+          disabled={!ready && !linkNeeded && !keyError}
+          onClick={() =>
+            ready
+              ? open("Chat encryption")
+              : linkNeeded
+                ? open("Link device")
+                : prepare()
+          }
+        >
+          <LockKeyhole size={15} />
+          {ready
+            ? "End-to-end encrypted"
+            : linkNeeded
+              ? "End-to-end encrypted · Link device"
+              : keyError
+                ? "Encryption unavailable · Retry"
+                : "Preparing end-to-end encryption…"}
+        </button>
         <div className="search">
           <Search size={18} />
           <input
@@ -490,7 +554,17 @@ function App() {
           </header>
           {!ready ? (
             <>
-              <Unlock done={() => unlocked(true)} />
+              {linkNeeded ? (
+                <Recovery link={prepare} error={keyError} busy={busy} />
+              ) : (
+                <div className="keyPanel">
+                  {keyError ? (
+                    <button onClick={() => prepare()}>{keyError} Retry</button>
+                  ) : (
+                    <p>Preparing end-to-end encryption…</p>
+                  )}
+                </div>
+              )}
               {!g.direct && <LockedLocation g={g} key={g.id} />}
             </>
           ) : (
@@ -524,12 +598,12 @@ function App() {
               </button>
             </header>
             {panel === "Chat encryption" ? (
-              <Unlock
-                done={() => {
-                  unlocked(true);
-                  open("");
-                }}
+              <EncryptionInfo
+                linked={passkey}
+                onLinked={() => setPasskey(true)}
               />
+            ) : panel === "Link device" ? (
+              <Recovery link={prepare} error={keyError} busy={busy} />
             ) : panel === "New private chat" ? (
               <>
                 <p>Choose someone from a shared group.</p>

@@ -36,7 +36,11 @@ class Identities {
 
     @GetMapping("/{room}/keys")
     List<Contact> keys(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room) {
-        store.audience(room,store.user(jwt));
+        return keysFor(store.user(jwt),room);
+    }
+
+    List<Contact> keysFor(String uid,UUID room) {
+        store.audience(room,uid);
         return db.sql("""
             SELECT p.uid,p.name,i.public_key FROM participants t JOIN public.profiles p ON t.uid=p.uid
             LEFT JOIN identities i ON i.uid=p.uid WHERE t.room=? AND NOT p.blocked ORDER BY p.uid

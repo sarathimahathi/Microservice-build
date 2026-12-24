@@ -113,6 +113,7 @@ public class ChatSocket extends TextWebSocketHandler implements WebSocketConfigu
         });
     }
     ChatStore.Message publish(ChatStore.Dispatch result) {
+        if(result.audience().isEmpty()) return result.message();
         push(result.audience().stream().map(ChatStore.Person::uid).toList(),
             Map.of("type","message","message",result.message()));
         return result.message();
@@ -137,7 +138,7 @@ public class ChatSocket extends TextWebSocketHandler implements WebSocketConfigu
                 push(people.stream().map(ChatStore.Person::uid).filter(u -> !u.equals(ticket.uid)).toList(),
                     Map.of("type",c.type,"room",c.room,"uid",ticket.uid,"name",name));
             } else if(c.type.equals("send") && c.request!=null) {
-                var message=publish(store.send(c.room,ticket.uid,c.body,null));
+                var message=publish(store.send(c.room,ticket.uid,c.body,null,c.request));
                 emit(s,Map.of("type","ack","request",c.request,"message",message));
             }
         } catch(RuntimeException e) {

@@ -1,0 +1,112 @@
+import { me } from "./api";
+import {
+  credential,
+  prepareDevice,
+  listOutgoing,
+  openOutgoing,
+  storeOutgoing,
+  deleteOutgoing,
+  type Slot,
+} from "./deviceKeys";
+import {
+  unlockDelivery,
+  lockDelivery,
+  seal,
+  verifyContacts,
+  AudienceChanged,
+  type Draft,
+  type Contact,
+} from "./secure";
+import { syncPrefix, ticketKey, type Session } from "./background";
+
+type SyncEvent = Event & {
+  tag: string;
+  waitUntil: (work: Promise<unknown>) => void;
+};
+const scope = globalThis as unknown as {
+  skipWaiting(): Promise<void>;
+  addEventListener(name: string, listener: (e: SyncEvent) => void): void;
+};
+scope.addEventListener("install", (e) => e.waitUntil(scope.skipWaiting()));
+scope.addEventListener("sync", (e) => {
+  if (!e.tag.startsWith(syncPrefix)) return;
+  const uid = e.tag.slice(syncPrefix.length);
+  // The crypto module holds one account at a time. Serialize separate sync tags.
+  e.waitUntil(
+    navigator.locks.request("circle-worker", () =>
+      navigator.locks.request("circle-outbox:" + uid, async () => {
+        me.uid = uid;
+        try {
+          await deliver();
+        } finally {
+          lockDelivery();
+          me.uid = "";
+        }
+      }),
+    ),
+  );
+});
+
+type ResponseData = { sent?: boolean; people?: Contact[]; slots?: Slot[] };
+async function post(session: Session, form: FormData): Promise<ResponseData> {
+  const current = await credential(ticketKey);
+  if (!current || JSON.parse(current).token !== session.token)
+    throw Error("Session ended");
+  const res = await fetch("/api/chat/background", {
+    method: "POST",
+    body: form,
+    headers: { "X-Circle-Outbox": session.token },
+    redirect: "error",
+    credentials: "omit",
+    signal: AbortSignal.timeout(20000),
+  });
+  if (res.status === 409) throw new AudienceChanged();
+  if (!res.ok) throw Error("Background delivery unavailable");
+  return res.json();
+}
+
+async function deliver() {
+  const items = (await listOutgoing()).filter(
+    (m) => m.status === "queued" || (m.tracked && m.status !== "changed"),
+  );
+  if (!items.length) return;
+  await prepareDevice();
+  const saved = await credential(ticketKey);
+  if (!saved) return;
+  const session: Session = JSON.parse(saved);
+  if (session.expires <= Date.now()) return;
+  await unlockDelivery(session);
+  const pending = new Set<string>();
+  for (const item of items) {
+    if (pending.has(item.room)) continue;
+    try {
+      const draft: Draft = JSON.parse(await openOutgoing(item));
+      if (draft.room !== item.room) throw new AudienceChanged();
+      const form = new FormData();
+      form.set("room", item.room);
+      form.set("request", item.id.split(":")[2]);
+      form.set("roster", draft.roster);
+      form.set("action", "prepare");
+      const result = await post(session, form);
+      if (!result.sent) {
+        if (!result.people || !result.slots)
+          throw Error("Missing recipient keys");
+        const people = await verifyContacts(result.people);
+        form.set("body", await seal(draft, people, result.slots));
+        form.set("action", "send");
+        if (item.attachment)
+          form.set("file", item.attachment, "attachment.pgp");
+        await storeOutgoing({ ...item, status: "unconfirmed", tracked: true });
+        if (!(await post(session, form)).sent)
+          throw Error("Unconfirmed delivery");
+      }
+      await deleteOutgoing(item.id);
+    } catch (error) {
+      if (error instanceof AudienceChanged)
+        await storeOutgoing({ ...item, status: "changed" });
+      else pending.add(item.room);
+    }
+  }
+  // A rejected sync lets the browser apply its own retry and backoff policy.
+  if (pending.size) throw Error("Encrypted messages still pending");
+}

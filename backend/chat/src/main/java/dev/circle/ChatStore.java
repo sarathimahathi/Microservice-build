@@ -79,9 +79,20 @@ class ChatStore {
         return db.sql("SELECT * FROM timeline WHERE id=?").param(id).query(Message.class).single();
     }
 
+    List<Message> sent(UUID room,String uid,UUID request) {
+        return db.sql("""
+            SELECT * FROM timeline WHERE id=(SELECT id FROM messages
+                WHERE room=? AND sender=? AND client_request=?)
+            """).params(room,uid,request).query(Message.class).list();
+    }
+
     @Transactional
-    public Dispatch send(UUID room, String uid, String text, FileData file) {
+    public Dispatch send(UUID room, String uid, String text, FileData file, UUID request) {
         var people = audience(room,uid);
+        if(request!=null) {
+            var existing=sent(room,uid,request);
+            if(!existing.isEmpty()) return new Dispatch(existing.getFirst(),List.of());
+        }
         String roster=String.join(",",people.stream().map(Person::uid).sorted().toList());
         if (text==null || text.length()>131072 || !text.startsWith("cu2:"+roster+":")
                 || !text.stripTrailing().endsWith("-----END PGP MESSAGE-----"))
@@ -107,9 +118,10 @@ class ChatStore {
         if (people.size()==1 && db.sql("SELECT EXISTS(SELECT FROM directs WHERE id=?)")
             .param(room).query(Boolean.class).single()) throw new ResponseStatusException(FORBIDDEN);
         long id = db.sql("""
-            INSERT INTO messages(room,sender,body,filename,mime,content)
-            VALUES (:room,:uid,:body,:name,:mime,:data) RETURNING id
+            INSERT INTO messages(room,sender,body,filename,mime,content,history_hash,client_request)
+            VALUES (:room,:uid,:body,:name,:mime,:data,encode(sha256(convert_to(:body,'UTF8')),'hex'),:request) RETURNING id
             """).param("room",room).param("uid",uid).param("body",text.strip())
+            .param("request",request,java.sql.Types.OTHER)
             .param("name",file==null ? null : file.filename, java.sql.Types.VARCHAR)
             .param("mime",file==null ? null : file.mime, java.sql.Types.VARCHAR)
             .param("data",file==null ? null : file.content, java.sql.Types.BINARY)

@@ -15,7 +15,7 @@ public class ChatApi {
     private final ChatStore store;
     private final ChatSocket socket;
     ChatApi(ChatStore store,ChatSocket socket) { this.store=store; this.socket=socket; }
-    record Text(String body) {}
+    record Text(String body, UUID request) {}
     record Receipt(List<Long> ids,boolean read) {}
 
     @GetMapping("/pending")
@@ -47,7 +47,15 @@ public class ChatApi {
 
     @PostMapping("/{room}/messages")
     public ChatStore.Message send(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room,@RequestBody Text text) {
-        return socket.publish(store.send(room,store.user(jwt),text.body,null));
+        return socket.publish(store.send(room,store.user(jwt),text.body,null,text.request));
+    }
+
+    @GetMapping("/{room}/sent/{request}")
+    public List<ChatStore.Message> sent(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room,
+            @PathVariable UUID request) {
+        String uid=store.user(jwt);
+        store.audience(room,uid);
+        return store.sent(room,uid,request);
     }
 
     @PostMapping("/{room}/receipts")
@@ -61,11 +69,12 @@ public class ChatApi {
 
     @PostMapping("/{room}/media")
     public ChatStore.Message upload(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room,
-            @RequestParam MultipartFile file,@RequestParam(defaultValue="") String body) throws java.io.IOException {
+            @RequestParam MultipartFile file,@RequestParam(defaultValue="") String body,
+            @RequestParam(required=false) UUID request) throws java.io.IOException {
         if(!"application/octet-stream".equals(file.getContentType()) || file.isEmpty() || file.getSize()>8650752)
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
         var sealed=new ChatStore.FileData("attachment.pgp","application/octet-stream",file.getBytes());
-        return socket.publish(store.send(room,store.user(jwt),body,sealed));
+        return socket.publish(store.send(room,store.user(jwt),body,sealed,request));
     }
 
     @GetMapping("/{room}/media/{id}")

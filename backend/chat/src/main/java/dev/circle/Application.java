@@ -20,7 +20,9 @@ public class Application {
         return http.csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(
                 org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(a -> a.requestMatchers(
+            .authorizeHttpRequests(a -> a
+                .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/chat/background").permitAll()
+                .requestMatchers(
                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**",
                 "/ws/chat", "/actuator/health","/actuator/prometheus").permitAll()
                 .anyRequest().authenticated())

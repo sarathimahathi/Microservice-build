@@ -3,6 +3,7 @@ import { GroupTools } from "./Tools";
 import type { Group } from "./api";
 import {
   Send,
+  Clock3,
   Paperclip,
   Smile,
   Mic,
@@ -23,13 +24,18 @@ import { api, me } from "./api";
 import {
   acknowledge,
   online,
-  sendText,
   subscribe,
   typing,
   type Message,
 } from "./realtime";
 import { Media } from "./Media";
-import { seal, reveal } from "./secure";
+import { reveal } from "./secure";
+import {
+  sendOrQueue,
+  cancelOutgoing,
+  watchOutgoing,
+  type Pending,
+} from "./outbox";
 
 async function historyPage(path: string) {
   return Promise.all((await api<Message[]>(path)).map(reveal));
@@ -105,6 +111,8 @@ export function Chat({
     stopTimer.current = window.setTimeout(stopTyping, 2300);
   }
   const [messages, setMessages] = useState<Message[]>([]);
+  const [outbox, setOutbox] = useState<Pending[]>([]);
+  useEffect(() => watchOutgoing(id, setOutbox), [id]);
   const [draft, setDraft] = useState("");
   const [error, warn] = useState("");
   const [busy, setBusy] = useState(false);
@@ -223,7 +231,7 @@ export function Chat({
     });
     refresh();
     const timer = setInterval(() => {
-      if (!online()) refresh();
+      if (navigator.onLine && !online()) refresh();
     }, 6000);
     return () => {
       active = false;
@@ -308,17 +316,7 @@ export function Chat({
     setBusy(true);
     stopTyping();
     try {
-      let message: Message;
-      const { payload, attachment } = await seal(id, draft, file);
-      if (attachment) {
-        const form = new FormData();
-        form.append("file", attachment, "attachment.pgp");
-        form.append("body", payload);
-        message = await reveal(
-          await api<Message>("chat/" + id + "/media", "POST", form),
-        );
-      } else message = await sendText(id, payload);
-      append([message]);
+      await sendOrQueue(g, draft, file);
       attach(undefined);
       setDraft("");
       warn("");
@@ -341,6 +339,11 @@ export function Chat({
         aria-label={g.direct ? "Private messages" : "Group messages"}
       >
         <div className="history">
+          <div className="day privacyThread">
+            New messages and attachments are end-to-end encrypted.
+            {messages.some((m) => !m.encrypted) &&
+              " Older messages in this chat were sent without encryption."}
+          </div>
           {older && (
             <button className="day" onClick={previous}>
               Earlier messages
@@ -367,9 +370,6 @@ export function Chat({
                 {m.filename && <Media message={m} />}
                 {m.sender !== me.uid && <b>{m.name}</b>}
                 <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>
-                {!m.encrypted && (
-                  <small className="legacy">Before encryption</small>
-                )}
                 <time
                   dateTime={m.sentAt}
                   title={new Date(m.sentAt).toLocaleString()}
@@ -408,6 +408,46 @@ export function Chat({
                     </span>
                   )}
                 </time>
+              </div>
+            </div>
+          ))}
+          {outbox.map((item) => (
+            <div key={item.id}>
+              <div className="bubble mine pendingMessage">
+                <span style={{ whiteSpace: "pre-wrap" }}>{item.preview}</span>
+                {item.status === "changed" && (
+                  <small role="status">Not sent · Chat members changed</small>
+                )}
+                {item.status === "unconfirmed" && (
+                  <small role="status">Checking delivery…</small>
+                )}
+                <time dateTime={new Date(item.created).toISOString()}>
+                  {new Date(item.created).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                  {item.status !== "changed" && (
+                    <span
+                      className="receipt pendingClock"
+                      role="img"
+                      aria-label="Pending"
+                      title="Waiting for server confirmation"
+                    >
+                      <Clock3 size={14} aria-hidden="true" />
+                    </span>
+                  )}
+                </time>
+                {item.status !== "sending" && (
+                  <button
+                    onClick={() =>
+                      cancelOutgoing(item.id).catch(() =>
+                        warn("Could not remove queued message."),
+                      )
+                    }
+                  >
+                    {item.status === "queued" ? "Cancel send" : "Dismiss"}
+                  </button>
+                )}
               </div>
             </div>
           ))}

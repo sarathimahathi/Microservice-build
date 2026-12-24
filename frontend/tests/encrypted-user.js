@@ -4,8 +4,11 @@ import { expect } from "@playwright/test";
 // Fresh accounts avoid ever creating or replacing keys on a developer's accounts.
 export async function signup(page) {
   const name = "chat" + randomUUID().slice(0, 10),
-    password = randomUUID(),
-    phrase = randomUUID();
+    password = randomUUID();
+  const ws = page.waitForEvent("websocket", {
+    predicate: (s) => s.url().endsWith("/ws/chat"),
+    timeout: 60000,
+  });
   await page.goto("/");
   await page.getByRole("link", { name: "Register" }).click();
   for (const [id, value] of Object.entries({
@@ -28,25 +31,16 @@ export async function signup(page) {
   await page.getByRole("button", { name: "Register" }).click();
   const authorization = await (await profile).headerValue("authorization");
   await expect(page.getByTitle("New private chat")).toBeVisible();
-  return { name, password, phrase, headers: { authorization } };
+  await expect(page.getByTitle("Chat encryption")).toHaveText(
+    "End-to-end encrypted",
+    { timeout: 30000 },
+  );
+  await expect(page.getByText("Enable encrypted chat")).toHaveCount(0);
+  return { name, password, ws: await ws, headers: { authorization } };
 }
-export async function keySetup(page, account, create = true) {
-  const live = page.waitForEvent("websocket", {
-    predicate: (s) => s.url().endsWith("/ws/chat"),
-  });
-  const inline = page.locator("article .keyPanel");
-  if (!(await inline.isVisible()))
-    await page.getByTitle("Chat encryption").click();
-  const panel = page.locator(".keyPanel:visible").last();
-  await panel
-    .getByLabel("Chat passphrase", { exact: true })
-    .fill(account.phrase);
-  if (create)
-    await panel.getByLabel("Confirm chat passphrase").fill(account.phrase);
-  await panel
-    .getByRole("button", {
-      name: create ? "Enable encrypted chat" : "Unlock chat",
-    })
-    .click();
-  return live;
+export async function keySetup(page) {
+  await expect(page.getByTitle("Chat encryption")).toHaveText(
+    "End-to-end encrypted",
+    { timeout: 30000 },
+  );
 }

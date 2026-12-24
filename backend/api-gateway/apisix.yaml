@@ -113,6 +113,23 @@ routes:
       type: roundrobin
       nodes:
         "location:8084": 1
+  # Only this exact operation accepts the short-lived outbox credential.
+  - id: 22
+    uri: /api/chat/background
+    methods: ["POST"]
+    priority: 100
+    plugins:
+      limit-count:
+        count: 120
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "chat:8086": 1
+        "chat2:8086": 1
   - id: 20
     uri: "/api/chat/*"
     plugins:

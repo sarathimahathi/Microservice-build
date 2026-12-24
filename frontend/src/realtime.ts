@@ -37,7 +37,7 @@ export function subscribe(listener: (event: Event) => void) {
     listeners.delete(listener);
   };
 }
-function notify(event: Event) {
+export function notify(event: Event) {
   for (const listener of listeners) listener(event);
 }
 let socket: WebSocket | undefined;
@@ -132,13 +132,12 @@ export async function acknowledge(room: string, ids: number[], read: boolean) {
   await api("chat/" + room + "/receipts", "POST", { ids, read });
   if (read) notify({ type: "read" });
 }
-export function sendText(room: string, body: string): Promise<Message> {
+export function sendText(room: string, body: string, request:string): Promise<Message> {
   if (!online())
-    return api<Message>("chat/" + room + "/messages", "POST", { body }).then(
+    return api<Message>("chat/" + room + "/messages", "POST", { body,request }).then(
       reveal,
     );
   return new Promise((resolve, reject) => {
-    const request = crypto.randomUUID();
     const timer = setTimeout(() => pending.get(request)?.(), 12000);
     pending.set(request, (message) => {
       clearTimeout(timer);
