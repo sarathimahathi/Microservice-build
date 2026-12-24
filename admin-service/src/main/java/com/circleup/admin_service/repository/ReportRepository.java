@@ -9,8 +9,25 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
 
 public interface ReportRepository extends JpaRepository<Report, UUID>, JpaSpecificationExecutor<Report> {
+
+    @Query("""
+            SELECT r FROM Report r
+            WHERE r.status = com.circleup.admin_service.entity.ReportStatus.PENDING
+            ORDER BY
+                CASE r.priority
+                    WHEN com.circleup.admin_service.entity.ReportPriority.URGENT THEN 0
+                    WHEN com.circleup.admin_service.entity.ReportPriority.HIGH THEN 1
+                    WHEN com.circleup.admin_service.entity.ReportPriority.NORMAL THEN 2
+                    WHEN com.circleup.admin_service.entity.ReportPriority.LOW THEN 3
+                    ELSE 4
+                END ASC,
+                r.createdAt ASC,
+                r.id ASC
+            """)
+    Page<Report> findPendingQueueOrdered(Pageable pageable);
 
     Page<Report> findByStatus(ReportStatus status, Pageable pageable);
 

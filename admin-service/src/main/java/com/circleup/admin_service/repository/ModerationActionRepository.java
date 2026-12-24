@@ -19,5 +19,7 @@ public interface ModerationActionRepository extends Repository<ModerationAction,
 
     Page<ModerationAction> findByReport_IdOrderByCreatedAtDesc(UUID reportId, Pageable pageable);
 
+    Page<ModerationAction> findByReport_IdOrderByCreatedAtAscIdAsc(UUID reportId, Pageable pageable);
+
     Page<ModerationAction> findByAdminIdOrderByCreatedAtDesc(String adminId, Pageable pageable);
 }

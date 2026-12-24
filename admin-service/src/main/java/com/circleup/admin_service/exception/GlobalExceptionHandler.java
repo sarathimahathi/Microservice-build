@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,6 +16,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -24,7 +27,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Centralized REST exception mapper returning sanitized {@link ApiErrorResponse}
- * payloads without leaking stack traces, tokens, or internal details.
+ * payloads without leaking stack traces, SQL details, tokens, or internal details.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -56,6 +59,93 @@ public class GlobalExceptionHandler {
                 HttpStatus.FORBIDDEN,
                 "ACCESS_DENIED",
                 "You do not have permission to access this resource.",
+                request,
+                null
+        );
+    }
+
+    @ExceptionHandler(SelfModerationNotAllowedException.class)
+    public ResponseEntity<ApiErrorResponse> handleSelfModeration(
+            SelfModerationNotAllowedException ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Self-moderation blocked on path={}", request.getRequestURI());
+        return build(
+                HttpStatus.FORBIDDEN,
+                "SELF_MODERATION_NOT_ALLOWED",
+                ex.getMessage(),
+                request,
+                null
+        );
+    }
+
+    @ExceptionHandler(ReportNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleReportNotFound(
+            ReportNotFoundException ex,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.NOT_FOUND,
+                "REPORT_NOT_FOUND",
+                ex.getMessage(),
+                request,
+                null
+        );
+    }
+
+    @ExceptionHandler(DuplicateReportException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicateReport(
+            DuplicateReportException ex,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.CONFLICT,
+                "DUPLICATE_ACTIVE_REPORT",
+                ex.getMessage(),
+                request,
+                null
+        );
+    }
+
+    @ExceptionHandler(InvalidReportStateTransitionException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidTransition(
+            InvalidReportStateTransitionException ex,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.CONFLICT,
+                "INVALID_REPORT_TRANSITION",
+                ex.getMessage(),
+                request,
+                null
+        );
+    }
+
+    @ExceptionHandler({OptimisticConflictException.class, OptimisticLockingFailureException.class})
+    public ResponseEntity<ApiErrorResponse> handleOptimisticConflict(
+            Exception ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Concurrent modification conflict on path={}", request.getRequestURI());
+        return build(
+                HttpStatus.CONFLICT,
+                "CONCURRENT_MODIFICATION",
+                "The report was modified concurrently by another administrator. Refresh and retry.",
+                request,
+                null
+        );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleDataIntegrity(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Data integrity conflict on path={}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
+        return build(
+                HttpStatus.CONFLICT,
+                "DATA_CONFLICT",
+                "The request conflicts with the current resource state.",
                 request,
                 null
         );
@@ -99,7 +189,8 @@ public class GlobalExceptionHandler {
             ConstraintViolationException.class,
             HttpMessageNotReadableException.class,
             MethodArgumentTypeMismatchException.class,
-            MissingServletRequestParameterException.class
+            MissingServletRequestParameterException.class,
+            IllegalArgumentException.class
     })
     public ResponseEntity<ApiErrorResponse> handleBadRequest(
             Exception ex,
@@ -110,6 +201,20 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 "INVALID_REQUEST",
                 "The request could not be parsed or contains invalid parameters.",
+                request,
+                null
+        );
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.METHOD_NOT_ALLOWED,
+                "METHOD_NOT_ALLOWED",
+                "HTTP method is not supported for this endpoint.",
                 request,
                 null
         );
