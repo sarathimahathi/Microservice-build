@@ -46,7 +46,8 @@ class FailClosedSecurityConfigurationTest {
                 emptyProvider,
                 converter,
                 new SecurityAuthenticationEntryPoint(mapper),
-                new SecurityAccessDeniedHandler(mapper)
+                new SecurityAccessDeniedHandler(mapper),
+                new AdminOpenApiProperties()
         ))
                 .isInstanceOf(InvalidSecurityConfigurationException.class)
                 .hasMessageContaining("JWT validation is not configured");
