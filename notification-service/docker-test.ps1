@@ -22,7 +22,7 @@ try {
     docker @composeArgs up --build -d
     if ($LASTEXITCODE -ne 0) { throw 'Check Docker output above. Ports 8083 and 18083 must be free.' }
     docker @composeArgs ps
-    $api='http://127.0.0.1:8083'
+    $api='http://127.0.0.1:8084'
     $realm='http://127.0.0.1:18083/realms/circleup-notification-test'
     $ready=$false
     Write-Host 'Waiting for Spring and the test realm...'
@@ -62,5 +62,8 @@ try {
         if ([int]$_.Exception.Response.StatusCode -ne 401) {throw}
     }
     Write-Host 'PASS - unauthenticated request rejected (401)'
+    docker @composeArgs port notifications 9093
+    if ($LASTEXITCODE -ne 0) {throw 'Missing gRPC port mapping.'}
+    Write-Host 'Open POSTMAN-GRPC.md to test the four RPCs.'
     Write-Host 'Docker test passed. Services remain running.' -ForegroundColor Green
 } finally {Pop-Location}

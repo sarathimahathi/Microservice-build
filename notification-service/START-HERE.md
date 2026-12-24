@@ -1,3 +1,5 @@
+**New gRPC setup:** Start with [POSTMAN-GRPC.md](POSTMAN-GRPC.md). This stack has a separate project name and database. Stop the previous stack first.
+
 # CircleUp • Docker test on Windows
 
 This is a separate local test stack. Keep your existing service directory and PostgreSQL data. Stop the running local Java service with Ctrl+C so port 8083 is free. Start Docker Desktop with Linux containers. Extract the ZIP to a fresh directory and open PowerShell in the folder containing docker-test.ps1.

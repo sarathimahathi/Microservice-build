@@ -8,5 +8,5 @@ WORKDIR /app
 COPY --from=build /src/target/notification-service-1.0.0.jar app.jar
 ENV BIND_ADDRESS=0.0.0.0
 USER 10001
-EXPOSE 8083
+EXPOSE 8083 9093
 ENTRYPOINT ["java","-jar","app.jar"]

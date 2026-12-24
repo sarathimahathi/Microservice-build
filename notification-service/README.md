@@ -1,3 +1,5 @@
+**gRPC + Docker + Keycloak:** Start with [POSTMAN-GRPC.md](POSTMAN-GRPC.md) for the upgrade, Postman examples and rollback. Local mode below remains REST/WebSocket only.
+
 # CircleUp Notification Service
 
 Spring Boot 3.5.16 • Java 25 • PostgreSQL 17 • HTTP 8083

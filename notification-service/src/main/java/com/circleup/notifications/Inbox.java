@@ -67,6 +67,11 @@ class Inbox {
         return new Receipt("CREATED",id);
     }
 
+    long unreadCount(String user) {
+        return db.queryForObject("SELECT COUNT(*) FROM inbox WHERE recipient=? AND deleted=false AND read_at IS NULL",
+            Long.class,user);
+    }
+
     Notice one(String user,UUID id) {
         return db.query("SELECT * FROM inbox WHERE recipient=? AND id=? AND deleted=false",ROW,user,id)
             .stream().findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND));

@@ -16,8 +16,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports: ["127.0.0.1:8083:8083"]
+    ports: ["127.0.0.1:8083:8083", "127.0.0.1:${GRPC_HOST_PORT:-9193}:9093"]
     environment:
+      GRPC_ENABLED: "true"
+      GRPC_BIND: 0.0.0.0
       DB_URL: jdbc:postgresql://db:5432/circleup_notifications
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
       KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:?Set a reachable Keycloak issuer}

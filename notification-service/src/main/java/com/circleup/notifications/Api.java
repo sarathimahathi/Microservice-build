@@ -28,8 +28,7 @@ class Api {
 
     @GetMapping("/unread-count")
     Map<String,Long> count(Principal p) {
-        return Map.of("count",inbox.jdbc().queryForObject(
-            "SELECT COUNT(*) FROM inbox WHERE recipient=? AND deleted=false AND read_at IS NULL",Long.class,p.getName()));
+        return Map.of("count",inbox.unreadCount(p.getName()));
     }
 
     @PatchMapping("/{id}/read")
