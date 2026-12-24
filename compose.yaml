@@ -18,5 +18,23 @@ services:
       timeout: 3s
       retries: 10
 
+  clamav:
+    image: clamav/clamav:1.5-debian
+    ports:
+      - "127.0.0.1:${CLAMAV_PORT:-3310}:3310"
+    environment:
+      CLAMD_CONF_StreamMaxLength: ${CLAMAV_STREAM_MAX_LENGTH:-15M}
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      CLAMD_STARTUP_TIMEOUT: ${CLAMAV_STARTUP_TIMEOUT:-300}
+    volumes:
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 360s
+
 volumes:
   minio_data:
+  clamav_db:
