@@ -73,6 +73,22 @@ public class MediaAsset {
     @Column(name = "retry_count", nullable = false)
     private Integer retryCount = 0;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "scan_status", nullable = false, length = 30)
+    private ScanStatus scanStatus = ScanStatus.PENDING;
+
+    @Column(name = "scan_result", length = 255)
+    private String scanResult;
+
+    @Column(name = "scan_error", columnDefinition = "TEXT")
+    private String scanError;
+
+    @Column(name = "scan_attempts", nullable = false)
+    private Integer scanAttempts = 0;
+
+    @Column(name = "scanned_at")
+    private Instant scannedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -215,6 +231,46 @@ public class MediaAsset {
 
     public void setRetryCount(Integer retryCount) {
         this.retryCount = retryCount;
+    }
+
+    public ScanStatus getScanStatus() {
+        return scanStatus;
+    }
+
+    public void setScanStatus(ScanStatus scanStatus) {
+        this.scanStatus = scanStatus;
+    }
+
+    public String getScanResult() {
+        return scanResult;
+    }
+
+    public void setScanResult(String scanResult) {
+        this.scanResult = scanResult;
+    }
+
+    public String getScanError() {
+        return scanError;
+    }
+
+    public void setScanError(String scanError) {
+        this.scanError = scanError;
+    }
+
+    public Integer getScanAttempts() {
+        return scanAttempts;
+    }
+
+    public void setScanAttempts(Integer scanAttempts) {
+        this.scanAttempts = scanAttempts;
+    }
+
+    public Instant getScannedAt() {
+        return scannedAt;
+    }
+
+    public void setScannedAt(Instant scannedAt) {
+        this.scannedAt = scannedAt;
     }
 
     public Instant getCreatedAt() {
