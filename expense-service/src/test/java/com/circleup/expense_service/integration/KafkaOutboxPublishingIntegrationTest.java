@@ -1,5 +1,6 @@
 package com.circleup.expense_service.integration;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.ExpenseShareRequest;
@@ -32,7 +33,10 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -92,6 +96,9 @@ class KafkaOutboxPublishingIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @MockitoBean
+    private GroupMembershipClient groupMembershipClient;
+
     @Test
     void shouldPublishExpenseAndSettlementEventsToKafkaAndMarkOutboxPublished() {
         String groupId = "kafka-int-group-" + UUID.randomUUID();
@@ -122,6 +129,9 @@ class KafkaOutboxPublishingIntegrationTest {
 
             MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
             try {
+                SecurityContextHolder.getContext().setAuthentication(
+                        new TestingAuthenticationToken("user-A", "n/a", "ROLE_USER")
+                );
                 CreateExpenseRequest expenseRequest = new CreateExpenseRequest();
                 expenseRequest.setPayerUserId("user-A");
                 expenseRequest.setDescription("Hostel electricity");
@@ -134,6 +144,9 @@ class KafkaOutboxPublishingIntegrationTest {
                         expenseService.createExpense(groupId, expenseRequest, expenseIdempotencyKey);
                 expenseId = createdExpense.getId();
 
+                SecurityContextHolder.getContext().setAuthentication(
+                        new TestingAuthenticationToken("user-B", "n/a", "ROLE_USER")
+                );
                 SettlementRequest settlementRequest = new SettlementRequest();
                 settlementRequest.setFromUserId("user-B");
                 settlementRequest.setToUserId("user-A");
@@ -144,6 +157,7 @@ class KafkaOutboxPublishingIntegrationTest {
                         settlementService.createSettlement(groupId, settlementRequest, settlementIdempotencyKey);
                 settlementId = createdSettlement.getId();
             } finally {
+                SecurityContextHolder.clearContext();
                 MDC.clear();
             }
 

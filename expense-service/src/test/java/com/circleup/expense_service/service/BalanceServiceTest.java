@@ -1,5 +1,6 @@
 package com.circleup.expense_service.service;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.SettlementSuggestionResponse;
 import com.circleup.expense_service.entity.Expense;
@@ -12,6 +13,7 @@ import com.circleup.expense_service.repository.ExpenseAdjustmentShareRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
 import com.circleup.expense_service.repository.SettlementRepository;
+import com.circleup.expense_service.security.AuthenticatedUserProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,18 +42,25 @@ class BalanceServiceTest {
     private ExpenseAdjustmentShareRepository adjustmentShareRepository;
     @Mock
     private SettlementRepository settlementRepository;
+    @Mock
+    private AuthenticatedUserProvider authenticatedUserProvider;
+    @Mock
+    private GroupMembershipClient groupMembershipClient;
 
     private BalanceService balanceService;
 
     @BeforeEach
     void setUp() {
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn("user-A");
         balanceService = new BalanceService(
                 expenseRepository,
                 shareRepository,
                 adjustmentRepository,
                 adjustmentShareRepository,
                 settlementRepository,
-                new DebtSimplificationService()
+                new DebtSimplificationService(),
+                authenticatedUserProvider,
+                groupMembershipClient
         );
     }
 
@@ -72,15 +81,15 @@ class BalanceServiceTest {
         ExpenseAdjustmentShare adjShareA = buildAdjShare(adjustmentId, "user-A", 500L);
         ExpenseAdjustmentShare adjShareB = buildAdjShare(adjustmentId, "user-B", 1500L);
 
-        when(expenseRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
+        when(expenseRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "ACTIVE"))
                 .thenReturn(List.of(expense));
-        when(shareRepository.findByExpenseId(expenseId))
+        when(shareRepository.findByExpenseIdIn(List.of(expenseId)))
                 .thenReturn(List.of(shareA, shareB));
-        when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId))
+        when(adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(List.of(expenseId)))
                 .thenReturn(List.of(adjustment));
-        when(adjustmentShareRepository.findByAdjustmentId(adjustmentId))
+        when(adjustmentShareRepository.findByAdjustmentIdIn(List.of(adjustmentId)))
                 .thenReturn(List.of(adjShareA, adjShareB));
-        when(settlementRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
+        when(settlementRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "RECORDED"))
                 .thenReturn(List.of());
 
         List<BalanceResponse> balances = balanceService.calculateGroupBalances("group-1");
@@ -102,31 +111,20 @@ class BalanceServiceTest {
     @Test
     void shouldExcludeCancelledExpensesAndCancelledSettlementsFromBalances() {
         UUID activeExpenseId = UUID.randomUUID();
-        UUID cancelledExpenseId = UUID.randomUUID();
 
         Expense activeExpense = buildExpense(activeExpenseId, "user-A", 6000L, "ACTIVE");
-        Expense cancelledExpense = buildExpense(cancelledExpenseId, "user-B", 4000L, "CANCELLED");
 
-        Settlement cancelledSettlement = new Settlement();
-        ReflectionTestUtils.setField(cancelledSettlement, "id", UUID.randomUUID());
-        cancelledSettlement.setGroupId("group-1");
-        cancelledSettlement.setFromUserId("user-B");
-        cancelledSettlement.setToUserId("user-A");
-        cancelledSettlement.setAmountMinor(3000L);
-        cancelledSettlement.setCurrency("INR");
-        cancelledSettlement.setStatus("CANCELLED");
-
-        when(expenseRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
-                .thenReturn(List.of(activeExpense, cancelledExpense));
-        when(shareRepository.findByExpenseId(activeExpenseId))
+        when(expenseRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "ACTIVE"))
+                .thenReturn(List.of(activeExpense));
+        when(shareRepository.findByExpenseIdIn(List.of(activeExpenseId)))
                 .thenReturn(List.of(
                         buildShare(activeExpenseId, "user-A", 3000L),
                         buildShare(activeExpenseId, "user-B", 3000L)
                 ));
-        when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(activeExpenseId))
+        when(adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(List.of(activeExpenseId)))
                 .thenReturn(List.of());
-        when(settlementRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
-                .thenReturn(List.of(cancelledSettlement));
+        when(settlementRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "RECORDED"))
+                .thenReturn(List.of());
 
         List<BalanceResponse> balances = balanceService.calculateGroupBalances("group-1");
         Map<String, Long> byUser = balances.stream()
@@ -144,10 +142,11 @@ class BalanceServiceTest {
         Expense expense1 = buildExpense(expense1Id, "user-A", Long.MAX_VALUE, "ACTIVE");
         Expense expense2 = buildExpense(expense2Id, "user-A", 100L, "ACTIVE");
 
-        when(expenseRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
+        when(expenseRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "ACTIVE"))
                 .thenReturn(List.of(expense1, expense2));
-        when(shareRepository.findByExpenseId(expense1Id)).thenReturn(List.of());
-        when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expense1Id)).thenReturn(List.of());
+        when(shareRepository.findByExpenseIdIn(List.of(expense1Id, expense2Id))).thenReturn(List.of());
+        when(adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(List.of(expense1Id, expense2Id)))
+                .thenReturn(List.of());
 
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
@@ -165,14 +164,15 @@ class BalanceServiceTest {
         Expense expense1 = buildExpense(expense1Id, "user-A", Long.MAX_VALUE, "ACTIVE");
         Expense expense2 = buildExpense(expense2Id, "user-C", 100L, "ACTIVE");
 
-        when(expenseRepository.findByGroupIdOrderByCreatedAtDesc("group-1"))
+        when(expenseRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "ACTIVE"))
                 .thenReturn(List.of(expense1, expense2));
-        when(shareRepository.findByExpenseId(expense1Id))
-                .thenReturn(List.of(buildShare(expense1Id, "user-B", Long.MAX_VALUE)));
-        when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expense1Id))
+        when(shareRepository.findByExpenseIdIn(List.of(expense1Id, expense2Id)))
+                .thenReturn(List.of(
+                        buildShare(expense1Id, "user-B", Long.MAX_VALUE),
+                        buildShare(expense2Id, "user-B", 100L)
+                ));
+        when(adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(List.of(expense1Id, expense2Id)))
                 .thenReturn(List.of());
-        when(shareRepository.findByExpenseId(expense2Id))
-                .thenReturn(List.of(buildShare(expense2Id, "user-B", 100L)));
 
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
@@ -180,6 +180,83 @@ class BalanceServiceTest {
         );
 
         assertEquals("Balance calculation exceeds supported numeric limit", ex.getMessage());
+    }
+
+    @Test
+    void shouldExcludeFullySettledZeroBalancesAndKeepPartialBalancesAccurate() {
+        UUID expenseId = UUID.randomUUID();
+        Expense expense = buildExpense(expenseId, "user-A", 9000L, "ACTIVE");
+
+        Settlement fullSettlementB = new Settlement();
+        ReflectionTestUtils.setField(fullSettlementB, "id", UUID.randomUUID());
+        fullSettlementB.setGroupId("group-1");
+        fullSettlementB.setFromUserId("user-B");
+        fullSettlementB.setToUserId("user-A");
+        fullSettlementB.setAmountMinor(3000L);
+        fullSettlementB.setCurrency("INR");
+        fullSettlementB.setStatus("RECORDED");
+
+        Settlement partialSettlementC = new Settlement();
+        ReflectionTestUtils.setField(partialSettlementC, "id", UUID.randomUUID());
+        partialSettlementC.setGroupId("group-1");
+        partialSettlementC.setFromUserId("user-C");
+        partialSettlementC.setToUserId("user-A");
+        partialSettlementC.setAmountMinor(1000L);
+        partialSettlementC.setCurrency("INR");
+        partialSettlementC.setStatus("RECORDED");
+
+        when(expenseRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "ACTIVE"))
+                .thenReturn(List.of(expense));
+        when(shareRepository.findByExpenseIdIn(List.of(expenseId)))
+                .thenReturn(List.of(
+                        buildShare(expenseId, "user-A", 3000L),
+                        buildShare(expenseId, "user-B", 3000L),
+                        buildShare(expenseId, "user-C", 3000L)
+                ));
+        when(adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(List.of(expenseId)))
+                .thenReturn(List.of());
+        when(settlementRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "RECORDED"))
+                .thenReturn(List.of(fullSettlementB, partialSettlementC));
+
+        List<BalanceResponse> balances = balanceService.calculateGroupBalances("group-1");
+        Map<String, Long> byUser = balances.stream()
+                .collect(Collectors.toMap(BalanceResponse::getUserId, BalanceResponse::getNetBalanceMinor));
+
+        // user-B paid full 3000 debt -> net 0 and excluded.
+        assertFalse(byUser.containsKey("user-B"));
+        assertEquals(2000L, byUser.get("user-A"));
+        assertEquals(-2000L, byUser.get("user-C"));
+        assertEquals(0L, balances.stream().mapToLong(BalanceResponse::getNetBalanceMinor).sum());
+    }
+
+    @Test
+    void shouldReturnEmptyBalancesWhenAllMembersAreFullySettled() {
+        UUID expenseId = UUID.randomUUID();
+        Expense expense = buildExpense(expenseId, "user-A", 4000L, "ACTIVE");
+
+        Settlement fullSettlement = new Settlement();
+        ReflectionTestUtils.setField(fullSettlement, "id", UUID.randomUUID());
+        fullSettlement.setGroupId("group-1");
+        fullSettlement.setFromUserId("user-B");
+        fullSettlement.setToUserId("user-A");
+        fullSettlement.setAmountMinor(2000L);
+        fullSettlement.setCurrency("INR");
+        fullSettlement.setStatus("RECORDED");
+
+        when(expenseRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "ACTIVE"))
+                .thenReturn(List.of(expense));
+        when(shareRepository.findByExpenseIdIn(List.of(expenseId)))
+                .thenReturn(List.of(
+                        buildShare(expenseId, "user-A", 2000L),
+                        buildShare(expenseId, "user-B", 2000L)
+                ));
+        when(adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(List.of(expenseId)))
+                .thenReturn(List.of());
+        when(settlementRepository.findByGroupIdAndStatusOrderByCreatedAtDesc("group-1", "RECORDED"))
+                .thenReturn(List.of(fullSettlement));
+
+        assertTrue(balanceService.calculateGroupBalances("group-1").isEmpty());
+        assertTrue(balanceService.simplifyGroupDebts("group-1").isEmpty());
     }
 
     private Expense buildExpense(UUID id, String payer, long amount, String status) {

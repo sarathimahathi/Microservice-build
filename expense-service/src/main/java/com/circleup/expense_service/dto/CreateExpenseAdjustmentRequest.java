@@ -11,8 +11,9 @@ import java.util.List;
 @Schema(description = "Request payload to adjust an active expense")
 public class CreateExpenseAdjustmentRequest {
 
-    @Schema(description = "Reason for the adjustment", example = "Added delivery charge")
+    @Schema(description = "Reason for the adjustment", example = "Added delivery charge", maxLength = 500)
     @NotBlank
+    @Size(max = 500)
     private String reason;
 
     @Schema(description = "User ID creating the adjustment", example = "user-1", maxLength = 100)
@@ -26,7 +27,6 @@ public class CreateExpenseAdjustmentRequest {
 
     @Schema(description = "Per-participant share deltas whose sum must equal amountDeltaMinor")
     @NotEmpty
-    @Valid
     private List<@NotNull @Valid ExpenseAdjustmentShareRequest> shares;
 
     public String getReason() {

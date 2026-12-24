@@ -58,7 +58,7 @@ Create the owned database before starting the service locally:
 CREATE DATABASE expense_db;
 ```
 
-Flyway runs automatically on application startup (`spring.flyway.enabled=true`) and validates/applies migrations `V1` through `V5`. Hibernate runs with `spring.jpa.hibernate.ddl-auto=validate` and never mutates schema directly.
+Flyway runs automatically on application startup (`spring.flyway.enabled=true`) and validates/applies migrations `V1` through `V6`. Hibernate runs with `spring.jpa.hibernate.ddl-auto=validate` (`spring.jpa.open-in-view=false`) and never mutates schema directly.
 
 ---
 
@@ -77,6 +77,8 @@ A template with safe placeholder values is provided in [.env.example](.env.examp
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | No | Kafka broker bootstrap address. |
 | `KAFKA_EXPENSE_EVENTS_TOPIC` | `circleup.expense.events.v1` | No | Topic for expense lifecycle events. |
 | `KAFKA_SETTLEMENT_EVENTS_TOPIC` | `circleup.settlement.events.v1` | No | Topic for settlement lifecycle events. |
+| `KAFKA_TOPIC_PARTITIONS` | `1` | No | Partition count for auto-created Kafka topics. |
+| `KAFKA_TOPIC_REPLICAS` | `1` | No | Replication factor for auto-created Kafka topics. |
 | `OUTBOX_PUBLISHER_ENABLED` | `false` | No | Enables scheduled Kafka outbox polling (`true` / `false`). |
 | `OUTBOX_PUBLISHER_BATCH_SIZE` | `10` | No | Max outbox rows claimed per poll. |
 | `OUTBOX_PUBLISHER_DELAY_MS` | `5000` | No | Fixed delay in ms between publisher runs. |
@@ -84,6 +86,16 @@ A template with safe placeholder values is provided in [.env.example](.env.examp
 | `OUTBOX_PUBLISHER_LEASE_SECONDS` | `120` | No | Minimum claim lease duration in seconds (automatically extended if smaller than batch ack budget + 30s buffer). |
 | `OUTBOX_PUBLISHER_MAX_RETRIES` | `5` | No | Max failed delivery attempts before an outbox event is marked exhausted and retained for manual recovery. |
 | `OUTBOX_PUBLISHER_RETRY_BACKOFF_SECONDS` | `30` | No | Base backoff in seconds (`backoff * nextRetries`). |
+| `SECURITY_PERMIT_SWAGGER` | `false` | No | When `true`, permits unauthenticated access to `/v3/api-docs/**` and `/swagger-ui/**`; otherwise requires JWT auth. |
+| `GROUP_SERVICE_ENABLED` | `false` | No | Enables REST calls to Group Service; when `false` (or unconfigured), fails closed with `503 Service Unavailable`. |
+| `GROUP_SERVICE_BASE_URL` | *(empty)* | Conditional | Base URL of Group Service when `GROUP_SERVICE_ENABLED=true`. |
+| `GROUP_SERVICE_MEMBERSHIP_PATH` | *(empty)* | Conditional | Membership validation path template (supports `{groupId}` placeholder). |
+| `GROUP_SERVICE_CONNECT_TIMEOUT_MS` | `2000` | No | HTTP connect timeout for Group Service calls in ms. |
+| `GROUP_SERVICE_READ_TIMEOUT_MS` | `3000` | No | HTTP read timeout for Group Service calls in ms. |
+| `SETTLEMENT_DUPLICATE_WINDOW_SECONDS` | `60` | No | Cooldown window rejecting identical duplicate settlements created under distinct `Idempotency-Key`s. |
+| `IDEMPOTENCY_CLEANUP_ENABLED` | `false` | No | Enables scheduled deletion of expired `idempotency_keys` rows. |
+| `IDEMPOTENCY_RETENTION_HOURS` | `168` | No | Minimum retention window in hours (`>= 1`) before idempotency records expire. |
+| `IDEMPOTENCY_CLEANUP_DELAY_MS` | `3600000` | No | Delay in ms between scheduled idempotency cleanup runs. |
 | `SWAGGER_ENABLED` | `true` | No | Enables/disables `/v3/api-docs` and `/swagger-ui.html`. |
 | `ACTUATOR_ENDPOINTS` | `health,info` | No | Exposed Actuator web endpoints. |
 | `ACTUATOR_HEALTH_DETAILS` | `never` | No | Controls component detail visibility in `/actuator/health/**` (`never`, `when_authorized`, `always`). |
@@ -452,6 +464,7 @@ Migrations reside in `src/main/resources/db/migration/`:
 | `V3__add_outbox_delivery_metadata.sql` | Adds `correlation_id`, `retry_count`, `last_error`, `next_attempt_at`, `locked_until`, and `idx_outbox_pending_delivery` to `outbox_events`. |
 | `V4__add_outbox_claim_token.sql` | Adds `claim_token UUID` to `outbox_events` for stale-publisher claim ownership checks. |
 | `V5__create_idempotency_keys_table.sql` | Creates `idempotency_keys` (`uq_idempotency_key_endpoint` on `(idempotency_key, endpoint)`, `response_status`, JSONB `response_body`, and `idx_idempotency_keys_created_at`). |
+| `V6__add_performance_indexes.sql` | Adds composite indexes `idx_expenses_group_status`, `idx_settlements_group_status`, and `idx_expense_adjustments_expense_id`. |
 
 ---
 

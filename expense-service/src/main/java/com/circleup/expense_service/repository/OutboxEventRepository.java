@@ -15,6 +15,22 @@ public interface OutboxEventRepository
 
     List<OutboxEvent> findByPublishedAtIsNullOrderByCreatedAtAsc();
 
+    List<OutboxEvent> findByPublishedAtIsNullAndRetryCountGreaterThanEqualOrderByCreatedAtAsc(int maxRetries);
+
+    long countByPublishedAtIsNullAndRetryCountGreaterThanEqual(int maxRetries);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE OutboxEvent e
+               SET e.retryCount = 0,
+                   e.nextAttemptAt = null,
+                   e.lockedUntil = null,
+                   e.claimToken = null
+             WHERE e.id = :eventId
+               AND e.publishedAt IS NULL
+            """)
+    int resetExhaustedForRetry(@Param("eventId") UUID eventId);
+
     @Query(value = """
             SELECT * FROM outbox_events
             WHERE published_at IS NULL

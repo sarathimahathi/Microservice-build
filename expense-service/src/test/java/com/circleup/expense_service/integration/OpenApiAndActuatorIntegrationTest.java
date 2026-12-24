@@ -16,7 +16,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "management.endpoint.health.show-details=always")
+@SpringBootTest(properties = {
+        "management.endpoint.health.show-details=always",
+        "circleup.security.permit-swagger=true"
+})
 @AutoConfigureMockMvc
 class OpenApiAndActuatorIntegrationTest {
 

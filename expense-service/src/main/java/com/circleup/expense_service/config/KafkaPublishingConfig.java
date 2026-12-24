@@ -17,13 +17,17 @@ public class KafkaPublishingConfig {
 
     @Bean
     public NewTopic expenseEventsTopic(
-            @Value("${circleup.kafka.topics.expense-events:circleup.expense.events.v1}") String topicName) {
-        return new NewTopic(topicName, 1, (short) 1);
+            @Value("${circleup.kafka.topics.expense-events:circleup.expense.events.v1}") String topicName,
+            @Value("${circleup.kafka.topics.partitions:1}") int partitions,
+            @Value("${circleup.kafka.topics.replicas:1}") short replicas) {
+        return new NewTopic(topicName, partitions, replicas);
     }
 
     @Bean
     public NewTopic settlementEventsTopic(
-            @Value("${circleup.kafka.topics.settlement-events:circleup.settlement.events.v1}") String topicName) {
-        return new NewTopic(topicName, 1, (short) 1);
+            @Value("${circleup.kafka.topics.settlement-events:circleup.settlement.events.v1}") String topicName,
+            @Value("${circleup.kafka.topics.partitions:1}") int partitions,
+            @Value("${circleup.kafka.topics.replicas:1}") short replicas) {
+        return new NewTopic(topicName, partitions, replicas);
     }
 }

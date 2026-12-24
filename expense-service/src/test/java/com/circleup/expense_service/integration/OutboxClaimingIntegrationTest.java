@@ -132,6 +132,35 @@ class OutboxClaimingIntegrationTest {
         }
     }
 
+    @Test
+    void shouldObserveAndSafelyRequeueExhaustedEventsWithoutDeleting() {
+        List<UUID> createdIds = new ArrayList<>();
+        try {
+            OutboxEvent exhausted = saveEvent("EXPENSE_CREATED", 5, null);
+            exhausted.setLastError("Broker timeout after max retries");
+            outboxEventRepository.saveAndFlush(exhausted);
+            createdIds.add(exhausted.getId());
+
+            assertEquals(1L, outboxBatchService.countExhaustedEvents(5));
+            List<OutboxEvent> exhaustedEvents = outboxBatchService.findExhaustedEvents(5);
+            assertTrue(exhaustedEvents.stream().anyMatch(e -> e.getId().equals(exhausted.getId())));
+
+            // Cannot be claimed until explicitly requeued.
+            assertTrue(outboxBatchService.claimNextBatch(10, 5, 120).isEmpty());
+
+            // Safe requeue resets retryCount and makes it claimable again while preserving row & ID.
+            assertTrue(outboxBatchService.requeueExhaustedEvent(exhausted.getId()));
+            assertEquals(0L, outboxBatchService.countExhaustedEvents(5));
+
+            List<OutboxEvent> reclaimed = outboxBatchService.claimNextBatch(10, 5, 120);
+            assertEquals(1, reclaimed.size());
+            assertEquals(exhausted.getId(), reclaimed.get(0).getId());
+            assertEquals(0, reclaimed.get(0).getRetryCount());
+        } finally {
+            outboxEventRepository.deleteAllById(createdIds);
+        }
+    }
+
     private OutboxEvent saveEvent(String eventType, int retryCount, Instant nextAttemptAt) {
         OutboxEvent event = new OutboxEvent();
         event.setEventType(eventType);

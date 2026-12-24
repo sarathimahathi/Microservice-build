@@ -1,5 +1,6 @@
 package com.circleup.expense_service.service;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.CreateExpenseAdjustmentRequest;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseAdjustmentResponse;
@@ -17,8 +18,10 @@ import com.circleup.expense_service.repository.ExpenseAdjustmentShareRepository;
 import com.circleup.expense_service.repository.ExpenseParticipantRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
+import com.circleup.expense_service.security.AuthenticatedUserProvider;
 import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,11 +35,13 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class ExpenseService {
     private static final int MAX_ID_LENGTH = 100;
     private static final int MAX_DESCRIPTION_LENGTH = 255;
+    private static final int MAX_ADJUSTMENT_REASON_LENGTH = 500;
 
     private final EntityManager entityManager;
     private final ExpenseRepository expenseRepository;
@@ -48,6 +53,8 @@ public class ExpenseService {
     private final AuditLogService auditLogService;
     private final OutboxService outboxService;
     private final IdempotencyService idempotencyService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
+    private final GroupMembershipClient groupMembershipClient;
 
     public ExpenseService(
             ExpenseRepository expenseRepository,
@@ -59,6 +66,8 @@ public class ExpenseService {
             AuditLogService auditLogService,
             OutboxService outboxService,
             IdempotencyService idempotencyService,
+            AuthenticatedUserProvider authenticatedUserProvider,
+            GroupMembershipClient groupMembershipClient,
             EntityManager entityManager) {
 
         this.expenseRepository = expenseRepository;
@@ -70,6 +79,8 @@ public class ExpenseService {
         this.auditLogService = auditLogService;
         this.outboxService = outboxService;
         this.idempotencyService = idempotencyService;
+        this.authenticatedUserProvider = authenticatedUserProvider;
+        this.groupMembershipClient = groupMembershipClient;
         this.entityManager = entityManager;
     }
 
@@ -99,6 +110,17 @@ public class ExpenseService {
         validateRequest(groupId, request);
 
         String normalizedGroupId = groupId.trim();
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
+        String normalizedPayerUserId = request.getPayerUserId().trim();
+
+        Set<String> memberIds = new HashSet<>();
+        memberIds.add(callerUserId);
+        memberIds.add(normalizedPayerUserId);
+        for (ExpenseShareRequest share : request.getShares()) {
+            memberIds.add(share.getUserId().trim());
+        }
+        groupMembershipClient.validateGroupMembers(normalizedGroupId, callerUserId, memberIds);
+
         String normalizedKey = idempotencyService.normalizeAndValidateKey(idempotencyKey);
         String scope = IdempotencyService.expenseScope(normalizedGroupId);
         String requestHash = idempotencyService.hashExpenseRequest(normalizedGroupId, request);
@@ -114,7 +136,6 @@ public class ExpenseService {
             return replay.get();
         }
 
-        String normalizedPayerUserId = request.getPayerUserId().trim();
         String normalizedDescription = request.getDescription().trim();
         String normalizedCurrency = request.getCurrency().trim().toUpperCase();
         String normalizedSplitType = request.getSplitType().trim().toUpperCase();
@@ -132,7 +153,7 @@ public class ExpenseService {
         expense.setDescription(normalizedDescription);
         expense.setAmountMinor(request.getAmountMinor());
         expense.setCurrency(normalizedCurrency);
-        expense.setCreatedBy(normalizedPayerUserId);
+        expense.setCreatedBy(callerUserId);
         expense.setStatus("ACTIVE");
 
         Expense savedExpense = expenseRepository.save(expense);
@@ -246,25 +267,40 @@ public class ExpenseService {
                 "Group ID is required",
                 "Group ID must not exceed 100 characters"
         );
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
+        groupMembershipClient.validateGroupAccess(normalizedGroupId, callerUserId);
 
-        return expenseRepository
-                .findByGroupIdOrderByCreatedAtDesc(normalizedGroupId)
-                .stream()
-                .map(this::toResponse)
+        List<Expense> expenses = expenseRepository.findByGroupIdOrderByCreatedAtDesc(normalizedGroupId);
+        if (expenses.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> expenseIds = expenses.stream().map(Expense::getId).toList();
+        Map<UUID, List<ExpenseAdjustment>> adjustmentsByExpenseId =
+                adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(expenseIds).stream()
+                        .collect(Collectors.groupingBy(ExpenseAdjustment::getExpenseId));
+
+        return expenses.stream()
+                .map(expense -> toResponse(
+                        expense,
+                        adjustmentsByExpenseId.getOrDefault(expense.getId(), List.of())
+                ))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public ExpenseResponse getExpenseById(UUID expenseId) {
-
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
         Expense expense = findExpenseOrThrow(expenseId);
+        groupMembershipClient.validateGroupAccess(expense.getGroupId(), callerUserId);
         return toResponse(expense);
     }
 
     @Transactional
     public ExpenseResponse cancelExpense(UUID expenseId) {
-
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
         Expense expense = findExpenseOrThrow(expenseId);
+        groupMembershipClient.validateGroupAccess(expense.getGroupId(), callerUserId);
 
         if ("CANCELLED".equals(expense.getStatus())) {
             throw new IllegalStateException("Expense is already cancelled");
@@ -283,7 +319,7 @@ public class ExpenseService {
         auditMetadata.put("currency", savedExpense.getCurrency());
 
         auditLogService.record(
-                savedExpense.getCreatedBy(),
+                callerUserId,
                 "EXPENSE_CANCELLED",
                 savedExpense.getId(),
                 "Expense cancelled",
@@ -323,13 +359,20 @@ public class ExpenseService {
             UUID expenseId,
             CreateExpenseAdjustmentRequest request) {
 
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
         Expense expense = findExpenseOrThrow(expenseId);
+        groupMembershipClient.validateGroupAccess(expense.getGroupId(), callerUserId);
 
         if (!"ACTIVE".equals(expense.getStatus())) {
             throw new IllegalStateException("Only active expenses can be adjusted");
         }
 
         validateAdjustmentRequest(expenseId, request);
+
+        if (!callerUserId.equals(request.getCreatedBy().trim())) {
+            throw new AccessDeniedException(
+                    "Authenticated user does not match adjustment creator");
+        }
 
         List<ExpenseAdjustment> existingAdjustments =
                 adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId);
@@ -352,7 +395,7 @@ public class ExpenseService {
         adjustment.setExpenseId(expenseId);
         adjustment.setReason(request.getReason().trim());
         adjustment.setAmountDeltaMinor(request.getAmountDeltaMinor());
-        adjustment.setCreatedBy(request.getCreatedBy().trim());
+        adjustment.setCreatedBy(callerUserId);
 
         ExpenseAdjustment savedAdjustment = adjustmentRepository.save(adjustment);
         entityManager.flush();
@@ -414,20 +457,27 @@ public class ExpenseService {
 
     @Transactional(readOnly = true)
     public List<ExpenseAdjustmentResponse> getAdjustmentsByExpense(UUID expenseId) {
-
-        if (!expenseRepository.existsById(expenseId)) {
-            throw new NoSuchElementException("Expense not found");
-        }
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
+        Expense expense = findExpenseOrThrow(expenseId);
+        groupMembershipClient.validateGroupAccess(expense.getGroupId(), callerUserId);
 
         List<ExpenseAdjustment> adjustments =
                 adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId);
+        if (adjustments.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> adjustmentIds = adjustments.stream().map(ExpenseAdjustment::getId).toList();
+        Map<UUID, List<ExpenseAdjustmentShare>> sharesByAdjustmentId =
+                adjustmentShareRepository.findByAdjustmentIdIn(adjustmentIds).stream()
+                        .collect(Collectors.groupingBy(ExpenseAdjustmentShare::getAdjustmentId));
 
         List<ExpenseAdjustmentResponse> responses = new ArrayList<>();
-
         for (ExpenseAdjustment adjustment : adjustments) {
-            List<ExpenseAdjustmentShare> shares =
-                    adjustmentShareRepository.findByAdjustmentId(adjustment.getId());
-            responses.add(toAdjustmentResponse(adjustment, shares));
+            responses.add(toAdjustmentResponse(
+                    adjustment,
+                    sharesByAdjustmentId.getOrDefault(adjustment.getId(), List.of())
+            ));
         }
 
         return responses;
@@ -473,11 +523,11 @@ public class ExpenseService {
             effectiveSharesByUser.put(share.getUserId(), share.getShareMinor());
         }
 
-        for (ExpenseAdjustment previousAdjustment : existingAdjustments) {
-            List<ExpenseAdjustmentShare> previousShares =
-                    adjustmentShareRepository.findByAdjustmentId(previousAdjustment.getId());
-
-            for (ExpenseAdjustmentShare previousShare : previousShares) {
+        if (!existingAdjustments.isEmpty()) {
+            List<UUID> previousIds = existingAdjustments.stream()
+                    .map(ExpenseAdjustment::getId)
+                    .toList();
+            for (ExpenseAdjustmentShare previousShare : adjustmentShareRepository.findByAdjustmentIdIn(previousIds)) {
                 long updated = safeAdd(
                         effectiveSharesByUser.getOrDefault(previousShare.getUserId(), 0L),
                         previousShare.getShareDeltaMinor(),
@@ -504,13 +554,21 @@ public class ExpenseService {
     }
 
     private ExpenseResponse toResponse(Expense expense) {
+        List<ExpenseAdjustment> adjustments =
+                adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expense.getId());
+        return toResponse(expense, adjustments);
+    }
+
+    private ExpenseResponse toResponse(
+            Expense expense,
+            List<ExpenseAdjustment> adjustments) {
         return new ExpenseResponse(
                 expense.getId(),
                 expense.getGroupId(),
                 expense.getPayerUserId(),
                 expense.getDescription(),
                 expense.getAmountMinor(),
-                calculateEffectiveAmount(expense),
+                calculateEffectiveAmount(expense, adjustments),
                 expense.getCurrency(),
                 expense.getStatus(),
                 expense.getCreatedAt()
@@ -548,6 +606,11 @@ public class ExpenseService {
 
         if (request.getReason() == null || request.getReason().isBlank()) {
             throw new IllegalArgumentException("Adjustment reason is required");
+        }
+
+        if (request.getReason().trim().length() > MAX_ADJUSTMENT_REASON_LENGTH) {
+            throw new IllegalArgumentException(
+                    "Adjustment reason must not exceed 500 characters");
         }
 
         normalizeRequiredId(

@@ -1,5 +1,6 @@
 package com.circleup.expense_service.integration;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.CreateExpenseAdjustmentRequest;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
@@ -15,9 +16,13 @@ import com.circleup.expense_service.repository.SettlementRepository;
 import com.circleup.expense_service.service.BalanceService;
 import com.circleup.expense_service.service.ExpenseService;
 import com.circleup.expense_service.service.SettlementService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -46,9 +51,20 @@ class ExpenseCorrectionAndCancellationIntegrationTest {
     @Autowired
     private SettlementRepository settlementRepository;
 
+    @MockitoBean
+    private GroupMembershipClient groupMembershipClient;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     void shouldPersistAdjustmentsAndCancellationsAndRecalculateBalances() {
         String groupId = "test-group-" + UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-A", "n/a", "ROLE_USER")
+        );
 
         // 1. Create an expense of 10000 split equally between user-A and user-B.
         CreateExpenseRequest createExpense = new CreateExpenseRequest();
@@ -102,6 +118,9 @@ class ExpenseCorrectionAndCancellationIntegrationTest {
         assertEquals(6500L, suggestionsAfterAdjustment.get(0).amountMinor());
 
         // 3. Record a partial settlement of 2500, then cancel it.
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-B", "n/a", "ROLE_USER")
+        );
         SettlementRequest settlementRequest = new SettlementRequest();
         settlementRequest.setFromUserId("user-B");
         settlementRequest.setToUserId("user-A");

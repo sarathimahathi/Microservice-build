@@ -1,6 +1,7 @@
 
 package com.circleup.expense_service.service;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.SettlementSuggestionResponse;
 import com.circleup.expense_service.entity.Expense;
@@ -13,6 +14,7 @@ import com.circleup.expense_service.repository.ExpenseAdjustmentShareRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
 import com.circleup.expense_service.repository.SettlementRepository;
+import com.circleup.expense_service.security.AuthenticatedUserProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +22,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class BalanceService {
@@ -30,6 +34,8 @@ public class BalanceService {
     private final ExpenseAdjustmentRepository adjustmentRepository;
     private final ExpenseAdjustmentShareRepository adjustmentShareRepository;
     private final SettlementRepository settlementRepository;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
+    private final GroupMembershipClient groupMembershipClient;
 
     public BalanceService(
             ExpenseRepository expenseRepository,
@@ -37,7 +43,9 @@ public class BalanceService {
             ExpenseAdjustmentRepository adjustmentRepository,
             ExpenseAdjustmentShareRepository adjustmentShareRepository,
             SettlementRepository settlementRepository,
-            DebtSimplificationService debtSimplificationService) {
+            DebtSimplificationService debtSimplificationService,
+            AuthenticatedUserProvider authenticatedUserProvider,
+            GroupMembershipClient groupMembershipClient) {
 
         this.expenseRepository = expenseRepository;
         this.shareRepository = shareRepository;
@@ -45,6 +53,8 @@ public class BalanceService {
         this.adjustmentShareRepository = adjustmentShareRepository;
         this.settlementRepository = settlementRepository;
         this.debtSimplificationService = debtSimplificationService;
+        this.authenticatedUserProvider = authenticatedUserProvider;
+        this.groupMembershipClient = groupMembershipClient;
     }
 
     @Transactional(readOnly = true)
@@ -58,66 +68,86 @@ public class BalanceService {
             throw new IllegalArgumentException("Group ID must not exceed 100 characters");
         }
 
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
+        groupMembershipClient.validateGroupAccess(normalizedGroupId, callerUserId);
+
+        return calculateBalancesInternal(normalizedGroupId);
+    }
+
+    List<BalanceResponse> calculateBalancesInternal(String normalizedGroupId) {
+
         // currency -> userId -> net balance
         Map<String, Map<String, Long>> balances = new HashMap<>();
 
-        // 1. Calculate credits and shares for active expenses.
-        List<Expense> expenses =
-                expenseRepository.findByGroupIdOrderByCreatedAtDesc(normalizedGroupId);
+        // 1. Calculate credits and shares for active expenses in batched queries (no N+1).
+        List<Expense> activeExpenses =
+                expenseRepository.findByGroupIdAndStatusOrderByCreatedAtDesc(normalizedGroupId, "ACTIVE");
 
-        for (Expense expense : expenses) {
+        if (!activeExpenses.isEmpty()) {
+            List<UUID> expenseIds = activeExpenses.stream()
+                    .map(Expense::getId)
+                    .toList();
 
-            if (!"ACTIVE".equals(expense.getStatus())) {
-                continue;
-            }
+            Map<UUID, List<ExpenseShare>> sharesByExpenseId =
+                    shareRepository.findByExpenseIdIn(expenseIds).stream()
+                            .collect(Collectors.groupingBy(ExpenseShare::getExpenseId));
 
-            String currency = expense.getCurrency();
+            List<ExpenseAdjustment> allAdjustments =
+                    adjustmentRepository.findByExpenseIdInOrderByCreatedAtDesc(expenseIds);
 
-            // The payer receives credit for the full amount paid.
-            addBalance(
-                    balances,
-                    currency,
-                    expense.getPayerUserId(),
-                    expense.getAmountMinor()
-            );
+            Map<UUID, List<ExpenseAdjustment>> adjustmentsByExpenseId =
+                    allAdjustments.stream()
+                            .collect(Collectors.groupingBy(ExpenseAdjustment::getExpenseId));
 
-            // Each participant is debited their share.
-            List<ExpenseShare> shares =
-                    shareRepository.findByExpenseId(expense.getId());
+            Map<UUID, List<ExpenseAdjustmentShare>> adjustmentSharesByAdjustmentId =
+                    allAdjustments.isEmpty()
+                            ? Map.of()
+                            : adjustmentShareRepository.findByAdjustmentIdIn(
+                                    allAdjustments.stream()
+                                            .map(ExpenseAdjustment::getId)
+                                            .toList()
+                            ).stream()
+                            .collect(Collectors.groupingBy(ExpenseAdjustmentShare::getAdjustmentId));
 
-            for (ExpenseShare share : shares) {
-                addBalance(
-                        balances,
-                        currency,
-                        share.getUserId(),
-                        safeNegate(share.getShareMinor())
-                );
-            }
+            for (Expense expense : activeExpenses) {
+                String currency = expense.getCurrency();
 
-            // Apply valid expense adjustments for this active expense.
-            List<ExpenseAdjustment> adjustments =
-                    adjustmentRepository
-                            .findByExpenseIdOrderByCreatedAtDesc(expense.getId());
-
-            for (ExpenseAdjustment adjustment : adjustments) {
+                // The payer receives credit for the full amount paid.
                 addBalance(
                         balances,
                         currency,
                         expense.getPayerUserId(),
-                        adjustment.getAmountDeltaMinor()
+                        expense.getAmountMinor()
                 );
 
-                List<ExpenseAdjustmentShare> adjustmentShares =
-                        adjustmentShareRepository
-                                .findByAdjustmentId(adjustment.getId());
-
-                for (ExpenseAdjustmentShare adjustmentShare : adjustmentShares) {
+                // Each participant is debited their share.
+                for (ExpenseShare share : sharesByExpenseId.getOrDefault(expense.getId(), List.of())) {
                     addBalance(
                             balances,
                             currency,
-                            adjustmentShare.getUserId(),
-                            safeNegate(adjustmentShare.getShareDeltaMinor())
+                            share.getUserId(),
+                            safeNegate(share.getShareMinor())
                     );
+                }
+
+                // Apply valid expense adjustments for this active expense.
+                for (ExpenseAdjustment adjustment : adjustmentsByExpenseId.getOrDefault(expense.getId(), List.of())) {
+                    addBalance(
+                            balances,
+                            currency,
+                            expense.getPayerUserId(),
+                            adjustment.getAmountDeltaMinor()
+                    );
+
+                    for (ExpenseAdjustmentShare adjustmentShare :
+                            adjustmentSharesByAdjustmentId.getOrDefault(adjustment.getId(), List.of())) {
+                        addBalance(
+                                balances,
+                                currency,
+                                adjustmentShare.getUserId(),
+                                safeNegate(adjustmentShare.getShareDeltaMinor())
+                        );
+                    }
                 }
             }
         }
@@ -125,13 +155,9 @@ public class BalanceService {
         // 2. Adjust balances using recorded settlements.
         List<Settlement> settlements =
                 settlementRepository
-                        .findByGroupIdOrderByCreatedAtDesc(normalizedGroupId);
+                        .findByGroupIdAndStatusOrderByCreatedAtDesc(normalizedGroupId, "RECORDED");
 
         for (Settlement settlement : settlements) {
-
-            if (!"RECORDED".equals(settlement.getStatus())) {
-                continue;
-            }
 
             String currency = settlement.getCurrency();
             long amount = settlement.getAmountMinor();
@@ -164,10 +190,15 @@ public class BalanceService {
             for (Map.Entry<String, Long> userEntry
                     : currencyEntry.getValue().entrySet()) {
 
+                long netBalance = userEntry.getValue();
+                if (netBalance == 0L) {
+                    continue;
+                }
+
                 result.add(new BalanceResponse(
                         userEntry.getKey(),
                         currency,
-                        userEntry.getValue()
+                        netBalance
                 ));
             }
         }

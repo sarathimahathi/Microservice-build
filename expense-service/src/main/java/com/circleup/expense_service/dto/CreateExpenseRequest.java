@@ -36,7 +36,6 @@ public class CreateExpenseRequest {
 
     @Schema(description = "Participant share entries")
     @NotEmpty
-    @Valid
     private List<@NotNull @Valid ExpenseShareRequest> shares;
 
     public String getPayerUserId() {

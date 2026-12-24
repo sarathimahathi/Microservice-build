@@ -1,5 +1,6 @@
 package com.circleup.expense_service.integration;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.ExpenseShareRequest;
@@ -15,9 +16,13 @@ import com.circleup.expense_service.repository.SettlementRepository;
 import com.circleup.expense_service.service.ExpenseService;
 import com.circleup.expense_service.service.IdempotencyService;
 import com.circleup.expense_service.service.SettlementService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.List;
@@ -58,10 +63,21 @@ class AuditAndOutboxRollbackIntegrationTest {
     @MockitoSpyBean
     private OutboxEventRepository outboxEventRepository;
 
+    @MockitoBean
+    private GroupMembershipClient groupMembershipClient;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     void shouldRollBackExpenseAndAuditLogWhenOutboxSaveFails() {
         String groupId = "rollback-group-" + UUID.randomUUID();
         String actorId = "rollback-user-" + UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken(actorId, "n/a", "ROLE_USER")
+        );
 
         CreateExpenseRequest request = new CreateExpenseRequest();
         request.setPayerUserId(actorId);
@@ -99,6 +115,30 @@ class AuditAndOutboxRollbackIntegrationTest {
     void shouldRollBackSettlementAndAuditLogWhenOutboxSaveFails() {
         String groupId = "rollback-settlement-group-" + UUID.randomUUID();
         String actorId = "rollback-sender-" + UUID.randomUUID();
+        String setupKey = "setup-exp-" + UUID.randomUUID();
+
+        // Seed an active expense so actorId legitimately owes receiver-user 1500 INR.
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("receiver-user", "n/a", "ROLE_USER")
+        );
+        CreateExpenseRequest expenseRequest = new CreateExpenseRequest();
+        expenseRequest.setPayerUserId("receiver-user");
+        expenseRequest.setDescription("Shared meal");
+        expenseRequest.setAmountMinor(3000L);
+        expenseRequest.setCurrency("INR");
+        expenseRequest.setSplitType("EQUAL");
+        ExpenseShareRequest es1 = new ExpenseShareRequest();
+        es1.setUserId("receiver-user");
+        ExpenseShareRequest es2 = new ExpenseShareRequest();
+        es2.setUserId(actorId);
+        expenseRequest.setShares(List.of(es1, es2));
+
+        ExpenseResponse setupExpense = expenseService.createExpense(groupId, expenseRequest, setupKey);
+        UUID setupExpenseId = setupExpense.getId();
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken(actorId, "n/a", "ROLE_USER")
+        );
 
         SettlementRequest request = new SettlementRequest();
         request.setFromUserId(actorId);
@@ -107,22 +147,38 @@ class AuditAndOutboxRollbackIntegrationTest {
         request.setCurrency("INR");
 
         String idempotencyKey = "rollback-settle-" + UUID.randomUUID();
-        doThrow(new RuntimeException("Simulated outbox failure"))
-                .when(outboxEventRepository)
-                .save(any(OutboxEvent.class));
+        try {
+            doThrow(new RuntimeException("Simulated outbox failure"))
+                    .when(outboxEventRepository)
+                    .save(any(OutboxEvent.class));
 
-        assertThrows(
-                RuntimeException.class,
-                () -> settlementService.createSettlement(groupId, request, idempotencyKey)
-        );
+            assertThrows(
+                    RuntimeException.class,
+                    () -> settlementService.createSettlement(groupId, request, idempotencyKey)
+            );
 
-        assertTrue(settlementRepository.findByGroupIdOrderByCreatedAtDesc(groupId).isEmpty());
-        assertTrue(auditLogRepository.findByActorUserId(actorId).isEmpty());
-        assertTrue(idempotencyRecordRepository
-                .findByIdempotencyKeyAndEndpoint(idempotencyKey, IdempotencyService.settlementScope(groupId))
-                .isEmpty());
-        assertTrue(outboxEventRepository.findByPublishedAtIsNullOrderByCreatedAtAsc().stream()
-                .noneMatch(e -> e.getPayload().contains(groupId)));
+            assertTrue(settlementRepository.findByGroupIdOrderByCreatedAtDesc(groupId).isEmpty());
+            assertTrue(auditLogRepository.findByActorUserId(actorId).isEmpty());
+            assertTrue(idempotencyRecordRepository
+                    .findByIdempotencyKeyAndEndpoint(idempotencyKey, IdempotencyService.settlementScope(groupId))
+                    .isEmpty());
+            assertTrue(outboxEventRepository.findByPublishedAtIsNullOrderByCreatedAtAsc().stream()
+                    .noneMatch(e -> e.getPayload().contains("SETTLEMENT_RECORDED") && e.getPayload().contains(groupId)));
+        } finally {
+            reset(outboxEventRepository);
+            outboxEventRepository.deleteAll(
+                    outboxEventRepository.findAll().stream()
+                            .filter(e -> setupExpenseId.equals(e.getAggregateId()))
+                            .toList()
+            );
+            auditLogRepository.deleteAll(auditLogRepository.findByTargetIdOrderByCreatedAtDesc(setupExpenseId));
+            participantRepository.deleteAll(participantRepository.findByExpenseId(setupExpenseId));
+            shareRepository.deleteAll(shareRepository.findByExpenseId(setupExpenseId));
+            idempotencyRecordRepository
+                    .findByIdempotencyKeyAndEndpoint(setupKey, IdempotencyService.expenseScope(groupId))
+                    .ifPresent(idempotencyRecordRepository::delete);
+            expenseRepository.deleteById(setupExpenseId);
+        }
     }
 
     @Test
@@ -130,6 +186,9 @@ class AuditAndOutboxRollbackIntegrationTest {
         String groupId = "rollback-retry-group-" + UUID.randomUUID();
         String actorId = "rollback-retry-user-" + UUID.randomUUID();
         String idempotencyKey = "rollback-retry-key-" + UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken(actorId, "n/a", "ROLE_USER")
+        );
 
         CreateExpenseRequest request = new CreateExpenseRequest();
         request.setPayerUserId(actorId);

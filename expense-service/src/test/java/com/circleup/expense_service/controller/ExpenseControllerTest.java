@@ -1,5 +1,6 @@
 package com.circleup.expense_service.controller;
 
+import com.circleup.expense_service.config.SecurityConfig;
 import com.circleup.expense_service.dto.ExpenseAdjustmentResponse;
 import com.circleup.expense_service.dto.ExpenseAdjustmentShareResponse;
 import com.circleup.expense_service.dto.ExpenseResponse;
@@ -23,13 +24,14 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(ExpenseController.class)
-@Import(GlobalExceptionHandler.class)
+@Import({GlobalExceptionHandler.class, SecurityConfig.class})
 class ExpenseControllerTest {
 
     @Autowired
@@ -55,10 +57,19 @@ class ExpenseControllerTest {
 
         when(expenseService.cancelExpense(expenseId)).thenReturn(response);
 
-        mockMvc.perform(post("/api/v1/expenses/{expenseId}/cancel", expenseId))
+        mockMvc.perform(post("/api/v1/expenses/{expenseId}/cancel", expenseId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(expenseId.toString()))
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
+    void shouldReturnUnauthorizedWhenExpenseRequestHasNoAuthentication() throws Exception {
+        mockMvc.perform(get("/api/v1/groups/{groupId}/expenses", "group-1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Authentication is required"));
     }
 
     @Test
@@ -67,7 +78,8 @@ class ExpenseControllerTest {
         when(expenseService.cancelExpense(expenseId))
                 .thenThrow(new IllegalStateException("Expense is already cancelled"));
 
-        mockMvc.perform(post("/api/v1/expenses/{expenseId}/cancel", expenseId))
+        mockMvc.perform(post("/api/v1/expenses/{expenseId}/cancel", expenseId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1"))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("Expense is already cancelled"));
@@ -107,6 +119,7 @@ class ExpenseControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/expenses/{expenseId}/adjustments", expenseId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
@@ -114,7 +127,8 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.amountDeltaMinor").value(1000))
                 .andExpect(jsonPath("$.shares.length()").value(2));
 
-        mockMvc.perform(get("/api/v1/expenses/{expenseId}/adjustments", expenseId))
+        mockMvc.perform(get("/api/v1/expenses/{expenseId}/adjustments", expenseId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].reason").value("Tip added"));
@@ -155,6 +169,7 @@ class ExpenseControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", "idem-equal-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(equalPayload))
@@ -176,6 +191,7 @@ class ExpenseControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", "idem-pct-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(percentagePayload))
@@ -199,6 +215,7 @@ class ExpenseControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", "idem-invalid-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidPayload))
@@ -224,6 +241,7 @@ class ExpenseControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isBadRequest())
@@ -251,6 +269,7 @@ class ExpenseControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", "idem-conflict-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
@@ -291,6 +310,7 @@ class ExpenseControllerTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", "idem-replay-status")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
@@ -301,6 +321,7 @@ class ExpenseControllerTest {
     @Test
     void shouldReturnSafeErrorResponsesForMalformedJsonInvalidUuidAndUnexpectedError() throws Exception {
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", "group-1")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", "idem-malformed-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{bad-json"))
@@ -308,7 +329,8 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("Malformed JSON request body"));
 
-        mockMvc.perform(get("/api/v1/expenses/{expenseId}", "not-a-uuid"))
+        mockMvc.perform(get("/api/v1/expenses/{expenseId}", "not-a-uuid")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("Invalid value for parameter 'expenseId'"));
@@ -316,7 +338,8 @@ class ExpenseControllerTest {
         when(expenseService.getExpensesByGroup("group-err"))
                 .thenThrow(new RuntimeException("SELECT * FROM secret_table failed"));
 
-        mockMvc.perform(get("/api/v1/groups/{groupId}/expenses", "group-err"))
+        mockMvc.perform(get("/api/v1/groups/{groupId}/expenses", "group-err")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1"))))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500))
                 .andExpect(jsonPath("$.message").value("An unexpected internal error occurred"));
@@ -329,6 +352,7 @@ class ExpenseControllerTest {
                 .thenThrow(new IllegalArgumentException("Adjustment amount must be non-zero"));
 
         mockMvc.perform(post("/api/v1/expenses/{expenseId}/adjustments", expenseId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"No change\",\"createdBy\":\"user-1\",\"amountDeltaMinor\":0,\"shares\":[{\"userId\":\"user-1\",\"shareDeltaMinor\":0}]}"))
                 .andExpect(status().isBadRequest())
@@ -341,6 +365,7 @@ class ExpenseControllerTest {
         UUID expenseId = UUID.randomUUID();
 
         mockMvc.perform(post("/api/v1/expenses/{expenseId}/adjustments", expenseId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"No change\",\"createdBy\":\"user-1\",\"amountDeltaMinor\":100,\"shares\":[]}"))
                 .andExpect(status().isBadRequest());
@@ -352,7 +377,8 @@ class ExpenseControllerTest {
         when(expenseService.getAdjustmentsByExpense(expenseId))
                 .thenThrow(new NoSuchElementException("Expense not found"));
 
-        mockMvc.perform(get("/api/v1/expenses/{expenseId}/adjustments", expenseId))
+        mockMvc.perform(get("/api/v1/expenses/{expenseId}/adjustments", expenseId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }

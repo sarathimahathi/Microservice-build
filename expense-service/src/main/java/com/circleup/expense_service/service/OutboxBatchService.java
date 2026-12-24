@@ -135,6 +135,30 @@ public class OutboxBatchService {
         return true;
     }
 
+    @Transactional(readOnly = true)
+    public List<OutboxEvent> findExhaustedEvents(int maxRetries) {
+        return outboxEventRepository
+                .findByPublishedAtIsNullAndRetryCountGreaterThanEqualOrderByCreatedAtAsc(maxRetries);
+    }
+
+    @Transactional(readOnly = true)
+    public long countExhaustedEvents(int maxRetries) {
+        return outboxEventRepository.countByPublishedAtIsNullAndRetryCountGreaterThanEqual(maxRetries);
+    }
+
+    @Transactional
+    public boolean requeueExhaustedEvent(UUID eventId) {
+        if (eventId == null) {
+            return false;
+        }
+        int updated = outboxEventRepository.resetExhaustedForRetry(eventId);
+        if (updated > 0) {
+            log.info("Requeued exhausted outbox event {} for retry.", eventId);
+            return true;
+        }
+        return false;
+    }
+
     private String truncateError(String message) {
         if (message == null || message.isBlank()) {
             return "Unknown publishing error";

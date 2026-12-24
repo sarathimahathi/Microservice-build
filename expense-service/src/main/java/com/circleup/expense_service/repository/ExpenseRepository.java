@@ -9,5 +9,7 @@ public interface ExpenseRepository extends JpaRepository<Expense, UUID> {
 
     List<Expense> findByGroupIdOrderByCreatedAtDesc(String groupId);
 
+    List<Expense> findByGroupIdAndStatusOrderByCreatedAtDesc(String groupId, String status);
+
     List<Expense> findByPayerUserId(String payerUserId);
 }

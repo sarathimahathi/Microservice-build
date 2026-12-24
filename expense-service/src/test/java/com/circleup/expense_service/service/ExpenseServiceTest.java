@@ -1,5 +1,6 @@
 package com.circleup.expense_service.service;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.CreateExpenseAdjustmentRequest;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseAdjustmentResponse;
@@ -17,12 +18,14 @@ import com.circleup.expense_service.repository.ExpenseParticipantRepository;
 import com.circleup.expense_service.repository.ExpenseRepository;
 import com.circleup.expense_service.repository.ExpenseShareRepository;
 import com.circleup.expense_service.repository.IdempotencyRecordRepository;
+import com.circleup.expense_service.security.AuthenticatedUserProvider;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
@@ -57,12 +60,17 @@ class ExpenseServiceTest {
     @Mock
     private IdempotencyRecordRepository idempotencyRecordRepository;
     @Mock
+    private AuthenticatedUserProvider authenticatedUserProvider;
+    @Mock
+    private GroupMembershipClient groupMembershipClient;
+    @Mock
     private EntityManager entityManager;
 
     private ExpenseService expenseService;
 
     @BeforeEach
     void setUp() {
+        lenient().when(authenticatedUserProvider.getCurrentUserId()).thenReturn("user-1");
         IdempotencyService idempotencyService = new IdempotencyService(
                 idempotencyRecordRepository,
                 new ObjectMapper()
@@ -77,6 +85,8 @@ class ExpenseServiceTest {
                 auditLogService,
                 outboxService,
                 idempotencyService,
+                authenticatedUserProvider,
+                groupMembershipClient,
                 entityManager
         );
     }
@@ -167,6 +177,41 @@ class ExpenseServiceTest {
     }
 
     @Test
+    void shouldRejectAdjustmentWhenCallerDoesNotMatchCreatedByOrNotGroupMember() {
+        UUID expenseId = UUID.randomUUID();
+        Expense expense = buildExpense(expenseId, 10000L, "ACTIVE");
+        when(expenseRepository.findById(expenseId)).thenReturn(Optional.of(expense));
+        when(participantRepository.findByExpenseId(expenseId)).thenReturn(List.of(
+                participant(expenseId, "user-1", "PAYER"),
+                participant(expenseId, "user-2", "PARTICIPANT")
+        ));
+
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn("user-2");
+
+        CreateExpenseAdjustmentRequest spoofedCreator = buildAdjustmentRequest(
+                "Tip",
+                "user-1",
+                100L,
+                List.of(shareDelta("user-1", 100L))
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> expenseService.createAdjustment(expenseId, spoofedCreator)
+        );
+        verify(adjustmentRepository, never()).save(any());
+
+        doThrow(new AccessDeniedException("User is not a member of this group"))
+                .when(groupMembershipClient)
+                .validateGroupAccess("group-1", "user-2");
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> expenseService.getExpenseById(expenseId)
+        );
+    }
+
+    @Test
     void shouldThrowNotFoundWhenCancellingMissingExpense() {
         UUID expenseId = UUID.randomUUID();
         when(expenseRepository.findById(expenseId)).thenReturn(Optional.empty());
@@ -238,10 +283,9 @@ class ExpenseServiceTest {
         s2.setUserId("user-2");
         s2.setShareDeltaMinor(1000L);
 
-        when(expenseRepository.existsById(expenseId)).thenReturn(true);
         when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId))
                 .thenReturn(List.of(savedAdj));
-        when(adjustmentShareRepository.findByAdjustmentId(adjustmentId))
+        when(adjustmentShareRepository.findByAdjustmentIdIn(List.of(adjustmentId)))
                 .thenReturn(List.of(s1, s2));
 
         List<ExpenseAdjustmentResponse> history = expenseService.getAdjustmentsByExpense(expenseId);
@@ -513,7 +557,7 @@ class ExpenseServiceTest {
         ));
         when(adjustmentRepository.findByExpenseIdOrderByCreatedAtDesc(expenseId))
                 .thenReturn(List.of(previousAdjustment));
-        when(adjustmentShareRepository.findByAdjustmentId(previousAdjustmentId))
+        when(adjustmentShareRepository.findByAdjustmentIdIn(List.of(previousAdjustmentId)))
                 .thenReturn(List.of(prevShare1, prevShare2));
 
         CreateExpenseAdjustmentRequest laterRequest = buildAdjustmentRequest(
@@ -532,6 +576,26 @@ class ExpenseServiceTest {
         );
         assertEquals("Resulting share cannot be negative for user: user-2", ex.getMessage());
         verify(adjustmentRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectOversizedAdjustmentReason() {
+        UUID expenseId = UUID.randomUUID();
+        Expense expense = buildExpense(expenseId, 10000L, "ACTIVE");
+        when(expenseRepository.findById(expenseId)).thenReturn(Optional.of(expense));
+
+        CreateExpenseAdjustmentRequest oversizedReasonRequest = buildAdjustmentRequest(
+                "r".repeat(501),
+                "user-1",
+                1000L,
+                List.of(shareDelta("user-1", 500L), shareDelta("user-2", 500L))
+        );
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> expenseService.createAdjustment(expenseId, oversizedReasonRequest)
+        );
+        assertEquals("Adjustment reason must not exceed 500 characters", ex.getMessage());
     }
 
     @Test

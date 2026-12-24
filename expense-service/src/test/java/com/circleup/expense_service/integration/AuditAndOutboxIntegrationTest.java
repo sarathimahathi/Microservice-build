@@ -1,5 +1,6 @@
 package com.circleup.expense_service.integration;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.CreateExpenseAdjustmentRequest;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseAdjustmentShareRequest;
@@ -13,9 +14,13 @@ import com.circleup.expense_service.repository.ExpenseAuditLogRepository;
 import com.circleup.expense_service.repository.OutboxEventRepository;
 import com.circleup.expense_service.service.ExpenseService;
 import com.circleup.expense_service.service.SettlementService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -39,9 +44,20 @@ class AuditAndOutboxIntegrationTest {
     @Autowired
     private OutboxEventRepository outboxEventRepository;
 
+    @MockitoBean
+    private GroupMembershipClient groupMembershipClient;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     void shouldPersistAuditLogsAndOutboxEventsForAllExpenseAndSettlementOperations() {
         String groupId = "audit-outbox-group-" + UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-A", "n/a", "ROLE_USER")
+        );
 
         // 1. Expense creation
         CreateExpenseRequest createExpense = new CreateExpenseRequest();
@@ -65,7 +81,24 @@ class AuditAndOutboxIntegrationTest {
         ));
         expenseService.createAdjustment(expense.getId(), adjustment);
 
-        // 3. Expense cancellation
+        // 3. Settlement creation & cancellation while expense is still ACTIVE (user-B owes 5500 INR)
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-B", "n/a", "ROLE_USER")
+        );
+        SettlementRequest settlementRequest = new SettlementRequest();
+        settlementRequest.setFromUserId("user-B");
+        settlementRequest.setToUserId("user-A");
+        settlementRequest.setAmountMinor(3000L);
+        settlementRequest.setCurrency("INR");
+
+        SettlementResponse settlement =
+                settlementService.createSettlement(groupId, settlementRequest, UUID.randomUUID().toString());
+        settlementService.cancelSettlement(settlement.getId());
+
+        // 4. Expense cancellation
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-A", "n/a", "ROLE_USER")
+        );
         expenseService.cancelExpense(expense.getId());
 
         List<ExpenseAuditLog> expenseAuditLogs =
@@ -84,17 +117,6 @@ class AuditAndOutboxIntegrationTest {
         assertEquals("EXPENSE_CREATED", expenseEvents.get(0).getEventType());
         assertEquals("EXPENSE_ADJUSTED", expenseEvents.get(1).getEventType());
         assertEquals("EXPENSE_CANCELLED", expenseEvents.get(2).getEventType());
-
-        // 4. Settlement creation & 5. Settlement cancellation
-        SettlementRequest settlementRequest = new SettlementRequest();
-        settlementRequest.setFromUserId("user-B");
-        settlementRequest.setToUserId("user-A");
-        settlementRequest.setAmountMinor(3000L);
-        settlementRequest.setCurrency("INR");
-
-        SettlementResponse settlement =
-                settlementService.createSettlement(groupId, settlementRequest, UUID.randomUUID().toString());
-        settlementService.cancelSettlement(settlement.getId());
 
         List<ExpenseAuditLog> settlementAuditLogs =
                 auditLogRepository.findByTargetIdOrderByCreatedAtDesc(settlement.getId());

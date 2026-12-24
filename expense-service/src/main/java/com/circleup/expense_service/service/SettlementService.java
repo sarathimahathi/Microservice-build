@@ -1,20 +1,28 @@
 
 package com.circleup.expense_service.service;
 
-import jakarta.persistence.EntityManager;
+import com.circleup.expense_service.client.GroupMembershipClient;
+import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.entity.Settlement;
 import com.circleup.expense_service.repository.SettlementRepository;
+import com.circleup.expense_service.security.AuthenticatedUserProvider;
+import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -23,22 +31,35 @@ public class SettlementService {
 
     private final EntityManager entityManager;
     private final SettlementRepository settlementRepository;
+    private final BalanceService balanceService;
     private final AuditLogService auditLogService;
     private final OutboxService outboxService;
     private final IdempotencyService idempotencyService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
+    private final GroupMembershipClient groupMembershipClient;
+    private final long duplicateWindowSeconds;
 
     public SettlementService(
             SettlementRepository settlementRepository,
+            BalanceService balanceService,
             AuditLogService auditLogService,
             OutboxService outboxService,
             IdempotencyService idempotencyService,
-            EntityManager entityManager) {
+            AuthenticatedUserProvider authenticatedUserProvider,
+            GroupMembershipClient groupMembershipClient,
+            EntityManager entityManager,
+            @Value("${circleup.settlement.duplicate-window-seconds:60}")
+            long duplicateWindowSeconds) {
 
         this.settlementRepository = settlementRepository;
+        this.balanceService = balanceService;
         this.auditLogService = auditLogService;
         this.outboxService = outboxService;
         this.idempotencyService = idempotencyService;
+        this.authenticatedUserProvider = authenticatedUserProvider;
+        this.groupMembershipClient = groupMembershipClient;
         this.entityManager = entityManager;
+        this.duplicateWindowSeconds = duplicateWindowSeconds;
     }
 
     @Transactional
@@ -67,6 +88,25 @@ public class SettlementService {
         validateRequest(groupId, request);
 
         String normalizedGroupId = groupId.trim();
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
+        String normalizedFromUserId = request.getFromUserId().trim();
+        String normalizedToUserId = request.getToUserId().trim();
+
+        Set<String> memberIds = new HashSet<>();
+        memberIds.add(callerUserId);
+        memberIds.add(normalizedFromUserId);
+        memberIds.add(normalizedToUserId);
+        groupMembershipClient.validateGroupMembers(
+                normalizedGroupId,
+                callerUserId,
+                memberIds
+        );
+
+        if (!callerUserId.equals(normalizedFromUserId)) {
+            throw new AccessDeniedException(
+                    "Authenticated user must match settlement sender");
+        }
+
         String normalizedKey = idempotencyService.normalizeAndValidateKey(idempotencyKey);
         String scope = IdempotencyService.settlementScope(normalizedGroupId);
         String requestHash = idempotencyService.hashSettlementRequest(normalizedGroupId, request);
@@ -82,9 +122,31 @@ public class SettlementService {
             return replay.get();
         }
 
-        String normalizedFromUserId = request.getFromUserId().trim();
-        String normalizedToUserId = request.getToUserId().trim();
         String normalizedCurrency = request.getCurrency().trim().toUpperCase();
+
+        // Serialize settlement creation/cancellation per group against concurrent over-settlement races.
+        settlementRepository.acquireGroupSettlementLock(normalizedGroupId);
+
+        if (duplicateWindowSeconds > 0
+                && settlementRepository.existsByGroupIdAndFromUserIdAndToUserIdAndAmountMinorAndCurrencyAndStatusAndCreatedAtAfter(
+                        normalizedGroupId,
+                        normalizedFromUserId,
+                        normalizedToUserId,
+                        request.getAmountMinor(),
+                        normalizedCurrency,
+                        "RECORDED",
+                        Instant.now().minusSeconds(duplicateWindowSeconds))) {
+            throw new IllegalStateException(
+                    "Duplicate settlement detected within cooldown window; retry later or reuse the original Idempotency-Key");
+        }
+
+        validateOutstandingBalances(
+                normalizedGroupId,
+                normalizedFromUserId,
+                normalizedToUserId,
+                normalizedCurrency,
+                request.getAmountMinor()
+        );
 
         Settlement settlement = new Settlement();
 
@@ -94,7 +156,7 @@ public class SettlementService {
         settlement.setAmountMinor(request.getAmountMinor());
         settlement.setCurrency(normalizedCurrency);
         settlement.setStatus("RECORDED");
-        settlement.setCreatedBy(normalizedFromUserId);
+        settlement.setCreatedBy(callerUserId);
 
         Settlement saved = settlementRepository.save(settlement);
 
@@ -152,6 +214,8 @@ public class SettlementService {
                 "Group ID is required",
                 "Group ID must not exceed 100 characters"
         );
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
+        groupMembershipClient.validateGroupAccess(normalizedGroupId, callerUserId);
 
         return settlementRepository
                 .findByGroupIdOrderByCreatedAtDesc(normalizedGroupId)
@@ -162,10 +226,23 @@ public class SettlementService {
 
     @Transactional
     public SettlementResponse cancelSettlement(UUID settlementId) {
-
+        String callerUserId = authenticatedUserProvider.getCurrentUserId();
         Settlement settlement = settlementRepository.findById(settlementId)
                 .orElseThrow(() ->
                         new NoSuchElementException("Settlement not found"));
+
+        groupMembershipClient.validateGroupAccess(settlement.getGroupId(), callerUserId);
+
+        boolean participantOrCreator = callerUserId.equals(settlement.getCreatedBy())
+                || callerUserId.equals(settlement.getFromUserId())
+                || callerUserId.equals(settlement.getToUserId());
+        if (!participantOrCreator) {
+            throw new AccessDeniedException(
+                    "Only settlement participants can cancel this settlement");
+        }
+
+        settlementRepository.acquireGroupSettlementLock(settlement.getGroupId());
+        entityManager.refresh(settlement);
 
         if ("CANCELLED".equals(settlement.getStatus())) {
             throw new IllegalStateException("Settlement is already cancelled");
@@ -189,7 +266,7 @@ public class SettlementService {
         auditMetadata.put("currency", saved.getCurrency());
 
         auditLogService.record(
-                saved.getCreatedBy(),
+                callerUserId,
                 "SETTLEMENT_CANCELLED",
                 saved.getId(),
                 "Settlement cancelled",
@@ -273,6 +350,49 @@ public class SettlementService {
         }
 
         return trimmed;
+    }
+
+    private void validateOutstandingBalances(
+            String normalizedGroupId,
+            String normalizedFromUserId,
+            String normalizedToUserId,
+            String normalizedCurrency,
+            long amountMinor) {
+
+        List<BalanceResponse> balances = balanceService.calculateBalancesInternal(normalizedGroupId);
+
+        long senderNet = 0L;
+        long receiverNet = 0L;
+        for (BalanceResponse balance : balances) {
+            if (!normalizedCurrency.equals(balance.getCurrency())) {
+                continue;
+            }
+            if (normalizedFromUserId.equals(balance.getUserId())) {
+                senderNet = balance.getNetBalanceMinor();
+            } else if (normalizedToUserId.equals(balance.getUserId())) {
+                receiverNet = balance.getNetBalanceMinor();
+            }
+        }
+
+        if (senderNet >= 0L) {
+            throw new IllegalArgumentException(
+                    "Settlement sender does not owe any balance in this currency");
+        }
+
+        if (-amountMinor < senderNet) {
+            throw new IllegalArgumentException(
+                    "Settlement amount exceeds sender's outstanding balance in this currency");
+        }
+
+        if (receiverNet <= 0L) {
+            throw new IllegalArgumentException(
+                    "Settlement receiver is not owed money in this currency");
+        }
+
+        if (amountMinor > receiverNet) {
+            throw new IllegalArgumentException(
+                    "Settlement amount exceeds amount owed to receiver in this currency");
+        }
     }
 
     private SettlementResponse toResponse(Settlement settlement) {

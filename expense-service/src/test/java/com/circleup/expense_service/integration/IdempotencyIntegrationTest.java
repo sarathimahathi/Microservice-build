@@ -1,5 +1,6 @@
 package com.circleup.expense_service.integration;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
 import com.circleup.expense_service.dto.CreateExpenseRequest;
 import com.circleup.expense_service.dto.ExpenseResponse;
 import com.circleup.expense_service.dto.ExpenseShareRequest;
@@ -25,6 +26,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -43,6 +47,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -83,6 +88,9 @@ class IdempotencyIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private GroupMembershipClient groupMembershipClient;
 
     private final Set<String> createdGroups = new HashSet<>();
 
@@ -162,6 +170,7 @@ class IdempotencyIntegrationTest {
                 """;
 
         MvcResult firstResult = mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", groupId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payloadOne))
@@ -169,6 +178,7 @@ class IdempotencyIntegrationTest {
                 .andReturn();
 
         MvcResult replayResult = mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", " " + groupId + " ")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", " " + key + " ")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payloadSameSemanticDifferentOrder))
@@ -206,6 +216,7 @@ class IdempotencyIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", groupId)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(differentPayload))
@@ -221,6 +232,17 @@ class IdempotencyIntegrationTest {
         String groupTwo = newGroupId();
         String sharedKey = "shared-key-" + UUID.randomUUID();
 
+        // Seed active expenses so user-2 owes user-1 1200 INR in both groups.
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-1", "n/a", "ROLE_USER")
+        );
+        try {
+            expenseService.createExpense(groupOne, buildExpenseRequest("Seed G1", 2400L), "seed-g1-" + UUID.randomUUID());
+            expenseService.createExpense(groupTwo, buildExpenseRequest("Seed G2", 2400L), "seed-g2-" + UUID.randomUUID());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
         String settlementPayload = """
                 {
                   "fromUserId": "user-2",
@@ -232,6 +254,7 @@ class IdempotencyIntegrationTest {
 
         // 1. Settlement in groupOne
         MvcResult firstSettlement = mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", groupOne)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-2")))
                         .header("Idempotency-Key", sharedKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(settlementPayload))
@@ -246,6 +269,7 @@ class IdempotencyIntegrationTest {
         idempotencyRecordRepository.save(storedRecord);
 
         MvcResult replayedSettlement = mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", groupOne)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-2")))
                         .header("Idempotency-Key", sharedKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(settlementPayload))
@@ -260,6 +284,7 @@ class IdempotencyIntegrationTest {
 
         // 2. Same key for a settlement in a DIFFERENT group (groupTwo) must work independently.
         mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", groupTwo)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-2")))
                         .header("Idempotency-Key", sharedKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(settlementPayload))
@@ -282,11 +307,12 @@ class IdempotencyIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/expenses", groupOne)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1")))
                         .header("Idempotency-Key", sharedKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(expensePayload))
                 .andExpect(status().isCreated());
-        assertEquals(1, expenseRepository.findByGroupIdOrderByCreatedAtDesc(groupOne).size());
+        assertEquals(2, expenseRepository.findByGroupIdOrderByCreatedAtDesc(groupOne).size());
 
         // 4. Different settlement payload in groupOne with same key must conflict.
         String conflictingSettlement = """
@@ -299,6 +325,7 @@ class IdempotencyIntegrationTest {
                 """;
 
         mockMvc.perform(post("/api/v1/groups/{groupId}/settlements", groupOne)
+                        .with(jwt().jwt(jwt -> jwt.subject("user-2")))
                         .header("Idempotency-Key", sharedKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(conflictingSettlement))
@@ -322,7 +349,14 @@ class IdempotencyIntegrationTest {
                     CreateExpenseRequest request = buildExpenseRequest("Concurrent dinner", 5000L);
                     readyLatch.countDown();
                     assertTrue(startLatch.await(5, TimeUnit.SECONDS));
-                    return expenseService.createExpense(groupId, request, key);
+                    SecurityContextHolder.getContext().setAuthentication(
+                            new TestingAuthenticationToken("user-1", "n/a", "ROLE_USER")
+                    );
+                    try {
+                        return expenseService.createExpense(groupId, request, key);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
                 };
                 futures.add(executor.submit(task));
             }
@@ -353,6 +387,15 @@ class IdempotencyIntegrationTest {
         String groupId = newGroupId();
         String key = "concurrent-conflict-" + UUID.randomUUID();
 
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-1", "n/a", "ROLE_USER")
+        );
+        try {
+            expenseService.createExpense(groupId, buildExpenseRequest("Seed Debt", 4000L), "seed-" + UUID.randomUUID());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch readyLatch = new CountDownLatch(2);
         CountDownLatch startLatch = new CountDownLatch(1);
@@ -362,10 +405,15 @@ class IdempotencyIntegrationTest {
                 SettlementRequest req = buildSettlementRequest(1000L);
                 readyLatch.countDown();
                 assertTrue(startLatch.await(5, TimeUnit.SECONDS));
+                SecurityContextHolder.getContext().setAuthentication(
+                        new TestingAuthenticationToken("user-2", "n/a", "ROLE_USER")
+                );
                 try {
                     return settlementService.createSettlement(groupId, req, key);
                 } catch (IdempotencyConflictException ex) {
                     return ex;
+                } finally {
+                    SecurityContextHolder.clearContext();
                 }
             });
 
@@ -373,10 +421,15 @@ class IdempotencyIntegrationTest {
                 SettlementRequest req = buildSettlementRequest(2000L);
                 readyLatch.countDown();
                 assertTrue(startLatch.await(5, TimeUnit.SECONDS));
+                SecurityContextHolder.getContext().setAuthentication(
+                        new TestingAuthenticationToken("user-2", "n/a", "ROLE_USER")
+                );
                 try {
                     return settlementService.createSettlement(groupId, req, key);
                 } catch (IdempotencyConflictException ex) {
                     return ex;
+                } finally {
+                    SecurityContextHolder.clearContext();
                 }
             });
 
@@ -391,6 +444,74 @@ class IdempotencyIntegrationTest {
                             || (r2 instanceof SettlementResponse && r1 instanceof IdempotencyConflictException);
 
             assertTrue(oneSuccessOneConflict, "Expected one success and one IdempotencyConflictException");
+            assertEquals(1, settlementRepository.findByGroupIdOrderByCreatedAtDesc(groupId).size());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldPreventConcurrentOverSettlementAcrossDistinctIdempotencyKeys() throws Exception {
+        String groupId = newGroupId();
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("user-1", "n/a", "ROLE_USER")
+        );
+        try {
+            // user-2 owes user-1 2000 INR.
+            expenseService.createExpense(groupId, buildExpenseRequest("Shared rent", 4000L), "seed-" + UUID.randomUUID());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch readyLatch = new CountDownLatch(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+
+        try {
+            Future<Object> f1 = executor.submit(() -> {
+                SettlementRequest req = buildSettlementRequest(1500L);
+                readyLatch.countDown();
+                assertTrue(startLatch.await(5, TimeUnit.SECONDS));
+                SecurityContextHolder.getContext().setAuthentication(
+                        new TestingAuthenticationToken("user-2", "n/a", "ROLE_USER")
+                );
+                try {
+                    return settlementService.createSettlement(groupId, req, "race-key-1-" + UUID.randomUUID());
+                } catch (RuntimeException ex) {
+                    return ex;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+
+            Future<Object> f2 = executor.submit(() -> {
+                SettlementRequest req = buildSettlementRequest(1600L);
+                readyLatch.countDown();
+                assertTrue(startLatch.await(5, TimeUnit.SECONDS));
+                SecurityContextHolder.getContext().setAuthentication(
+                        new TestingAuthenticationToken("user-2", "n/a", "ROLE_USER")
+                );
+                try {
+                    return settlementService.createSettlement(groupId, req, "race-key-2-" + UUID.randomUUID());
+                } catch (RuntimeException ex) {
+                    return ex;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+
+            assertTrue(readyLatch.await(5, TimeUnit.SECONDS));
+            startLatch.countDown();
+
+            Object r1 = f1.get(15, TimeUnit.SECONDS);
+            Object r2 = f2.get(15, TimeUnit.SECONDS);
+
+            boolean oneSuccessOneRejected =
+                    (r1 instanceof SettlementResponse && r2 instanceof IllegalArgumentException)
+                            || (r2 instanceof SettlementResponse && r1 instanceof IllegalArgumentException);
+
+            assertTrue(oneSuccessOneRejected, "Expected one success and one IllegalArgumentException for over-settlement");
             assertEquals(1, settlementRepository.findByGroupIdOrderByCreatedAtDesc(groupId).size());
         } finally {
             executor.shutdownNow();

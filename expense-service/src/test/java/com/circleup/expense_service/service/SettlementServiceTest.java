@@ -1,20 +1,25 @@
 package com.circleup.expense_service.service;
 
+import com.circleup.expense_service.client.GroupMembershipClient;
+import com.circleup.expense_service.dto.BalanceResponse;
 import com.circleup.expense_service.dto.SettlementRequest;
 import com.circleup.expense_service.dto.SettlementResponse;
 import com.circleup.expense_service.entity.Settlement;
 import com.circleup.expense_service.repository.IdempotencyRecordRepository;
 import com.circleup.expense_service.repository.SettlementRepository;
+import com.circleup.expense_service.security.AuthenticatedUserProvider;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +35,9 @@ class SettlementServiceTest {
     private SettlementRepository settlementRepository;
 
     @Mock
+    private BalanceService balanceService;
+
+    @Mock
     private AuditLogService auditLogService;
 
     @Mock
@@ -39,22 +47,37 @@ class SettlementServiceTest {
     private IdempotencyRecordRepository idempotencyRecordRepository;
 
     @Mock
+    private AuthenticatedUserProvider authenticatedUserProvider;
+
+    @Mock
+    private GroupMembershipClient groupMembershipClient;
+
+    @Mock
     private EntityManager entityManager;
 
     private SettlementService settlementService;
 
     @BeforeEach
     void setUp() {
+        lenient().when(authenticatedUserProvider.getCurrentUserId()).thenReturn("user-2");
+        lenient().when(balanceService.calculateBalancesInternal("group-1")).thenReturn(List.of(
+                new BalanceResponse("user-2", "INR", -5000L),
+                new BalanceResponse("user-1", "INR", 5000L)
+        ));
         IdempotencyService idempotencyService = new IdempotencyService(
                 idempotencyRecordRepository,
                 new ObjectMapper()
         );
         settlementService = new SettlementService(
                 settlementRepository,
+                balanceService,
                 auditLogService,
                 outboxService,
                 idempotencyService,
-                entityManager
+                authenticatedUserProvider,
+                groupMembershipClient,
+                entityManager,
+                60L
         );
     }
 
@@ -221,6 +244,76 @@ class SettlementServiceTest {
                 () -> settlementService.getSettlementsByGroup("  "));
         assertThrows(IllegalArgumentException.class,
                 () -> settlementService.getSettlementsByGroup(over100));
+    }
+
+    @Test
+    void shouldRejectSettlementWhenCallerDoesNotMatchSenderOrNotParticipantOnCancel() {
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn("user-3");
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> settlementService.createSettlement("group-1", validSettlementRequest(), "settle-spoof")
+        );
+        verify(settlementRepository, never()).save(any());
+
+        UUID settlementId = UUID.randomUUID();
+        Settlement existing = buildSettlement(settlementId, "RECORDED");
+        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(existing));
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> settlementService.cancelSettlement(settlementId)
+        );
+    }
+
+    @Test
+    void shouldRejectOverSettlementAndInvalidPayerPayeeAndCooldownDuplicates() {
+        SettlementRequest overSenderDebt = validSettlementRequest();
+        overSenderDebt.setAmountMinor(6000L);
+        IllegalArgumentException overDebtEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", overSenderDebt, "over-debt")
+        );
+        assertEquals("Settlement amount exceeds sender's outstanding balance in this currency", overDebtEx.getMessage());
+
+        when(balanceService.calculateBalancesInternal("group-1")).thenReturn(List.of(
+                new BalanceResponse("user-2", "INR", -7000L),
+                new BalanceResponse("user-1", "INR", 3000L),
+                new BalanceResponse("user-3", "INR", 4000L)
+        ));
+        SettlementRequest overCreditorOwed = validSettlementRequest();
+        overCreditorOwed.setAmountMinor(4000L);
+        IllegalArgumentException overCredEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", overCreditorOwed, "over-cred")
+        );
+        assertEquals("Settlement amount exceeds amount owed to receiver in this currency", overCredEx.getMessage());
+
+        when(balanceService.calculateBalancesInternal("group-1")).thenReturn(List.of(
+                new BalanceResponse("user-2", "INR", 1000L),
+                new BalanceResponse("user-1", "INR", -1000L)
+        ));
+        IllegalArgumentException creditorCannotPayEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> settlementService.createSettlement("group-1", validSettlementRequest(), "wrong-direction")
+        );
+        assertEquals("Settlement sender does not owe any balance in this currency", creditorCannotPayEx.getMessage());
+
+        when(settlementRepository.existsByGroupIdAndFromUserIdAndToUserIdAndAmountMinorAndCurrencyAndStatusAndCreatedAtAfter(
+                eq("group-1"),
+                eq("user-2"),
+                eq("user-1"),
+                eq(5000L),
+                eq("INR"),
+                eq("RECORDED"),
+                any(Instant.class)
+        )).thenReturn(true);
+
+        IllegalStateException duplicateEx = assertThrows(
+                IllegalStateException.class,
+                () -> settlementService.createSettlement("group-1", validSettlementRequest(), "new-key-within-cooldown")
+        );
+        assertTrue(duplicateEx.getMessage().contains("Duplicate settlement detected"));
     }
 
     private SettlementRequest validSettlementRequest() {

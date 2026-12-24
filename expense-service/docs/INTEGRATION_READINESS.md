@@ -10,15 +10,17 @@ This document tracks how **Expense Service** (`server.port=${SERVER_PORT:8081}`)
 
 | Capability | State in Expense Service | Verification Status |
 | --- | --- | --- |
-| Expense CRUD, splits, adjustments, cancellations | Implemented | Verified locally (`.\mvnw.cmd clean test` — 93 tests passing against PostgreSQL 18.7) |
-| Balances & simplified debt suggestions | Implemented | Verified locally |
-| `Idempotency-Key` with advisory locks & unique DB constraint | Implemented | Verified locally (HTTP replay, 409 conflicts, multi-threaded concurrency, rollback retry) |
+| Expense CRUD, splits, adjustments, cancellations | Implemented | Verified locally against PostgreSQL 18.7 (`.\mvnw.cmd clean test`) |
+| Balances (settled zero-balances excluded) & debt simplification | Implemented | Verified locally |
+| Settlement over-settlement, cooldown & per-group locking safeguards | Implemented | Verified locally (including concurrent over-settlement integration test) |
+| `Idempotency-Key` with advisory locks, unique DB constraint & configurable retention cleanup | Implemented | Verified locally (HTTP replay, 409 conflicts, multi-threaded concurrency, rollback retry, retention purge) |
+| Batched balance & expense queries (no N+1) + V6 composite indexes | Implemented | Verified locally via Hibernate statistics assertions |
 | Audit log & outbox recording in same transaction | Implemented | Verified locally (including simulated rollback test) |
 | `X-Correlation-Id` / `X-Request-Id` filter & MDC | Implemented | Verified locally |
 | Kafka outbox publisher (`circleup.expense.events.v1`, `circleup.settlement.events.v1`) | Implemented (`OUTBOX_PUBLISHER_ENABLED=false` default) | Verified against `@EmbeddedKafka` in unit/integration tests; **not yet verified against a live external Kafka cluster** |
-| Swagger/OpenAPI + Actuator liveness/readiness probes | Implemented | Verified in `OpenApiAndActuatorIntegrationTest` and standalone Docker container (`host.docker.internal` PostgreSQL) |
-| Group existence & membership authorization | **Pending integration** | Currently accepts any valid `groupId` string (1–100 chars) without calling Group Service |
-| Caller authentication & user identity validation | **Pending integration** | Currently accepts caller-supplied `payerUserId`, `userId`, `createdBy`, `fromUserId`, `toUserId` strings without auth/JWT verification |
+| Swagger/OpenAPI + Actuator liveness/readiness probes | Implemented | Verified in `OpenApiAndActuatorIntegrationTest` and standalone Docker container |
+| Group existence & membership authorization boundary | Implemented (`GroupMembershipClient`, fail-closed `503` by default; optional REST client when `GROUP_SERVICE_ENABLED=true`) | Verified with mocked unit/MockMvc/REST adapter tests; **live Group Service endpoint contract pending** |
+| Caller authentication & user identity validation | Implemented (stateless Spring Security OAuth2 JWT Resource Server + `AuthenticatedUserProvider`, fail-closed when unconfigured) | Verified with MockMvc JWT tests (`401`/`403` enforcement); **live Identity Service JWT issuer/JWK config pending** |
 | API Gateway (Apache APISIX) routing & edge security | **Pending integration** | No gateway config present in this repository |
 | Notification Service consumption & `eventId` deduplication | **External consumer responsibility** | Documented contract only; not owned by Expense Service |
 
@@ -28,9 +30,10 @@ This document tracks how **Expense Service** (`server.port=${SERVER_PORT:8081}`)
 
 According to [requirements.txt](../../requirements.txt), **Group Service** owns `Groups, memberships, invitations` and exposes `REST; Group/Member/Invite events`.
 
-### Where Expense Service Currently Assumes Group Context
-- Path parameter `groupId` (`POST/GET /api/v1/groups/{groupId}/expenses`, `POST/GET /api/v1/groups/{groupId}/settlements`, `GET /api/v1/groups/{groupId}/balances`, `GET /api/v1/groups/{groupId}/settlement-suggestions`) is validated only for non-blank trimmed length `1–100`.
-- Participant IDs (`payerUserId`, `shares[].userId`, `fromUserId`, `toUserId`, `createdBy`) are validated only for formatting (`1–100` chars) and consistency (e.g., adjustment participants must belong to the original expense).
+### Current State in Expense Service
+- `GroupMembershipClient` isolates group existence and caller/participant membership validation across expense, adjustment, settlement, and balance operations.
+- By default (`GROUP_SERVICE_ENABLED=false`), `FailClosedGroupMembershipClient` fails closed with `503 Service Unavailable` (`ExternalServiceUnavailableException`) so unverified group IDs cannot bypass membership checks in production.
+- `RestGroupMembershipClient` (`GROUP_SERVICE_ENABLED=true`) supports configurable base URL, path template (`{groupId}`), and explicit connect/read timeouts; it must not be enabled until the Group Service REST contract is finalized.
 
 ### Required Confirmation Before Wiring
 1. **Validation mechanism (sync vs async):** Confirm whether Expense Service should:
@@ -49,7 +52,7 @@ According to [requirements.txt](../../requirements.txt), **Identity & Access** o
 
 ### Current State in Expense Service
 - Expense Service stores user identifiers (`VARCHAR(100)`) only and intentionally stores **no user PII** (names, emails, phone numbers).
-- **No authentication filter, JWT decoder, or caller-identity header extraction (`X-User-Id`, JWT `sub`, etc.) is currently implemented in Expense Service.**
+- Stateless Spring Security OAuth2 JWT Resource Server authentication (`SecurityConfig` + `AuthenticatedUserProvider`) protects `/api/v1/**`, derives the caller from `SecurityContextHolder`, verifies `callerUserId` matches `payerUserId` / `createdBy` / `fromUserId` (or settlement participant on cancellation), and fails closed if no `JwtDecoder` is configured (`spring.security.oauth2.resourceserver.jwt.issuer-uri` or `jwk-set-uri` must be supplied in production).
 
 ### Required Confirmation Before Wiring
 1. **Authentication & principal propagation pattern (pending Identity Service & APISIX owners):**
@@ -94,13 +97,12 @@ Expense Service publishes to `circleup.expense.events.v1` and `circleup.settleme
 
 ## 6. Known Limitations
 
-1. **No group or user verification:** `groupId` and user IDs are not checked against Group Service or Identity Service yet.
-2. **No endpoint authentication/authorization yet:** Any caller reaching port `8081` can call `/api/v1/**` directly without a token until APISIX / Spring Security integration is finalized.
-3. **No `idempotency_keys` retention cleanup job:** `idx_idempotency_keys_created_at` exists in `V5`, but expired idempotency keys are not automatically purged yet.
-4. **Exhausted outbox events require manual inspection/recovery:** After `OUTBOX_PUBLISHER_MAX_RETRIES` (default `5`), failed outbox rows stay in `outbox_events` with `published_at IS NULL` and must be inspected/reset manually once the root cause is fixed.
-5. **Single-partition topic defaults in `KafkaPublishingConfig`:** Auto-created `NewTopic` beans default to `1` partition and replication factor `1` when `OUTBOX_PUBLISHER_ENABLED=true` (adjust or pre-create topics in multi-broker deployments).
-6. **Adjustment & cancellation endpoints do not use `Idempotency-Key`:** Only `POST /api/v1/groups/{groupId}/expenses` and `POST /api/v1/groups/{groupId}/settlements` require `Idempotency-Key` (cancellations return `409 Conflict` if repeated).
-7. **`spring.jpa.open-in-view` default enabled:** Spring Boot's default `open-in-view=true` logs a startup warning; no lazy associations are rendered during serialization, and disabling it can be evaluated later if desired.
+1. **External Group Service REST contract pending:** `GroupMembershipClient` defaults to fail-closed (`GROUP_SERVICE_ENABLED=false`) until the Group Service owner confirms the final endpoint URL, request/response contract, and service authentication method.
+2. **External Identity Service JWT issuer/JWK pending:** Spring Security OAuth2 Resource Server fails closed until `spring.security.oauth2.resourceserver.jwt.issuer-uri` or `jwk-set-uri` is configured with Identity Service.
+3. **Manual recovery trigger for exhausted outbox events:** Exhausted rows (`retry_count >= maxRetries`) are retained and inspectable/requeueable via `OutboxBatchService.requeueExhaustedEvent(...)`, without an exposed HTTP admin endpoint.
+4. **Live Kafka broker & downstream consumer unverified:** `@EmbeddedKafka` publisher tests pass, while live team broker connectivity and Notification Service `eventId` deduplication remain pending integration.
+5. **Adjustment & cancellation endpoints do not use `Idempotency-Key`:** Only `POST /api/v1/groups/{groupId}/expenses` and `POST /api/v1/groups/{groupId}/settlements` require `Idempotency-Key` (cancellations return `409 Conflict` if repeated).
+6. **Scheduled cleanup disabled by default:** `IDEMPOTENCY_CLEANUP_ENABLED=false` by default (opt-in via env vars with safe `>= 1` hour retention guard).
 
 ---
 
@@ -108,9 +110,11 @@ Expense Service publishes to `circleup.expense.events.v1` and `circleup.settleme
 
 ### Already Verified (Local & Standalone Container)
 - [x] `DB_PASSWORD` externalized; zero hardcoded secrets in properties or Docker image layers
-- [x] Flyway migrations `V1`–`V5` validated cleanly against PostgreSQL 18.7 (`ddl-auto=validate`)
-- [x] All 11 REST endpoints implemented, documented in OpenAPI (`/v3/api-docs`, `/swagger-ui.html`), and tested (`93` Maven tests passing)
-- [x] `Idempotency-Key` required on expense and settlement creation with advisory lock + DB unique constraint + rollback safety
+- [x] Flyway migrations `V1`–`V6` validated cleanly against PostgreSQL 18.7 (`ddl-auto=validate`, `open-in-view=false`)
+- [x] Stateless JWT security boundary (`SecurityConfig`, `AuthenticatedUserProvider`) and fail-closed `GroupMembershipClient` boundary verified via unit & MockMvc tests
+- [x] Settlement over-settlement, cooldown duplicate, and advisory-lock concurrency safeguards + zero-balance exclusion + batched queries verified
+- [x] All 11 REST endpoints implemented, documented in OpenAPI (`/v3/api-docs`, `/swagger-ui.html`), and tested via `.\mvnw.cmd clean test`
+- [x] `Idempotency-Key` required on expense and settlement creation with advisory lock + DB unique constraint + rollback safety + configurable cleanup
 - [x] Multi-stage Docker image built and verified running as non-root `appuser` connected to host PostgreSQL (`OUTBOX_PUBLISHER_ENABLED=false`)
 - [x] `/actuator/health/liveness` (no DB/Kafka dependency) and `/actuator/health/readiness` (DB-checked) verified `UP`
 
