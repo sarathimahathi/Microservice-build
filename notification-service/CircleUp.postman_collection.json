@@ -1,0 +1,539 @@
+{
+  "info": {
+    "name": "CircleUp Notifications • Local sandbox",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base",
+      "value": "http://127.0.0.1:8083"
+    },
+    {
+      "key": "user",
+      "value": "sasmitha"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/actuator/health",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Enable CALL",
+      "request": {
+        "method": "PUT",
+        "url": "{{base}}/api/notifications/preferences/CALL",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"enabled\": true,\n  \"pushEnabled\": true,\n  \"mutedUntil\": null\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create",
+      "request": {
+        "method": "POST",
+        "url": "{{base}}/api/notifications",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"recipient\": \"{{user}}\",\n  \"category\": \"CALL\",\n  \"title\": \"Incoming call\",\n  \"body\": \"Sarathi is calling you\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"eventId\",pm.variables.replaceIn(\"{{$guid}}\"));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));",
+              "pm.test(\"CREATED\",()=>pm.expect(pm.response.json().status).to.eql(\"CREATED\"));",
+              "pm.collectionVariables.set(\"id\",pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Replay",
+      "request": {
+        "method": "POST",
+        "url": "{{base}}/api/notifications",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"recipient\": \"{{user}}\",\n  \"category\": \"CALL\",\n  \"title\": \"Incoming call\",\n  \"body\": \"Sarathi is calling you\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));",
+              "pm.test(\"DUPLICATE\",()=>pm.expect(pm.response.json().status).to.eql(\"DUPLICATE\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inbox",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/notifications",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unread count",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/notifications/unread-count",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get one",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/notifications/{{id}}",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark read",
+      "request": {
+        "method": "PATCH",
+        "url": "{{base}}/api/notifications/{{id}}/read",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read all",
+      "request": {
+        "method": "PATCH",
+        "url": "{{base}}/api/notifications/read-all",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Preferences",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/notifications/preferences/CALL",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mute",
+      "request": {
+        "method": "PUT",
+        "url": "{{base}}/api/notifications/preferences/CALL",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"enabled\": false,\n  \"pushEnabled\": true,\n  \"mutedUntil\": null\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check mute",
+      "request": {
+        "method": "POST",
+        "url": "{{base}}/api/notifications",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{user}}\",\n  \"category\": \"CALL\",\n  \"title\": \"Incoming call\",\n  \"body\": \"Sarathi is calling you\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));",
+              "pm.test(\"MUTED\",()=>pm.expect(pm.response.json().status).to.eql(\"MUTED\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Restore",
+      "request": {
+        "method": "PUT",
+        "url": "{{base}}/api/notifications/preferences/CALL",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"enabled\": true,\n  \"pushEnabled\": true,\n  \"mutedUntil\": null\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\",()=>pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Register test device",
+      "request": {
+        "method": "POST",
+        "url": "{{base}}/api/notifications/devices",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"demo-{{user}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\",()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Remove test device",
+      "request": {
+        "method": "DELETE",
+        "url": "{{base}}/api/notifications/devices",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"demo-{{user}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\",()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete",
+      "request": {
+        "method": "DELETE",
+        "url": "{{base}}/api/notifications/{{id}}",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\",()=>pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check deletion",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/notifications/{{id}}",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\",()=>pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
