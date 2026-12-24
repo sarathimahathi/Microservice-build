@@ -1,0 +1,9 @@
+**
+!pom.xml
+!src/
+!src/**
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/app.jsx
+!frontend/style.css
