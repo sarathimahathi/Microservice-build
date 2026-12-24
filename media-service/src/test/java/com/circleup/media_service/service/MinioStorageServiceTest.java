@@ -8,6 +8,7 @@ import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.Http;
 import io.minio.MinioClient;
 import io.minio.ObjectWriteResponse;
+import io.minio.PostPolicy;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
@@ -19,6 +20,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 import okhttp3.Headers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -225,5 +227,62 @@ class MinioStorageServiceTest {
 
         verify(minioClient, never()).statObject(any(StatObjectArgs.class));
         verify(minioClient, never()).getPresignedObjectUrl(any(GetPresignedObjectUrlArgs.class));
+    }
+
+    @Test
+    void generatesPresignedPostUploadWithPolicyFieldsAndSizeRange() throws Exception {
+        when(minioClient.getPresignedPostFormData(any(PostPolicy.class)))
+                .thenReturn(Map.of(
+                        "x-amz-algorithm", "AWS4-HMAC-SHA256",
+                        "x-amz-credential", "test-access/20261224/us-east-1/s3/aws4_request",
+                        "X-Amz-Date", "20261224T080000Z",
+                        "policy", "encoded-policy",
+                        "x-amz-signature", "signed-sig"
+                ));
+
+        MinioStorageService.PresignedPostUpload upload = storageService.generatePresignedPostUpload(
+                "groups/g1/originals/abc",
+                "image/jpeg",
+                1L,
+                10_485_760L,
+                Duration.ofSeconds(180)
+        );
+
+        assertThat(upload.uploadUrl()).isEqualTo("http://localhost:9000/circleup-media");
+        assertThat(storageService.getBucketName()).isEqualTo("circleup-media");
+        assertThat(upload.formFields())
+                .containsEntry("key", "groups/g1/originals/abc")
+                .containsEntry("Content-Type", "image/jpeg")
+                .containsEntry("policy", "encoded-policy")
+                .containsEntry("x-amz-signature", "signed-sig");
+
+        ArgumentCaptor<PostPolicy> captor = ArgumentCaptor.forClass(PostPolicy.class);
+        verify(minioClient).getPresignedPostFormData(captor.capture());
+        assertThat(captor.getValue().bucket()).isEqualTo("circleup-media");
+    }
+
+    @Test
+    void rejectsInvalidPostPolicyInputsAndWrapsMinioFailuresSafely() throws Exception {
+        assertThatThrownBy(() -> storageService.generatePresignedPostUpload(
+                "groups/g1/originals/abc", "   ", 1L, 1024L, Duration.ofSeconds(120)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storageService.generatePresignedPostUpload(
+                "groups/g1/originals/abc", "image/png", 0L, 1024L, Duration.ofSeconds(120)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storageService.generatePresignedPostUpload(
+                "groups/g1/originals/abc", "image/png", 2048L, 1024L, Duration.ofSeconds(120)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        when(minioClient.getPresignedPostFormData(any(PostPolicy.class)))
+                .thenThrow(new MinioException("signing failed"));
+
+        assertThatThrownBy(() -> storageService.generatePresignedPostUpload(
+                "groups/g1/originals/secret-object-key",
+                "image/png",
+                1L,
+                10_485_760L,
+                Duration.ofSeconds(120)))
+                .isInstanceOf(StorageException.class)
+                .hasMessageNotContaining("secret-object-key");
     }
 }

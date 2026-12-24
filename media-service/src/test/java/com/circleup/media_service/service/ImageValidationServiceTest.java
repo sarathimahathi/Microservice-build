@@ -493,6 +493,28 @@ class ImageValidationServiceTest {
         assertThat(bodyZeroCalls.get()).isEqualTo(ImageValidationService.MAX_CONSECUTIVE_ZERO_READS + 1);
     }
 
+    @Test
+    void validatesUploadIntentMetadataAndRejectsMismatchesOrOversizedMetadata() {
+        SupportedImageFormat format = validationService.validateUploadMetadata("photo.JPG", "image/jpeg", 2048L);
+        assertThat(format).isEqualTo(SupportedImageFormat.JPEG);
+
+        assertThatThrownBy(() -> validationService.validateUploadMetadata("photo.png", "image/jpeg", 2048L))
+                .isInstanceOf(InvalidImageException.class)
+                .extracting(ex -> ((InvalidImageException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.INVALID_CONTENT_TYPE);
+
+        assertThatThrownBy(() -> validationService.validateUploadMetadata("doc.pdf", "application/pdf", 2048L))
+                .isInstanceOf(InvalidImageException.class)
+                .extracting(ex -> ((InvalidImageException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.UNSUPPORTED_EXTENSION);
+
+        assertThatThrownBy(() -> validationService.validateUploadMetadata(
+                "huge.png", "image/png", ImageValidationService.MAX_FILE_SIZE_BYTES + 1))
+                .isInstanceOf(InvalidImageException.class)
+                .extracting(ex -> ((InvalidImageException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.FILE_TOO_LARGE);
+    }
+
     private byte[] createImageBytes(String formatName, int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();

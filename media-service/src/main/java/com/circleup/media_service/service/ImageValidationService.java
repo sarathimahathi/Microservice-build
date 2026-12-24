@@ -70,6 +70,29 @@ public class ImageValidationService {
     }
 
     /**
+     * Validates declared upload metadata (filename extension, MIME type, and expected byte size)
+     * for upload-intent creation before bytes are uploaded.
+     */
+    public SupportedImageFormat validateUploadMetadata(
+            String originalFilename,
+            String declaredContentType,
+            long expectedSizeBytes
+    ) {
+        validateDeclaredSize(expectedSizeBytes);
+
+        SupportedImageFormat extensionFormat = validateExtension(originalFilename);
+        SupportedImageFormat mimeFormat = validateMimeType(declaredContentType);
+        if (extensionFormat != mimeFormat) {
+            throw new InvalidImageException(
+                    ErrorCode.INVALID_CONTENT_TYPE,
+                    "Declared content type '" + declaredContentType
+                            + "' does not match file extension for format " + extensionFormat
+            );
+        }
+        return mimeFormat;
+    }
+
+    /**
      * Validates an image stream along with its declared filename, MIME type, and exact size.
      *
      * <p>Stream ownership: the caller remains responsible for closing {@code inputStream}.
@@ -85,17 +108,11 @@ public class ImageValidationService {
         if (inputStream == null) {
             throw new InvalidImageException(ErrorCode.EMPTY_FILE, "Image stream must not be null");
         }
-        validateDeclaredSize(declaredSizeBytes);
-
-        SupportedImageFormat extensionFormat = validateExtension(originalFilename);
-        SupportedImageFormat mimeFormat = validateMimeType(declaredContentType);
-        if (extensionFormat != mimeFormat) {
-            throw new InvalidImageException(
-                    ErrorCode.INVALID_CONTENT_TYPE,
-                    "Declared content type '" + declaredContentType
-                            + "' does not match file extension for format " + extensionFormat
-            );
-        }
+        SupportedImageFormat expectedFormat = validateUploadMetadata(
+                originalFilename,
+                declaredContentType,
+                declaredSizeBytes
+        );
 
         byte[] header = new byte[MAGIC_HEADER_READ_BYTES];
         int headerBytesRead = readUpTo(inputStream, header, MAGIC_HEADER_READ_BYTES);
@@ -115,11 +132,11 @@ public class ImageValidationService {
                         "File signature does not match a supported image format (JPEG, PNG, GIF)"
                 ));
 
-        if (detectedFormat != extensionFormat || detectedFormat != mimeFormat) {
+        if (detectedFormat != expectedFormat) {
             throw new InvalidImageException(
                     ErrorCode.MAGIC_BYTES_MISMATCH,
                     "Actual file signature (" + detectedFormat + ") does not match declared "
-                            + extensionFormat + " metadata"
+                            + expectedFormat + " metadata"
             );
         }
 

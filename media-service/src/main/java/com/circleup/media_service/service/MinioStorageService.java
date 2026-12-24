@@ -6,6 +6,7 @@ import io.minio.GetObjectArgs;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.Http;
 import io.minio.MinioClient;
+import io.minio.PostPolicy;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
@@ -13,6 +14,11 @@ import io.minio.errors.ErrorResponseException;
 import io.minio.errors.MinioException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -173,6 +179,13 @@ public class MinioStorageService {
     }
 
     /**
+     * Returns the configured private bucket name without exposing connection credentials.
+     */
+    public String getBucketName() {
+        return minioProperties.getBucket();
+    }
+
+    /**
      * Generates a short-lived presigned GET URL using the configured default expiry.
      */
     public String generatePresignedGetUrl(String objectKey) {
@@ -184,14 +197,7 @@ public class MinioStorageService {
      */
     public String generatePresignedGetUrl(String objectKey, Duration expiry) {
         validateObjectKey(objectKey);
-        if (expiry == null || expiry.isZero() || expiry.isNegative()) {
-            throw new IllegalArgumentException("Presigned URL expiry must be positive");
-        }
-        long expirySeconds = expiry.toSeconds();
-        if (expirySeconds < 1 || expirySeconds > MAX_PRESIGNED_EXPIRY_SECONDS) {
-            throw new IllegalArgumentException(
-                    "Presigned URL expiry must be between 1 and " + MAX_PRESIGNED_EXPIRY_SECONDS + " seconds");
-        }
+        long expirySeconds = validateExpirySeconds(expiry);
 
         String bucket = minioProperties.getBucket();
         try {
@@ -203,17 +209,88 @@ public class MinioStorageService {
                             .expiry((int) expirySeconds, TimeUnit.SECONDS)
                             .build()
             );
-            log.debug("Generated presigned GET URL for object '{}' (expires in {}s)", objectKey, expirySeconds);
+            log.debug("Generated presigned GET URL in bucket '{}' (expires in {}s)", bucket, expirySeconds);
             return url;
         } catch (MinioException ex) {
-            log.error("MinIO presigned URL generation failed for key '{}' in bucket '{}': {}",
-                    objectKey, bucket, ex.getClass().getSimpleName());
-            throw new StorageException("Failed to generate presigned URL for object '" + objectKey + "'", ex);
+            log.error("MinIO presigned GET URL generation failed in bucket '{}': {}",
+                    bucket, ex.getClass().getSimpleName());
+            throw new StorageException("Failed to generate presigned GET URL", ex);
         } catch (RuntimeException ex) {
-            log.error("Unexpected presigned URL error for key '{}' in bucket '{}': {}",
-                    objectKey, bucket, ex.getClass().getSimpleName());
-            throw new StorageException("Failed to generate presigned URL for object '" + objectKey + "'", ex);
+            log.error("Unexpected presigned GET URL error in bucket '{}': {}",
+                    bucket, ex.getClass().getSimpleName());
+            throw new StorageException("Failed to generate presigned GET URL", ex);
         }
+    }
+
+    /**
+     * Generates a short-lived S3/MinIO presigned POST policy enforcing exact bucket, exact object key,
+     * exact {@code Content-Type}, and {@code content-length-range}.
+     */
+    public PresignedPostUpload generatePresignedPostUpload(
+            String objectKey,
+            String contentType,
+            long minSizeBytes,
+            long maxSizeBytes,
+            Duration expiry
+    ) {
+        validateObjectKey(objectKey);
+        if (contentType == null || contentType.isBlank()) {
+            throw new IllegalArgumentException("Upload contentType must not be blank");
+        }
+        if (minSizeBytes < 1 || maxSizeBytes < minSizeBytes) {
+            throw new IllegalArgumentException("Content length range must be positive and well-ordered");
+        }
+        long expirySeconds = validateExpirySeconds(expiry);
+
+        String bucket = minioProperties.getBucket();
+        try {
+            ZonedDateTime expirationTime = ZonedDateTime.now(ZoneOffset.UTC).plusSeconds(expirySeconds);
+            PostPolicy policy = new PostPolicy(bucket, expirationTime);
+            policy.addEqualsCondition("key", objectKey);
+            policy.addEqualsCondition("Content-Type", contentType);
+            policy.addContentLengthRangeCondition(minSizeBytes, maxSizeBytes);
+
+            Map<String, String> signedFields = minioClient.getPresignedPostFormData(policy);
+            Map<String, String> formFields = new LinkedHashMap<>();
+            formFields.put("key", objectKey);
+            formFields.put("Content-Type", contentType);
+            formFields.putAll(signedFields);
+
+            String baseEndpoint = minioProperties.getEndpoint().replaceAll("/+$", "");
+            String uploadUrl = baseEndpoint + "/" + bucket;
+
+            log.debug("Generated presigned POST policy in bucket '{}' (expires in {}s)", bucket, expirySeconds);
+            return new PresignedPostUpload(uploadUrl, Collections.unmodifiableMap(formFields));
+        } catch (MinioException ex) {
+            log.error("MinIO presigned POST policy generation failed in bucket '{}': {}",
+                    bucket, ex.getClass().getSimpleName());
+            throw new StorageException("Failed to generate presigned POST policy", ex);
+        } catch (RuntimeException ex) {
+            log.error("Unexpected presigned POST policy error in bucket '{}': {}",
+                    bucket, ex.getClass().getSimpleName());
+            throw new StorageException("Failed to generate presigned POST policy", ex);
+        }
+    }
+
+    private long validateExpirySeconds(Duration expiry) {
+        if (expiry == null || expiry.isZero() || expiry.isNegative()) {
+            throw new IllegalArgumentException("Presigned URL expiry must be positive");
+        }
+        long expirySeconds = expiry.toSeconds();
+        if (expirySeconds < 1 || expirySeconds > MAX_PRESIGNED_EXPIRY_SECONDS) {
+            throw new IllegalArgumentException(
+                    "Presigned URL expiry must be between 1 and " + MAX_PRESIGNED_EXPIRY_SECONDS + " seconds");
+        }
+        return expirySeconds;
+    }
+
+    /**
+     * Multipart form target and signed policy fields required for direct-to-MinIO POST upload.
+     */
+    public record PresignedPostUpload(
+            String uploadUrl,
+            Map<String, String> formFields
+    ) {
     }
 
     private void validateObjectKey(String objectKey) {
