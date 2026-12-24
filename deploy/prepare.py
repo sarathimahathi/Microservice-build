@@ -33,6 +33,18 @@ with env.open("a") as out:
 origin = "https://" + domain
 generated = base / "generated"
 generated.mkdir(exist_ok=True)
+links = generated / "assetlinks.json"
+fingerprint = os.environ.get("CIRCLE_ANDROID_CERT_SHA256", "").strip().upper()
+if fingerprint:
+    if not re.fullmatch(r"(?:[0-9A-F]{2}:){31}[0-9A-F]{2}", fingerprint):
+        sys.exit("Expected the colon-separated SHA-256 fingerprint of the Android app signing certificate")
+    links.write_text(json.dumps([{
+        "relation": ["delegate_permission/common.get_login_creds"],
+        "target": {"namespace": "android_app", "package_name": "dev.circle.groups",
+                   "sha256_cert_fingerprints": [fingerprint]},
+    }], indent=2), encoding="utf8")
+elif not links.exists():
+    links.write_text("[]", encoding="utf8")
 realm = json.loads((backend / "identity/circle.json").read_text())
 web = next(c for c in realm["clients"] if c["clientId"] == "circle-web")
 web.update(redirectUris=[origin + "/*"], webOrigins=[origin])

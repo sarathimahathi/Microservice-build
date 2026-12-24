@@ -480,10 +480,23 @@ article > header .avatar {
 }
 
 .chatCount { margin-left:auto; background:#08775d; color:white; padding:3px 7px; font-size:12px; border-radius:16px }
-.receipt { margin-left:5px; font-weight:bold; letter-spacing:-2px; padding-right:2px; color:#566966 }
+.receipt { display:inline-flex; align-items:center; justify-content:center; width:18px; margin-left:5px; vertical-align:middle; color:#566966 }
+.receipt svg {width:18px; height:18px; stroke-width:2.25}
 .receipt.seen { color:#0073c7 }
 .pendingClock {display:inline-flex;vertical-align:middle;letter-spacing:normal}
 .pendingClock svg {width:14px;height:14px}
+.history .bubble[aria-haspopup] { -webkit-touch-callout:none; touch-action:pan-y pinch-zoom; }
+.history .bubble[aria-haspopup]:focus-visible { outline:2px solid #087957; outline-offset:3px; }
+.deletedText { display:inline-flex; align-items:center; gap:6px; color:#586961; font-size:14px; }
+.deletedText svg { width:15px; height:15px; }
+.deleteDialog { width:min(344px,92vw); border:0; border-radius:20px; padding:20px; color:#1b332b; box-shadow:0 18px 65px #05271f33; }
+.deleteDialog::backdrop { background:#11261f66; }
+.deleteDialog h2 { font-size:18px; margin:0 6px 14px; }
+.app .deleteDialog button { display:flex; justify-content:flex-start; gap:12px; width:100%; min-height:46px; border-radius:10px; color:#ab242b; font-weight:550; }
+.app .deleteDialog button:disabled { color:#727c78; cursor:default; background:transparent; }
+.app .deleteDialog button:last-child { justify-content:center; margin-top:12px; color:#086347; background:#e7f5ee; }
+.deleteDialog p { font-size:13px; color:#ab242b; }
+@media (pointer:coarse) { .history .bubble[aria-haspopup] { user-select:none; -webkit-user-select:none; } }
 .app footer .threadNotice { position:absolute; bottom:calc(100% + 6px); left:10px; max-width:90%; background:white; color:#006a54; padding:6px 12px; border-radius:14px; box-shadow:0 2px 8px #0002; font-size:13px; overflow-wrap:anywhere }
 .app .threadNotice button,.app .chatFile { width:auto; height:auto; color:#006650; background:#ffffff85; border-radius:8px; padding:6px; overflow-wrap:anywhere; text-align:left }
 .chatMedia { display:grid; gap:6px; max-width:min(310px,60vw) }
@@ -501,6 +514,60 @@ article > header .avatar {
 .keyPanel svg {color:#05645b}
 .app aside .privacyNotice {display:flex;align-items:center;justify-content:center;gap:7px;width:calc(100% - 32px);height:auto;margin:0 16px 10px;padding:8px 10px;border-radius:10px;background:#e6f6ef;color:#09644f;font-size:13px;font-weight:550}
 .app aside .privacyNotice:hover {background:#d6eee4}
+
+.encryptionPanel section {
+  width: min(440px, 94vw);
+  padding: 0 20px 22px;
+  color: #183b34;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.encryptionPanel section > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 56px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.encryptionPanel h2 {font-size: 19px}
+.encryptionPanel h3 {display:flex; align-items:center; gap:7px; margin:18px 0 10px; font-size:16px}
+.encryptionPanel p, .encryptionPanel small {font-size:13px; line-height:1.45; color:#52675f}
+.encryptionPanel summary {cursor:pointer; color:#08694e; font-weight:600}
+.encryptionPanel section > button {background:#e5f6ef; color:#07624a; width:100%}
+.securitySummary {background:#e8f7f0; padding:13px; border-radius:14px; color:#095e46; font-size:13px}
+.securitySummary > *, .liveBackup li {display:flex; align-items:center; gap:6px}
+.securitySummary > div {margin-top:9px; justify-content:space-between}
+.securitySummary span,.liveBackup h3 small {margin-left:auto}
+.liveBackup h3 small {font-weight:400}
+.backupCounts {display:grid; grid-template-columns:repeat(3,1fr); color:#506560; font-size:12px}
+.backupCounts div {text-align:center; border-right:1px solid var(--line)}
+.backupCounts div:last-child {border:0}
+.backupCounts b {display:block; color:#163d33; font-size:23px}
+.liveBackup progress {width:100%; display:block; height:9px; margin:12px 0 6px; accent-color:#098464}
+.liveBackup .checkBackup {width:100%; background:#087957; color:white; font-weight:600}
+.liveBackup .checkBackup:hover {background:#066348}
+.liveBackup .checkBackup:disabled {opacity:.75}
+.liveBackup .backupIssue {color:#914512; background:#fff4dd; padding:10px; border-radius:10px}
+.liveBackup .backupResult {color:#08694e}
+.liveBackup ol {padding:0 5px 0 0; margin:0; max-height:164px; overflow:auto; scrollbar-width:thin}
+.liveBackup li {font-size:13px; padding:7px 0; border-bottom:1px solid var(--line)}
+.liveBackup time {font-size:11px; color:#52675f; margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums}
+@media (max-width:760px) {
+  .app .encryptionPanel {z-index:15}
+  .app .encryptionPanel section {width:100%; max-width:100%; height:100dvh; max-height:none; border-radius:0; padding:0 16px 24px}
+  .encryptionPanel section > header {height:46px; margin-bottom:6px}
+  .encryptionPanel h3 {margin:12px 0 7px}
+  .securitySummary {padding:10px 12px}
+  .securitySummary > div {margin-top:5px}
+  .liveBackup p {margin:8px 0}
+  .liveBackup li {min-height:34px}
+  .liveBackup ol {max-height:170px}
+}
+@media (min-width:761px) {
+  .app .encryptionPanel {right:auto; width:calc(64px + clamp(340px, 27vw, 485px)); background:white; box-shadow:3px 0 18px #102f231a; z-index:15}
+  .app .encryptionPanel section {width:100%; height:100dvh; max-height:none; border-radius:0}
+}
 .app .privacyThread {font-size:12px;line-height:1.45;text-align:center;max-width:95%;color:#305b50}
 .recoveryCode {display:block;overflow-wrap:anywhere;user-select:all;padding:12px;background:#eef6f4}
 .pendingMessage small {display:block;margin-top:5px;font-size:12px;color:#305b50}

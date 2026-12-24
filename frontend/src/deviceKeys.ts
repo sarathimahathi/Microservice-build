@@ -1,4 +1,5 @@
 import * as pgp from "openpgp";
+import { activity } from "./chatActivity";
 import { api, me } from "./api";
 
 export type Slot = {
@@ -91,6 +92,7 @@ export async function queueMessage(
   const id = "outbox:" + Date.now() + ":" + crypto.randomUUID();
   const content = await wrap(id, text);
   await storeOutgoing({ id, room, content, attachment, status: "queued" });
+  return id;
 }
 export function storeOutgoing(item: Outgoing) {
   return save(item.id, item);
@@ -114,6 +116,17 @@ export async function deleteOutgoing(id: string) {
   const tx = (await db).transaction("keys", "readwrite");
   tx.objectStore("keys").delete(me.uid + ":" + id);
   return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function forgetHistory(hash: string) {
+  if (!/^[a-f0-9]{64}$/.test(hash)) return;
+  const tx = (await db).transaction("keys", "readwrite");
+  for (const kind of ["history:", "backed:"])
+    tx.objectStore("keys").delete(me.uid + ":" + kind + hash);
+  await new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error);
   });
@@ -217,6 +230,13 @@ export async function credential(fingerprint: string) {
   return new TextDecoder().decode(clear);
 }
 
+export async function hasOwnFingerprint() {
+  return !!(
+    localStorage.getItem("circle-key:" + me.uid + ":" + me.uid) ||
+    (await read<string>("pin:" + me.uid))
+  );
+}
+
 // A service worker has no localStorage. Keep the same trust-on-first-use
 // decision across tabs and the worker, including pre-existing browser pins.
 export async function pinFingerprint(uid: string, fingerprint: string) {
@@ -272,6 +292,30 @@ export async function prepareBackup(fingerprint: string, passphrase?: string) {
   return true;
 }
 
+// Only count key names. The dashboard never reads the protected values.
+export async function backupStats() {
+  const store = (await db).transaction("keys").objectStore("keys");
+  const prefix = me.uid + ":";
+  function count(kind: string) {
+    const key = prefix + kind + ":";
+    return store.count(IDBKeyRange.bound(key, key + "\uffff"));
+  }
+  const total = count("history");
+  const backed = count("backed");
+  const last = store.get(prefix + "lastUpload");
+  return new Promise<{ total: number; backed: number; last?: number }>(
+    (resolve, reject) => {
+      store.transaction.oncomplete = () =>
+        resolve({
+          total: total.result,
+          backed: backed.result,
+          last: last.result,
+        });
+      store.transaction.onabort = () => reject(store.transaction.error);
+    },
+  );
+}
+
 async function upload(hash: string, force = false) {
   if (!force && (await read("backed:" + hash))) return;
   const label = "history:" + hash;
@@ -286,6 +330,8 @@ async function upload(hash: string, force = false) {
   const envelope = btoa(String.fromCharCode(...iv, ...new Uint8Array(data)));
   await api("chat/backups", "POST", { hash, envelope });
   await save("backed:" + hash, true);
+  await save("lastUpload", Date.now()).catch(() => {});
+  activity("History key backed up");
 }
 
 async function restore(hash: string) {
@@ -317,6 +363,7 @@ export async function checkBackup(hash: string) {
   if (!text || text !== (await unwrap(label, wrapped)))
     throw Error("Backup verification failed");
   await save("backed:" + hash, true);
+  activity("Backup verified");
 }
 
 // A history record without an acknowledgement is a durable pending upload.
@@ -344,6 +391,7 @@ export async function syncHistory() {
       );
       failed += results.filter((r) => r.status === "rejected").length;
     }
+    if (failed) activity("Backup upload pending retry");
     return failed;
   });
 }
@@ -436,7 +484,8 @@ export async function openOnce<T>(
       // Commit the history key and delete the one-time private key together.
       await save(history, archive, id);
       key.data.fill(0);
-      void upload(hash).catch(() => {}); // Retried by syncHistory on failure.
+      activity("History key saved locally");
+      void upload(hash).catch(() => activity("Backup upload pending retry"));
       refill().catch(() => {});
       return result;
     }
@@ -449,6 +498,7 @@ export async function openOnce<T>(
     });
     await save(history, await wrap(history, text));
     await save("backed:" + hash, true);
+    activity("History key restored");
     return result;
   });
 }

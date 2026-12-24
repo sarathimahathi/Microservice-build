@@ -5,6 +5,12 @@ test("offline outbox sends from a closed sender tab", async ({ browser }) => {
   const ctx = await browser.newContext();
   const a = await ctx.newPage();
   const b = await browser.newPage();
+  // Simulate a recipient browser where Background Sync is unavailable.
+  await b.addInitScript(() => {
+    Object.defineProperty(ServiceWorkerRegistration.prototype, "sync", {
+      get: () => undefined,
+    });
+  });
   const base = "http://localhost:9080/api/";
   const issued = a.waitForResponse(
     (r) => r.url().endsWith("/chat/outbox-ticket"),
@@ -69,14 +75,11 @@ test("offline outbox sends from a closed sender tab", async ({ browser }) => {
     0,
   );
   await ctx.setOffline(false);
-  try {
-    await expect(b.locator(".bubble").filter({ hasText: message })).toHaveCount(
-      1,
-      { timeout: 30000 },
-    );
-  } finally {
-    console.log("Background HTTP response codes", responses);
-  }
+  await expect(b.locator(".bubble").filter({ hasText: message })).toHaveCount(
+    1,
+    { timeout: 30000 },
+  );
+  expect(responses).toContain(200);
   const history = await (
     await b.request.get(base + "chat/" + room.id + "/messages", {
       headers: recipient.headers,
@@ -85,6 +88,14 @@ test("offline outbox sends from a closed sender tab", async ({ browser }) => {
   expect(history).toHaveLength(1);
   expect(history[0].encrypted).toBeTruthy();
   expect(history[0].body.includes(message)).toBe(false);
+  await b.context().setOffline(true);
+  const fallback = "Resume foreground delivery";
+  await b.getByLabel("Message", { exact: true }).fill(fallback);
+  await b.getByLabel("Send message").click();
+  const pending = b.locator(".bubble").filter({ hasText: fallback });
+  await expect(pending).toContainText("Background sync unavailable");
+  await b.context().setOffline(false);
+  await expect(pending.getByLabel("Sent", { exact: true })).toBeVisible();
   await ctx.close();
   await b.close();
 });

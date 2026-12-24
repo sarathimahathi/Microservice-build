@@ -8,6 +8,13 @@ if (!(Test-Path "$env:JAVA_HOME\bin\java.exe")) {
 }
 $env:EXPO_NO_TELEMETRY='1'
 $env:NODE_ENV='production'
+if (!(Test-Path 'frontend/node_modules/.bin/vite.cmd')) {
+    Push-Location frontend
+    try {
+        npm.cmd ci --include=dev
+        if($LASTEXITCODE -ne 0){throw 'Outbox bundle dependencies failed'}
+    } finally { Pop-Location }
+}
 Set-Location mobile
 if (!(Test-Path 'node_modules/.bin/expo.cmd')) {
     npm.cmd ci --include=dev

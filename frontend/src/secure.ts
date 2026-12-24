@@ -1,15 +1,18 @@
 import * as pgp from "openpgp";
+import { activity } from "./chatActivity";
 import { api, me, DeviceKeysPending } from "./api";
 import type { Message } from "./realtime";
 import { scan } from "./scan";
 import {
   createRestorePasskey,
   linkedPasskeys,
+  PasskeyUnavailable,
   recoverWithPasskey,
 } from "./passkeys";
 import {
   claim,
   pinFingerprint,
+  hasOwnFingerprint,
   useWorkerIdentity,
   type Slot,
   enroll,
@@ -42,14 +45,17 @@ async function remember(uid: string, armoredKey: string) {
   return key;
 }
 
-export async function startEncryption(input?: string) {
+export async function startEncryption(
+  input?: string,
+  explain?: (reason: string) => void,
+) {
   if (!navigator.locks)
     throw Error("Encrypted chat requires HTTPS or localhost.");
   return navigator.locks.request("circle-login:" + me.uid, async () => {
     await prepareDevice();
     let { publicKey, protectedKey } = await identity();
     if (!protectedKey && !publicKey) {
-      if (input || localStorage.getItem("circle-key:" + me.uid + ":" + me.uid))
+      if (input || (await hasOwnFingerprint()))
         throw Error("Missing account identity");
       const passphrase =
         "CU-" +
@@ -75,7 +81,18 @@ export async function startEncryption(input?: string) {
     const local = input ? undefined : await credential(fingerprint);
     if (!local && !input) {
       // Cancellation, missing sync and unsupported platforms leave emergency linking available.
-      input = await recoverWithPasskey(accountKey).catch(() => undefined);
+      try {
+        input = await recoverWithPasskey(accountKey);
+      } catch (error) {
+        explain?.(
+          error instanceof PasskeyUnavailable
+            ? error.message
+            : error instanceof DOMException && error.name === "NotAllowedError"
+              ? "Passkey verification was canceled or no matching passkey was available. Check your synced password manager."
+              : "Could not verify the backup passkey. Check your connection and retry on a supported device.",
+        );
+        return false;
+      }
     }
     if (!local && !input) return false;
     const opened = local?.startsWith("-----BEGIN PGP PRIVATE KEY BLOCK-----")
@@ -143,6 +160,24 @@ export function lockDelivery() {
 export async function hasRestorePasskey() {
   if (!secret) throw Error("Device not linked");
   return (await linkedPasskeys(secret.toPublic())).length > 0;
+}
+
+// Exercise recovery without clearing, replacing or reading a cached recovery code.
+export async function verifyRestorePasskey() {
+  if (!secret) throw Error("Device not linked");
+  const account = secret.toPublic();
+  const phrase = await recoverWithPasskey(account);
+  const { protectedKey } = await identity();
+  if (!protectedKey || !phrase) throw Error("Missing identity");
+  const recovered = await pgp.decryptKey({
+    privateKey: await pgp.readPrivateKey({ armoredKey: protectedKey }),
+    passphrase: phrase,
+  });
+  if (
+    !recovered.isDecrypted() ||
+    recovered.getFingerprint() !== account.getFingerprint()
+  )
+    throw Error("Chat identity mismatch");
 }
 
 export async function setupPasskey(legacy?: string) {
@@ -214,6 +249,7 @@ export async function prepareMessage(
       signingKeys: secret,
       format: "binary",
     });
+    activity("Attachment encrypted and signed");
     media = {
       fileKey: Array.from(fileKey),
       name: file.name,
@@ -248,6 +284,7 @@ export async function seal(
     );
   if (people.some((p) => !p.key)) throw new DeviceKeysPending();
   const { keys: encryptionKeys, ids } = await claim(room, people, slots);
+  activity("Device keys verified");
   const text = JSON.stringify({
     ids,
     room,
@@ -265,6 +302,7 @@ export async function seal(
   const payload = "cu2:" + roster + ":" + ids + ":" + encrypted;
   if (payload.length > 131072)
     throw Error("Too many recipients for this message");
+  activity("Message encrypted and signed");
   return payload;
 }
 
@@ -277,7 +315,7 @@ async function author(m: Message) {
 }
 
 export async function reveal(m: Message): Promise<Message> {
-  if (!m.encrypted) return m;
+  if (m.deleted || !m.encrypted) return m;
   try {
     if (!secret) throw Error();
     const match =
@@ -312,6 +350,7 @@ export async function reveal(m: Message): Promise<Message> {
             typeof data.media.hash !== "string"))
       )
         throw Error();
+      activity("Message decrypted and verified");
       return {
         ...m,
         body: data.body,
@@ -330,6 +369,7 @@ export async function reveal(m: Message): Promise<Message> {
       verify,
     );
   } catch {
+    activity("Message unavailable");
     return {
       ...m,
       filename: undefined,
@@ -339,7 +379,9 @@ export async function reveal(m: Message): Promise<Message> {
   }
 }
 
-export async function backupChats() {
+export async function backupChats(
+  progress?: (checked: number, issues: number) => void,
+) {
   const lists = await Promise.all(
     ["groups", "groups/archived", "chat/direct"].map((path) =>
       api<{ id: string }[]>(path),
@@ -366,8 +408,10 @@ export async function backupChats() {
             await checkBackup(await digest(new TextEncoder().encode(m.body)));
           } catch {
             failed++;
+            activity("Backup verification failed");
           }
         }
+        progress?.(checked, unavailable + failed);
       }
       if (page.length < 50) break;
       before = "?before=" + Math.min(...page.map((m) => m.id));
@@ -401,5 +445,6 @@ export async function verifiedBlob(m: Message, blob: Blob) {
   }
   const mime = await scan(bytes, m.filename!);
   if (mime !== m.mime) throw Error("Attachment type mismatch");
+  if (m.encrypted) activity("Attachment decrypted and scanned");
   return new Blob([new Uint8Array(bytes)], { type: mime });
 }

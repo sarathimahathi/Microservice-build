@@ -4,6 +4,16 @@ apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
 def production = project.hasProperty("circleProduction")
+def chatOrigin = production ? System.getenv("EXPO_PUBLIC_APP_ORIGIN") : "http://localhost:5173"
+def workerAssets = layout.buildDirectory.dir("generated/circle-outbox")
+def bundleOutbox = tasks.register("bundleCircleOutbox", Exec) {
+    workingDir rootProject.file("../../frontend")
+    inputs.files(fileTree(rootProject.file("../../frontend/src")) { include "**/*.ts" })
+    inputs.files(rootProject.file("../../frontend/build-android-outbox.mjs"), rootProject.file("../../frontend/vite.config.js"), rootProject.file("../../frontend/package-lock.json"))
+    outputs.dir(workerAssets)
+    commandLine "node", "build-android-outbox.mjs", workerAssets.get().asFile.absolutePath
+}
+tasks.named("preBuild").configure { dependsOn(bundleOutbox) }
 if (production && (!System.getenv("CIRCLE_KEYSTORE") || !System.getenv("CIRCLE_KEY_PASSWORD") ||
         !(System.getenv("EXPO_PUBLIC_APP_ORIGIN") ==~ /https:\/\/[a-z0-9.-]+\.[a-z]{2,}/))) {
     throw new GradleException("Production requires an HTTPS origin and release signing credentials.")
@@ -93,7 +103,12 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace 'dev.circle.local'
+    sourceSets.main.assets.srcDir(workerAssets)
     defaultConfig {
+        buildConfigField "String", "CIRCLE_ORIGIN", "\"$chatOrigin\""
+        // Localhost has no public asset-link association.
+        resValue "string", "asset_statements", production ?
+            "[{\\\"include\\\":\\\"${chatOrigin}/.well-known/assetlinks.json\\\"}]" : "[]"
         applicationId = production ? 'dev.circle.groups' : 'dev.circle.local'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
@@ -164,6 +179,9 @@ android {
 }
 
 dependencies {
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 

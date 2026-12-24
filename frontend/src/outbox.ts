@@ -1,5 +1,7 @@
 import { api, me, type Group } from "./api";
 import { scheduleDelivery, startBackgroundDelivery } from "./background";
+import { activity } from "./chatActivity";
+import { checkConnection, isConnected, watchNetwork } from "./connectivity";
 import {
   listOutgoing,
   deleteOutgoing,
@@ -20,6 +22,7 @@ import {
 
 const lock = () => "circle-outbox:" + me.uid;
 const updates = new EventTarget();
+const foregroundOnly = new Set<string>();
 const changed = () => updates.dispatchEvent(new Event("change"));
 
 async function transmit(
@@ -40,7 +43,7 @@ export async function sendOrQueue(group: Group, body: string, file?: File) {
   // The group list is polled and may lag a recent join. Snapshot membership
   // at Send, falling back to the displayed roster when offline. Retries must match it.
   let members: { uid: string }[] = group.members;
-  if (!group.direct && navigator.onLine) {
+  if ((await checkConnection()) && !group.direct) {
     const current = await Promise.race([
       api<{ uid: string }[]>("chat/" + group.id + "/keys").catch(
         () => undefined,
@@ -57,8 +60,9 @@ export async function sendOrQueue(group: Group, body: string, file?: File) {
     body,
     file,
   );
-  await queueMessage(group.id, JSON.stringify(draft), attachment);
-  if (!navigator.onLine) await scheduleDelivery().catch(() => false);
+  const id = await queueMessage(group.id, JSON.stringify(draft), attachment);
+  if (!isConnected() && !(await scheduleDelivery().catch(() => false)))
+    foregroundOnly.add(id);
   changed();
   updates.dispatchEvent(new Event("send"));
 }
@@ -72,6 +76,7 @@ export function cancelOutgoing(id: string) {
 
 export type Pending = Pick<Outgoing, "id" | "status"> & {
   preview: string;
+  foregroundOnly: boolean;
   created: number;
 };
 export function watchOutgoing(
@@ -87,6 +92,7 @@ export function watchOutgoing(
         const draft: Draft = JSON.parse(await openOutgoing(item));
         return {
           id: item.id,
+          foregroundOnly: foregroundOnly.has(item.id),
           created: Number(item.id.split(":")[1]),
           status: item.status,
           preview: draft.body || draft.media?.name || "Attachment",
@@ -119,8 +125,9 @@ export function startOutbox() {
       changed();
     }
     const waiting = new Set<string>();
+    let networkFailure = false;
     for (const item of items) {
-      if (stopped || !navigator.onLine) return;
+      if (stopped || !isConnected()) return;
       if (item.status === "changed" || waiting.has(item.room)) continue;
       const request = item.id.split(":")[2];
       let payload: string;
@@ -142,6 +149,9 @@ export function startOutbox() {
         if (draft.room !== item.room) throw new AudienceChanged();
         payload = await seal(draft, await contacts(item.room));
       } catch (e) {
+        // A missing key or a trust check must not start a second, parallel
+        // attempt. The open app continues polling for recipient enrollment.
+        if (e instanceof TypeError || !isConnected()) networkFailure = true;
         if (e instanceof AudienceChanged) {
           await storeOutgoing({ ...item, status: "changed" });
           changed();
@@ -149,25 +159,28 @@ export function startOutbox() {
         waiting.add(item.room);
         continue;
       }
-      if (stopped || !navigator.onLine) return;
+      if (stopped || !(await checkConnection())) return;
       await storeOutgoing({ ...item, tracked: true, status: "sending" });
       changed();
       try {
+        if (!isConnected()) throw Error("Waiting for connection");
         const message = await transmit(
           item.room,
           payload,
           request,
           item.attachment,
         );
+        activity("Server confirmed send");
         await deleteOutgoing(item.id);
         notify({ type: "message", message });
       } catch {
+        networkFailure = true;
         await storeOutgoing({ ...item, tracked: true, status: "unconfirmed" });
         waiting.add(item.room);
       }
       changed();
     }
-    if (updated && waiting.size) void scheduleDelivery().catch(() => false);
+    if (updated && networkFailure) void scheduleDelivery().catch(() => false);
   }
   const tick = () =>
     void navigator.locks
@@ -176,13 +189,15 @@ export function startOutbox() {
       )
       .catch(() => {});
   tick();
-  window.addEventListener("online", tick);
+  const unsubscribe = watchNetwork(() => {
+    if (isConnected()) tick();
+  });
   updates.addEventListener("send", tick);
   const timer = window.setInterval(tick, 5000);
   return () => {
     stopped = true;
     stopBackground();
-    window.removeEventListener("online", tick);
+    unsubscribe();
     updates.removeEventListener("send", tick);
     clearInterval(timer);
   };

@@ -2,13 +2,17 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 
 // Fresh accounts avoid ever creating or replacing keys on a developer's accounts.
-export async function signup(page) {
+export async function signup(page, { profileOnly = false } = {}) {
   const name = "chat" + randomUUID().slice(0, 10),
     password = randomUUID();
-  const ws = page.waitForEvent("websocket", {
-    predicate: (s) => s.url().endsWith("/ws/chat"),
-    timeout: 60000,
-  });
+  if (profileOnly)
+    await page.route("**/api/chat/identity", (route) => route.abort());
+  const ws = profileOnly
+    ? null
+    : page.waitForEvent("websocket", {
+        predicate: (s) => s.url().endsWith("/ws/chat"),
+        timeout: 60000,
+      });
   await page.goto("/");
   await page.getByRole("link", { name: "Register" }).click();
   for (const [id, value] of Object.entries({
@@ -30,6 +34,10 @@ export async function signup(page) {
   );
   await page.getByRole("button", { name: "Register" }).click();
   const authorization = await (await profile).headerValue("authorization");
+  if (profileOnly) {
+    await expect(page.getByTitle("New private chat")).toBeVisible();
+    return { name, password, headers: { authorization } };
+  }
   await expect(page.getByTitle("New private chat")).toBeVisible();
   await expect(page.getByTitle("Chat encryption")).toHaveText(
     "End-to-end encrypted",

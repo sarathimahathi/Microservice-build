@@ -29,7 +29,9 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   const groupText = "Group history " + Date.now();
   await a.page.getByLabel("Message", { exact: true }).fill(groupText);
   const missingKey = "**/api/chat/*/keys";
+  let simulateMissingKey = true;
   await a.page.route(missingKey, async (route) => {
+    if (!simulateMissingKey) return route.continue();
     const response = await route.fetch();
     const people = await response.json();
     people[0].publicKey = null;
@@ -38,22 +40,30 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   });
   await a.page.getByLabel("Send message").click();
   await expect(
-    a.page.locator(".pendingMessage").getByLabel("Pending"),
+    a.page.locator(".pendingMessage").getByLabel("Sending"),
   ).toBeVisible();
+  const queued = a.page.locator(".pendingMessage");
+  await expect(queued.locator(".lucide-check")).toBeVisible();
+  await expect(queued.locator(".pendingClock")).toHaveCount(0);
+  await a.page.context().setOffline(true);
+  await expect(queued.locator(".pendingClock svg")).toBeVisible();
+  const reconnected = a.page.waitForEvent("websocket", {
+    predicate: (ws) => ws.url().endsWith("/ws/chat"),
+  });
+  await a.page.context().setOffline(false);
+  a.ws = await reconnected;
+  await expect(queued.locator(".lucide-check")).toBeVisible();
+  await expect(queued.locator(".pendingClock")).toHaveCount(0);
   await expect(
     b.page.locator(".bubble").filter({ hasText: groupText }),
   ).toHaveCount(0);
   await expect(a.page.getByLabel("Message", { exact: true })).toHaveValue("");
-  await a.page.getByLabel("Message", { exact: true }).fill("Cancel this draft");
-  await a.page.getByLabel("Send message").click();
-  await a.page
-    .locator(".pendingMessage")
-    .filter({ hasText: "Cancel this draft" })
-    .getByText("Cancel send")
-    .click();
+  await expect(a.page.getByText("Cancel send")).toHaveCount(0);
   await expect(a.page.locator(".pendingMessage")).toHaveCount(1);
-  await a.page.unroute(missingKey);
+  // Let any in-flight key lookup finish before removing its handler.
+  simulateMissingKey = false;
   await expect(a.page.locator(".pendingMessage")).toHaveCount(0);
+  await a.page.unroute(missingKey);
   await expect(
     b.page.locator(".bubble").filter({ hasText: groupText }),
   ).toBeVisible();
@@ -76,11 +86,36 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
     if (String(payload).includes('"type":"send"')) sent = true;
   });
   const message = "Private " + tag;
+  // Leave the recipient tab open. A loopback socket can still be reachable
+  // even when the laptop reports offline.
+  const disconnected = b.ws.waitForEvent("close");
+  await b.page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    window.dispatchEvent(new Event("offline"));
+  });
+  await disconnected;
+  await a.page.getByTitle("Chat encryption").click();
+  const dashboard = a.page.locator(".liveBackup");
+  await expect(dashboard.getByRole("progressbar")).toHaveAttribute("value", "1");
   await a.page.getByLabel("Message", { exact: true }).fill(message);
   await a.page.getByLabel("Send message").click();
   const bubble = a.page.locator(".bubble").filter({ hasText: message });
+  await expect(bubble.getByLabel("Sent", {exact: true})).toBeVisible();
+  await expect(bubble.locator(".lucide-check")).toBeVisible();
+  await expect(b.page.locator("aside .row").filter({hasText:message})).toHaveCount(0);
+  await b.page.evaluate(() => {
+    Reflect.deleteProperty(navigator, "onLine");
+    window.dispatchEvent(new Event("online"));
+  });
   await expect(bubble.getByLabel("Delivered", { exact: true })).toBeVisible();
   expect(sent).toBeTruthy();
+  await expect(dashboard).toContainText("Message encrypted and signed");
+  await expect(dashboard).toContainText("Server confirmed send");
+  await expect(dashboard.getByRole("progressbar")).toHaveAttribute("value", "2");
+  await expect(dashboard).not.toContainText(message);
+  if (process.env.CIRCLE_DASHBOARD_PREVIEW)
+    await a.page.locator(".encryptionPanel section").screenshot({path:"../.logs/backup-dashboard.png"});
+  await a.page.getByLabel("Close panel").click();
   await b.page.locator("aside .row").filter({ hasText: message }).click();
   await b.page.bringToFront();
   await expect(b.page.getByText(message, { exact: true })).toBeVisible();
@@ -175,9 +210,19 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   );
   await b.page.getByText("Back up now").click();
   await expect(b.page.getByText(/Incomplete backup/)).toBeVisible();
+  await expect(b.page.locator(".liveBackup")).toContainText("Backup verification failed");
   await b.page.unroute("**/api/chat/backups/*");
   await b.page.getByText("Back up now").click();
   await expect(b.page.getByText(/Backup complete\. 3 encrypted/)).toBeVisible();
+  await expect(b.page.locator(".liveBackup")).toContainText("Backup verified");
+  await b.page.getByLabel("Close panel").click();
+  await b.page.getByTitle("Chat encryption").click();
+  await expect(b.page.getByText(/Backup complete\. 3 encrypted/)).toBeVisible();
+  await b.page.setViewportSize({width:375, height:720});
+  const mobile = b.page.locator(".encryptionPanel section");
+  expect(await mobile.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(mobile.getByText("Back up now")).toBeVisible();
+  await b.page.setViewportSize({width:1280, height:720});
   const { createHash } = await import("node:crypto");
   const hash = createHash("sha256").update(first.body).digest("hex");
   const backupPath = api + "chat/backups/" + hash;
@@ -203,21 +248,41 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   const reopened = await sameDevice.newPage();
   await b.page.close();
   const offline = "Offline " + tag;
-  await a.page.context().setOffline(true);
+  // Windows can lose internet while the browser, Docker and localhost still work.
+  const historyCount = async () => (await (await a.page.request.get(
+    api + "chat/" + room + "/messages", { headers: a.headers },
+  )).json()).length;
+  const beforeOffline = await historyCount();
+  let windowsOnline = false;
+  await a.page.context().route("**/__circle/connectivity", route =>
+    route.fulfill({ json: { online: windowsOnline } }),
+  );
+  expect(await a.page.evaluate(() => navigator.onLine)).toBe(true);
   await a.page.getByLabel("Message", { exact: true }).fill(offline);
   await a.page.getByLabel("Send message").click();
   const later = a.page.locator(".bubble").filter({ hasText: offline });
   await expect(later.getByLabel("Pending")).toBeVisible();
+  await expect(later.locator(".pendingClock svg")).toBeVisible();
+  await expect(later.getByRole("button")).toHaveCount(0);
   await expect(later.getByLabel("Sent", { exact: true })).toHaveCount(0);
-  await a.page.context().setOffline(false);
+  // Exercise at least one full outbox retry with the local API reachable.
+  await a.page.waitForTimeout(5500);
+  expect(await historyCount()).toBe(beforeOffline);
+  await expect(later.locator(".pendingClock svg")).toBeVisible();
+  windowsOnline = true;
   await expect(later.getByLabel("Sent", { exact: true })).toBeVisible();
+  expect(await historyCount()).toBe(beforeOffline + 1);
+  await expect(later.locator(".lucide-check")).toBeVisible();
   const back = { page: reopened };
   await back.page.goto("/");
   await keySetup(back.page, b, false);
   await expect(later.getByLabel("Delivered", { exact: true })).toBeVisible();
+  await expect(later.locator(".lucide-check-check")).toBeVisible();
+  await expect(later.locator(".receipt")).toHaveCSS("color", "rgb(86, 105, 102)");
   await back.page.locator("aside .row").filter({ hasText: offline }).click();
   await back.page.bringToFront();
   await expect(later.getByLabel("Read", { exact: true })).toBeVisible();
+  await expect(later.locator(".receipt")).toHaveCSS("color", "rgb(0, 115, 199)");
   const fresh = await browser.newPage();
   await fresh.goto("/");
   await fresh.locator("#username").fill(b.name);
@@ -225,6 +290,9 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   await fresh.locator("#kc-login").click();
   await fresh.getByTitle("Chat encryption").click();
   const panel = fresh.locator(".overlay .keyPanel");
+  await expect(panel.getByRole("alert")).toContainText("No verified backup passkey");
+  await panel.getByText("Restore with passkey").click();
+  await expect(panel.getByRole("alert")).toContainText("Create backup passkey");
   await panel.getByText("Emergency recovery", { exact: true }).click();
   await panel.locator("input").fill(code);
   await panel.getByText("Link device", { exact: true }).click();
@@ -261,8 +329,10 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   });
   await fresh.getByTitle("Chat encryption").click();
   await fresh.getByText("Create backup passkey").click();
-  await expect(fresh.getByText("Passkey restore ready")).toBeVisible();
+  await expect(fresh.getByRole("heading", {name:"Backup passkey registered"})).toBeVisible();
   await expect(fresh.getByText(/Backup complete/)).toBeVisible();
+  await fresh.getByText("Verify passkey restore").click();
+  await expect(fresh.getByText(/Passkey verified\. It unlocked/)).toBeVisible();
   const endpoint = api + "chat/restore-passkeys";
   const entries = await (
     await fresh.request.get(endpoint, { headers: b.headers })
@@ -318,6 +388,7 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   );
   expect(prompted).toBe(false);
   await fresh.getByTitle("Chat encryption").click();
+  await expect(panel.getByRole("alert")).toContainText("No verified backup passkey");
   await panel.getByText("Emergency recovery", { exact: true }).click();
   await panel.locator("input").fill(code);
   await panel.getByText("Link device", { exact: true }).click();

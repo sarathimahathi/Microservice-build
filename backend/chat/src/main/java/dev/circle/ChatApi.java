@@ -17,6 +17,20 @@ public class ChatApi {
     ChatApi(ChatStore store,ChatSocket socket) { this.store=store; this.socket=socket; }
     record Text(String body, UUID request) {}
     record Receipt(List<Long> ids,boolean read) {}
+    enum Scope { me, everyone }
+
+    @GetMapping("/deletions")
+    public List<ChatStore.Deletion> deletions(@AuthenticationPrincipal Jwt jwt) {
+        return store.deletions(store.user(jwt));
+    }
+
+    @DeleteMapping("/{room}/messages/{id}")
+    public ChatStore.Deletion remove(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room,
+            @PathVariable long id,@RequestParam Scope scope) {
+        var result=store.remove(room,id,store.user(jwt),scope==Scope.everyone);
+        socket.push(result.recipients(),result.event());
+        return result.event();
+    }
 
     @GetMapping("/pending")
     public List<ChatStore.Message> pending(@AuthenticationPrincipal Jwt jwt,@RequestParam long after) {

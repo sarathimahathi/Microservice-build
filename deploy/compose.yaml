@@ -137,6 +137,7 @@ services:
     depends_on: [gateway, keycloak]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./generated/assetlinks.json:/srv/.well-known/assetlinks.json:ro
       - certificates:/data
 volumes:
   db:

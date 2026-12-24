@@ -1,7 +1,66 @@
 import { build, defineConfig } from "vite";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+
+// Windows can keep a virtual LAN up when the laptop's internet is down.
+// Query Network List Manager locally. No chat data or external requests.
+function laptopConnectivity(server) {
+  if (process.platform !== "win32") return;
+  let child, pending;
+  function check() {
+    if (pending) return pending;
+    if (!child) {
+      const script = `
+        $ErrorActionPreference = 'Stop'
+        $nlm = [Activator]::CreateInstance([type]::GetTypeFromCLSID([guid]'DCB00C01-570F-4A9B-8D69-199FDBA5723B'))
+        while ($null -ne [Console]::ReadLine()) {
+          [Console]::WriteLine([int]$nlm.IsConnectedToInternet)
+        }
+      `;
+      const proc = spawn(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", script],
+        {
+          windowsHide: true,
+          stdio: ["pipe", "pipe", "ignore"],
+        },
+      );
+      child = proc;
+      proc.stdin.on("error", () => proc.kill());
+      proc.on("error", () => {
+        if (child === proc) child = undefined;
+      });
+      proc.on("exit", () => {
+        if (child === proc) child = undefined;
+      });
+      proc.lines = createInterface({ input: proc.stdout });
+    }
+    const proc = child;
+    pending = new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        proc.kill();
+        resolve(false);
+      }, 2500);
+      proc.lines.once("line", (value) => {
+        clearTimeout(timeout);
+        resolve(value === "1");
+      });
+      proc.stdin.write("check\n");
+    }).finally(() => {
+      pending = undefined;
+    });
+    return pending;
+  }
+  server.httpServer?.once("close", () => child?.kill());
+  server.middlewares.use("/__circle/connectivity", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ online: await check() }));
+  });
+}
 
 // Emit one self-contained worker at the origin root in both dev and production.
-async function bundleWorker() {
+export async function bundleWorker() {
   const result = await build({
     configFile: false,
     publicDir: false,
@@ -26,6 +85,7 @@ export default defineConfig({
     {
       name: "circle-background-delivery",
       configureServer(server) {
+        laptopConnectivity(server);
         let cached;
         server.watcher.on("change", (path) => {
           if (path.endsWith(".ts")) cached = undefined;

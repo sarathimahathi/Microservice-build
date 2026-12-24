@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GroupTools } from "./Tools";
 import type { Group } from "./api";
 import {
   Send,
   Clock3,
+  Check,
+  CheckCheck,
+  Trash2,
+  Ban,
   Paperclip,
   Smile,
   Mic,
@@ -23,6 +27,9 @@ import { api, me } from "./api";
 
 import {
   acknowledge,
+  notify,
+  visibleMessage,
+  type Deletion,
   online,
   subscribe,
   typing,
@@ -36,6 +43,8 @@ import {
   watchOutgoing,
   type Pending,
 } from "./outbox";
+
+import { isConnected, watchNetwork } from "./connectivity";
 
 async function historyPage(path: string) {
   return Promise.all((await api<Message[]>(path)).map(reveal));
@@ -68,7 +77,7 @@ export function Chat({
 }: {
   g: Group;
   pending: (name: string) => void;
-  onPreview: (text: string) => void;
+  onPreview: (id: number, text: string) => void;
 }) {
   const id = g.id;
   const [menu, showMenu] = useState(false);
@@ -90,6 +99,8 @@ export function Chat({
   const picker = useRef<HTMLInputElement>(null);
   const [writers, setWriters] = useState<Record<string, string>>({});
   const [live, setLive] = useState(online);
+  // Socket negotiation and encryption can still be running while online.
+  const connected = useSyncExternalStore(watchNetwork, isConnected);
   const lastTyping = useRef(0);
   const stopTimer = useRef<number>(0);
   function stopTyping() {
@@ -111,6 +122,11 @@ export function Chat({
     stopTimer.current = window.setTimeout(stopTyping, 2300);
   }
   const [messages, setMessages] = useState<Message[]>([]);
+  // A receipt from another chat instance can beat the send acknowledgement,
+  // especially during attachment upload. Keep recent counts until the bubble arrives.
+  const receipts = useRef(
+    new Map<number, { delivered: number; seen: number }>(),
+  );
   const [outbox, setOutbox] = useState<Pending[]>([]);
   useEffect(() => watchOutgoing(id, setOutbox), [id]);
   const [draft, setDraft] = useState("");
@@ -119,23 +135,75 @@ export function Chat({
   const [older, setOlder] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [selected, selectMessage] = useState<number>();
+  const chosen = messages.find((m) => m.id === selected);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const hold = useRef<{ x: number; y: number; timer: number } | null>(null);
+  function stopHold() {
+    clearTimeout(hold.current?.timer);
+    hold.current = null;
+  }
+  useEffect(() => stopHold, []);
+  function options(id: number) {
+    stopHold();
+    setDeleteError("");
+    selectMessage(id);
+  }
+  useEffect(() => {
+    if (selected !== undefined && chosen) {
+      dialog.current?.showModal();
+      dialog.current?.querySelector<HTMLButtonElement>("button:last-child")?.focus();
+    }
+    else dialog.current?.close();
+  }, [selected, !!chosen]);
+  async function remove(scope: "everyone" | "me") {
+    if (!chosen || deleting) return;
+    setDeleting(true);
+    try {
+      const change = await api<Deletion>(
+        path + "/" + chosen.id + "?scope=" + scope,
+        "DELETE",
+      );
+      notify(change);
+      selectMessage(undefined);
+    } catch {
+      setDeleteError(
+        "Could not delete the message. Check your connection and try again.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const latest = messages[messages.length - 1];
   useEffect(() => {
     if (latest)
       onPreview(
+        latest.id,
         (latest.sender === me.uid ? "You" : latest.name) +
           ": " +
           (latest.body || latest.filename),
       );
   }, [latest]);
   function append(batch: Message[]) {
+    const incoming = batch.flatMap(visibleMessage).map((m) => {
+      const receipt = receipts.current.get(m.id);
+      return receipt
+        ? {
+            ...m,
+            delivered: Math.max(m.delivered, receipt.delivered),
+            seen: Math.max(m.seen, receipt.seen),
+          }
+        : m;
+    });
     const box = feed.current;
     const nearBottom =
       box && box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     setMessages((current) => {
       const byId = new Map(current.map((m) => [m.id, m]));
-      for (const m of batch) {
+      for (const m of incoming) {
         const old = byId.get(m.id);
         byId.set(
           m.id,
@@ -169,13 +237,14 @@ export function Chat({
       });
     }
     async function refresh() {
+      if (!isConnected()) return;
       try {
         let after = high.current;
         while (active) {
           const batch = await historyPage(
             path + (after ? "?after=" + after : ""),
           );
-          if (!active) return;
+          if (!active || !isConnected()) return;
           if (initial) setOlder(batch.length === 50);
           initial = false;
           if (batch.length) {
@@ -191,7 +260,7 @@ export function Chat({
           if (!after || batch.length < 50) break;
           after = high.current;
         }
-        if (active && after) append(await historyPage(path));
+        if (active && after && isConnected()) append(await historyPage(path));
       } catch (e) {
         if (active) warn((e as Error).message);
       }
@@ -202,11 +271,24 @@ export function Chat({
         refresh();
       }
       if (e.type === "offline") setLive(false);
+      if (e.type === "deleted" && e.room === id) {
+        setMessages((prev) =>
+          prev.flatMap((m) => (m.id === e.id ? visibleMessage(m) : [m])),
+        );
+        selectMessage((old) => (old === e.id ? undefined : old));
+      }
       if (e.type === "message" && e.message.room === id) {
         append([e.message]);
         clear(e.message.sender);
       }
-      if (e.type === "receipt" && e.room === id)
+      if (e.type === "receipt" && e.room === id) {
+        const recent = receipts.current;
+        const previous = recent.get(e.id);
+        recent.set(e.id, {
+          delivered: Math.max(previous?.delivered ?? 0, e.delivered),
+          seen: Math.max(previous?.seen ?? 0, e.seen),
+        });
+        if (recent.size > 100) recent.delete(recent.keys().next().value!);
         setMessages((prev) =>
           prev.map((m) =>
             m.id === e.id
@@ -218,6 +300,7 @@ export function Chat({
               : m,
           ),
         );
+      }
       if ((e.type === "typing" || e.type === "stop") && e.room === id) {
         clear(e.uid);
         if (e.type === "typing") {
@@ -231,7 +314,7 @@ export function Chat({
     });
     refresh();
     const timer = setInterval(() => {
-      if (navigator.onLine && !online()) refresh();
+      if (isConnected() && !online()) refresh();
     }, 6000);
     return () => {
       active = false;
@@ -249,10 +332,11 @@ export function Chat({
     function inspect() {
       if (
         !box ||
+        !isConnected() ||
         document.visibilityState !== "visible" ||
         !document.hasFocus() ||
         !box.clientWidth ||
-        document.querySelector(".overlay")
+        document.querySelector(".overlay, .deleteDialog[open]")
       )
         return;
       const bounds = box.getBoundingClientRect();
@@ -341,10 +425,10 @@ export function Chat({
         <div className="history">
           <div className="day privacyThread">
             New messages and attachments are end-to-end encrypted.
-            {messages.some((m) => !m.encrypted) &&
+            {messages.some((m) => !m.encrypted && !m.deleted) &&
               " Older messages in this chat were sent without encryption."}
           </div>
-          {older && (
+          {older && messages.length > 0 && (
             <button className="day" onClick={previous}>
               Earlier messages
             </button>
@@ -362,14 +446,61 @@ export function Chat({
                 <div className="day">{dateLabel(m.sentAt)}</div>
               )}
               <div
+                tabIndex={0}
+                aria-haspopup="dialog"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  options(m.id);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.target === e.currentTarget &&
+                    (e.key === "Enter" || e.key === "Delete")
+                  ) {
+                    e.preventDefault();
+                    options(m.id);
+                  }
+                }}
+                onPointerDown={(e) => {
+                  stopHold();
+                  if (!e.isPrimary || e.button !== 0) return;
+                  hold.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    timer: window.setTimeout(() => options(m.id), 500),
+                  };
+                }}
+                onPointerMove={(e) => {
+                  const h = hold.current;
+                  if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10)
+                    stopHold();
+                }}
+                onPointerCancel={stopHold}
+                onPointerLeave={stopHold}
+                onPointerUp={stopHold}
+                onClickCapture={(e) => {
+                  if (dialog.current?.open) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
+                }}
                 data-incoming={
-                  m.sender !== me.uid && !m.unavailable ? m.id : undefined
+                  m.sender !== me.uid && !m.unavailable && !m.deleted
+                    ? m.id
+                    : undefined
                 }
                 className={m.sender === me.uid ? "bubble mine" : "bubble"}
               >
                 {m.filename && <Media message={m} />}
                 {m.sender !== me.uid && <b>{m.name}</b>}
-                <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>
+                {m.deleted ? (
+                  <em className="deletedText">
+                    <Ban aria-hidden="true" />
+                    {m.body}
+                  </em>
+                ) : (
+                  <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>
+                )}
                 <time
                   dateTime={m.sentAt}
                   title={new Date(m.sentAt).toLocaleString()}
@@ -378,8 +509,9 @@ export function Chat({
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
-                  {m.sender === me.uid && (
+                  {!m.deleted && m.sender === me.uid && (
                     <span
+                      role="img"
                       className={
                         "receipt " +
                         (m.seen === m.recipients && m.recipients ? "seen" : "")
@@ -402,9 +534,11 @@ export function Chat({
                           : "Sent"
                       }
                     >
-                      {m.recipients && m.delivered === m.recipients
-                        ? "✓✓"
-                        : "✓"}
+                      {m.recipients && m.delivered === m.recipients ? (
+                        <CheckCheck aria-hidden="true" />
+                      ) : (
+                        <Check aria-hidden="true" />
+                      )}
                     </span>
                   )}
                 </time>
@@ -415,11 +549,16 @@ export function Chat({
             <div key={item.id}>
               <div className="bubble mine pendingMessage">
                 <span style={{ whiteSpace: "pre-wrap" }}>{item.preview}</span>
+                {!connected &&
+                  item.foregroundOnly &&
+                  item.status === "queued" && (
+                    <small role="status">
+                      Background sync unavailable. Keep this app open or reopen
+                      it when online.
+                    </small>
+                  )}
                 {item.status === "changed" && (
                   <small role="status">Not sent · Chat members changed</small>
-                )}
-                {item.status === "unconfirmed" && (
-                  <small role="status">Checking delivery…</small>
                 )}
                 <time dateTime={new Date(item.created).toISOString()}>
                   {new Date(item.created).toLocaleTimeString([], {
@@ -428,16 +567,24 @@ export function Chat({
                   })}
                   {item.status !== "changed" && (
                     <span
-                      className="receipt pendingClock"
+                      className={connected ? "receipt" : "receipt pendingClock"}
                       role="img"
-                      aria-label="Pending"
-                      title="Waiting for server confirmation"
+                      aria-label={connected ? "Sending" : "Pending"}
+                      title={
+                        connected
+                          ? "Sending · waiting for server confirmation"
+                          : "Offline · waiting for connection"
+                      }
                     >
-                      <Clock3 size={14} aria-hidden="true" />
+                      {connected ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <Clock3 size={14} aria-hidden="true" />
+                      )}
                     </span>
                   )}
                 </time>
-                {item.status !== "sending" && (
+                {item.status === "changed" && (
                   <button
                     onClick={() =>
                       cancelOutgoing(item.id).catch(() =>
@@ -445,7 +592,7 @@ export function Chat({
                       )
                     }
                   >
-                    {item.status === "queued" ? "Cancel send" : "Dismiss"}
+                    Dismiss
                   </button>
                 )}
               </div>
@@ -453,6 +600,35 @@ export function Chat({
           ))}
         </div>
       </div>
+      <dialog
+        ref={dialog}
+        className="deleteDialog"
+        aria-labelledby="delete-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!deleting) selectMessage(undefined);
+        }}
+      >
+        <h2 id="delete-title">Delete message?</h2>
+        <button
+          disabled={deleting || chosen?.sender !== me.uid || chosen?.deleted}
+          onClick={() => remove("everyone")}
+        >
+          <Trash2 aria-hidden="true" />
+          Delete for everyone
+        </button>
+        <button disabled={deleting} onClick={() => remove("me")}>
+          <Trash2 aria-hidden="true" />
+          Delete for me
+        </button>
+        {deleteError && <p role="alert">{deleteError}</p>}
+        <button
+          disabled={deleting}
+          onClick={() => selectMessage(undefined)}
+        >
+          Cancel
+        </button>
+      </dialog>
       <footer>
         <input
           ref={picker}

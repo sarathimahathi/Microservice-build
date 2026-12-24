@@ -1,4 +1,4 @@
-import { api, me, onLogout } from "./api";
+import { api, me, onLogout, nativeMessage } from "./api";
 import { saveCredential, credential } from "./deviceKeys";
 import { deliveryIdentity } from "./secure";
 
@@ -16,15 +16,42 @@ export type Session = {
 let registration: Registration | undefined;
 let ready: Promise<void> | undefined;
 let signedOut = false;
+function android() {
+  return (
+    !!window.ReactNativeWebView &&
+    /Android|CircleOutbox\/1/i.test(navigator.userAgent)
+  );
+}
+function androidJob(cancel = false) {
+  return new Promise<boolean>((resolve) => {
+    const id = crypto.randomUUID();
+    const timer = window.setTimeout(() => finish(false), 3500);
+    function finish(ok: boolean) {
+      clearTimeout(timer);
+      window.removeEventListener("circle-outbox-result", result);
+      resolve(ok);
+    }
+    function result(e: Event) {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.id === id) finish(detail.ok === true);
+    }
+    window.addEventListener("circle-outbox-result", result);
+    nativeMessage({ type: "outbox", id, uid: me.uid, cancel });
+  });
+}
 
 async function initialize() {
-  if (!("serviceWorker" in navigator) || !deliveryIdentity || signedOut) return;
-  const reg: Registration = await navigator.serviceWorker.register(
-    "/outbox-worker.js",
-    { scope: "/", updateViaCache: "none" },
-  );
-  if (!reg.sync) return;
-  await navigator.serviceWorker.ready;
+  if (!deliveryIdentity || signedOut) return;
+  let reg: Registration | undefined;
+  if (!android()) {
+    if (!("serviceWorker" in navigator)) return;
+    reg = await navigator.serviceWorker.register("/outbox-worker.js", {
+      scope: "/",
+      updateViaCache: "none",
+    });
+    if (!reg.sync) return;
+    await navigator.serviceWorker.ready;
+  }
   await navigator.locks.request("circle-ticket:" + me.uid, async () => {
     if (signedOut) return;
     const saved = await credential(ticketKey);
@@ -59,6 +86,7 @@ export function startBackgroundDelivery() {
   const timer = window.setInterval(refresh, 3 * 3600000);
   onLogout(async () => {
     signedOut = true;
+    if (android()) void androidJob(true);
     registration = undefined;
     window.clearInterval(timer);
     await navigator.locks.request("circle-ticket:" + me.uid, async () => {
@@ -80,8 +108,16 @@ export function startBackgroundDelivery() {
 }
 
 export async function scheduleDelivery() {
-  await ready;
-  if (signedOut || !registration?.sync) return false;
+  if (!registration)
+    await Promise.race([
+      ready,
+      new Promise((resolve) => window.setTimeout(resolve, 2500)),
+    ]);
+  if (signedOut) return false;
+  const saved = await credential(ticketKey);
+  if (!saved || JSON.parse(saved).expires <= Date.now()) return false;
+  if (android()) return androidJob();
+  if (!registration?.sync) return false;
   await registration.sync.register(syncPrefix + me.uid);
   return true;
 }

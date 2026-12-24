@@ -1,5 +1,11 @@
 # CircleUp deployment and PostgreSQL
 
+## Android passkeys
+
+Build the release APK for the same permanent HTTPS origin as the website. For the server preparation command below, set the environment variable `CIRCLE_ANDROID_CERT_SHA256` to the colon-separated SHA-256 fingerprint of the **app signing certificate** for `dev.circle.groups`. Use the certificate that signs the installed app, including the Play app signing certificate for Play distribution. Never upload the signing key. The preparation script generates a public `generated/assetlinks.json` for Caddy. Recreate the web container on first adoption and verify `https://your-domain/.well-known/assetlinks.json` returns the correct JSON with HTTP 200 and no redirect. If no fingerprint was supplied, new deployments start with no associated apps. Re-running preparation preserves any previous association unless a new fingerprint is supplied.
+
+Check **Chat backup → Verify passkey restore** using a synced provider supporting WebAuthn PRF. Confirm a separate profile can recover a message and attachment before relying on this path. A localhost passkey cannot move to the production domain. Retain an unlocked profile and emergency recovery material until you have enrolled a passkey at the new origin.
+
 This setup runs one shared installation on a Linux host with Docker Compose, Python 3 and a DNS name. The Windows and Android clients need internet access. No user installs PostgreSQL. A single host is a single point of failure. Plan for recovery and measure capacity before inviting a large audience.
 
 ## 1. Start a fresh server
@@ -19,7 +25,8 @@ docker compose -p circle-rehearsal -f compose.yaml -f smoke.yaml down
 For the public server follow these steps.
 
 1. Point the DNS A record for your app to the server. Only set AAAA if IPv6 works. Allow inbound TCP 80 and 443 and restrict SSH to trusted administrators. Keep port 5432 private.
-2. Copy the project source including the new files to the server. Exclude local secrets, build directories, backups, deploy/generated, and all .env files. Use a private repository or secure file transfer. Run the following from the project root on the server. Replace app.example.com with your real domain throughout.
+2. Run `python deploy/package.py` from the full project root with Python 3.9 or newer. Transfer `dist/CircleUp-server.tar.gz` privately to an empty directory on the server. Run `tar -xzf CircleUp-server.tar.gz` and then `cd circleup`. This server bundle excludes local accounts, chat history, media, credentials and mobile build tools. Keep the full project on your development computer for building the APK. If you need existing accounts and chats, plan the migration before switching clients to the new address.
+3. Run the following from the extracted project root on the server. Replace app.example.com with your real domain throughout.
 
 ```sh
 cd deploy

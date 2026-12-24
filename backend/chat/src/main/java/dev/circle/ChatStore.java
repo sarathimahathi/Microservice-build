@@ -15,7 +15,9 @@ class ChatStore {
     ChatStore(JdbcClient db) { this.db = db; }
 
     record Message(long id, UUID room, String sender, String name, String body, OffsetDateTime sentAt,
-                   String filename, String mime, Integer bytes, long recipients, long delivered, long seen, boolean encrypted) {}
+                   String filename, String mime, Integer bytes, long recipients, long delivered, long seen, boolean encrypted, boolean deleted) {}
+    record Deletion(String type, UUID room, long id, boolean everyone, String hash) {}
+    record Removal(Deletion event, List<String> recipients) {}
     record Person(String uid, String name) {}
     record Direct(UUID id, String uid, String name) {}
     record FileData(String filename, String mime, byte[] content) {}
@@ -64,15 +66,18 @@ class ChatStore {
         audience(room,uid);
         return db.sql("""
             SELECT * FROM timeline WHERE room=? AND id<? AND id>?
+            AND NOT EXISTS (SELECT FROM hidden_messages WHERE uid=? AND message=timeline.id)
             ORDER BY id """ + (after==null ? " DESC" : " ASC") + " LIMIT 50")
-            .params(room,before==null ? Long.MAX_VALUE : before,after==null ? 0L : after)
+            .params(room,before==null ? Long.MAX_VALUE : before,after==null ? 0L : after,uid)
             .query(Message.class).list().stream().sorted(Comparator.comparingLong(Message::id)).toList();
     }
 
     FileData file(UUID room, String uid, long id) {
         audience(room,uid);
-        return db.sql("SELECT filename,mime,content FROM messages WHERE room=? AND id=? AND content IS NOT NULL")
-            .params(room,id).query(FileData.class).optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
+        return db.sql("""
+            SELECT filename,mime,content FROM messages WHERE room=? AND id=? AND content IS NOT NULL
+            AND NOT deleted AND NOT EXISTS (SELECT FROM hidden_messages WHERE uid=? AND message=messages.id)
+            """).params(room,id,uid).query(FileData.class).optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
     }
 
     Message message(long id) {
@@ -83,7 +88,42 @@ class ChatStore {
         return db.sql("""
             SELECT * FROM timeline WHERE id=(SELECT id FROM messages
                 WHERE room=? AND sender=? AND client_request=?)
-            """).params(room,uid,request).query(Message.class).list();
+            AND NOT EXISTS (SELECT FROM hidden_messages WHERE uid=? AND message=timeline.id)
+            """).params(room,uid,request,uid).query(Message.class).list();
+    }
+
+    List<Deletion> deletions(String uid) {
+        return db.sql("""
+            SELECT 'deleted' AS type,m.room,m.id,h.message IS NULL AS everyone,m.history_hash AS hash
+            FROM messages m JOIN participants t ON t.room=m.room AND t.uid=?
+            LEFT JOIN hidden_messages h ON h.message=m.id AND h.uid=t.uid
+            WHERE m.deleted OR h.message IS NOT NULL
+            """).param(uid).query(Deletion.class).list();
+    }
+
+    @Transactional
+    public Removal remove(UUID room, long id, String uid, boolean everyone) {
+        var people=audience(room,uid);
+        var sender=db.sql("SELECT sender FROM messages WHERE room=? AND id=? FOR UPDATE")
+            .params(room,id).query(String.class).optional().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
+        if(everyone && !uid.equals(sender)) throw new ResponseStatusException(FORBIDDEN);
+        String hash=db.sql("SELECT history_hash FROM messages WHERE id=?").param(id)
+            .query(String.class).optional().orElse(null);
+        if(everyone) {
+            // Preserve the ID and request deduplication key, never the original payload.
+            db.sql("""
+                UPDATE messages SET deleted=true,body='This message was deleted',
+                    filename=NULL,mime=NULL,content=NULL WHERE id=?
+                """).param(id).update();
+            db.sql("DELETE FROM receipts WHERE message=?").param(id).update();
+            if(hash!=null) db.sql("DELETE FROM history_backups WHERE hash=?").param(hash).update();
+        } else {
+            db.sql("INSERT INTO hidden_messages(uid,message) VALUES (?,?) ON CONFLICT DO NOTHING")
+                .params(uid,id).update();
+            if(hash!=null) db.sql("DELETE FROM history_backups WHERE hash=? AND uid=?").params(hash,uid).update();
+        }
+        return new Removal(new Deletion("deleted",room,id,everyone,hash),
+            everyone ? people.stream().map(Person::uid).toList() : List.of(uid));
     }
 
     @Transactional
@@ -136,6 +176,7 @@ class ChatStore {
             SELECT m.* FROM timeline m JOIN receipts r ON m.id=r.message
             JOIN participants t ON t.room=m.room AND t.uid=r.recipient
             WHERE r.recipient=? AND r.delivered_at IS NULL AND m.id>?
+            AND NOT EXISTS (SELECT FROM hidden_messages WHERE uid=r.recipient AND message=m.id)
             ORDER BY m.id LIMIT 100
             """).params(uid,after).query(Message.class).list();
     }
@@ -145,7 +186,9 @@ class ChatStore {
         return db.sql("""
             SELECT m.room,count(*) AS total FROM receipts r JOIN messages m ON r.message=m.id
             JOIN participants t ON t.room=m.room AND t.uid=r.recipient
-            WHERE r.recipient=? AND r.read_at IS NULL GROUP BY m.room
+            WHERE r.recipient=? AND r.read_at IS NULL
+            AND NOT EXISTS (SELECT FROM hidden_messages WHERE uid=r.recipient AND message=m.id)
+            GROUP BY m.room
             """).param(uid).query(Unread.class).list();
     }
 
@@ -157,6 +200,7 @@ class ChatStore {
             UPDATE receipts r SET delivered_at=coalesce(delivered_at,now()),
                 read_at=CASE WHEN :read THEN coalesce(read_at,now()) ELSE read_at END
             FROM messages m WHERE r.message=m.id AND m.room=:room AND r.recipient=:uid
+                AND NOT EXISTS (SELECT FROM hidden_messages WHERE uid=:uid AND message=m.id)
                 AND r.message IN (:ids) AND (delivered_at IS NULL OR (:read AND read_at IS NULL))
             RETURNING r.message
             """).param("read",read).param("room",room).param("uid",uid).param("ids",ids)

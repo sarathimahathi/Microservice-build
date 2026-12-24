@@ -11,8 +11,9 @@ type Circle = { name: string; id: string; scope: string; disabled: boolean };
 type Report = { id: number; name: string; reason: string; resolved: boolean };
 type Dashboard = { people: Person[]; groups: Circle[]; reports: Report[] };
 
-export function Registration({ done }: { done: () => void }) {
+export function Registration({ done }: { done: (name: string) => void }) {
   const [error, warn] = useState("");
+  const [saving, setSaving] = useState(false);
   return (
     <main>
       <section>
@@ -21,15 +22,23 @@ export function Registration({ done }: { done: () => void }) {
           CircleUp uses your date of birth to check registration and group age
           limits.
         </p>
+        <p>Chat encryption keys are created automatically on this device.</p>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (saving) return;
+            setSaving(true);
             try {
-              await api("groups/profile", "POST", {
-                dob: new FormData(e.currentTarget).get("dob"),
-              });
-              done();
+              const profile = await api<{ name: string }>(
+                "groups/profile",
+                "POST",
+                {
+                  dob: new FormData(e.currentTarget).get("dob"),
+                },
+              );
+              done(profile.name);
             } catch {
+              setSaving(false);
               warn(
                 "Check your date of birth. Your age must be within the permitted range.",
               );
@@ -37,7 +46,9 @@ export function Registration({ done }: { done: () => void }) {
           }}
         >
           <input type="date" name="dob" required />
-          <button className="primary">Register</button>
+          <button className="primary" disabled={saving}>
+            Register
+          </button>
         </form>
         {error}
       </section>

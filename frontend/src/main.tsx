@@ -21,7 +21,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { api, login, logout, me, type Group } from "./api";
+import { api, login, logout, me, nativeMessage, type Group } from "./api";
 import { Management, Registration, Actions, Inbox } from "./Management";
 import { Wallpaper } from "./Wallpaper";
 import { connect, subscribe } from "./realtime";
@@ -58,13 +58,18 @@ function App() {
   const [linkNeeded, requireLink] = useState(false);
   const [keyError, keyWarning] = useState("");
   const [busy, working] = useState(false);
+  const preparing = useRef(false);
   const [passkey, setPasskey] = useState<boolean>();
   async function prepare(code?: string) {
-    if (busy) return;
+    if (preparing.current) return;
+    preparing.current = true;
     working(true);
     keyWarning("");
     try {
-      const ok = await startEncryption(code);
+      let reason = "";
+      const ok = await startEncryption(code, (message) => {
+        reason = message;
+      });
       requireLink(!ok);
       unlocked(ok);
       if (ok)
@@ -73,7 +78,8 @@ function App() {
           .catch(() => {});
       else if (!code)
         keyWarning(
-          "No passkey restored your chats. Retry with a synced passkey or use emergency recovery.",
+          reason ||
+            "This device needs your original chat passphrase. Open emergency recovery below.",
         );
       if (ok) open((old) => (old === "Link device" ? "" : old));
     } catch {
@@ -83,16 +89,36 @@ function App() {
           : "Encrypted chat unavailable. Check the connection and browser storage.",
       );
     } finally {
+      preparing.current = false;
       working(false);
     }
   }
   useEffect(() => {
     if (registered) void prepare();
   }, [registered]);
+  // Retry interrupted enrollment without prompting repeatedly on a new device
+  // that needs the owner's existing passkey or emergency secret.
+  useEffect(() => {
+    if (!registered || ready || busy || linkNeeded || !keyError) return;
+    const retry = () => {
+      if (navigator.onLine && document.visibilityState === "visible")
+        void prepare();
+    };
+    const timer = window.setInterval(retry, 15000);
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", retry);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", retry);
+    };
+  }, [registered, ready, busy, linkNeeded, keyError]);
   const [notice, show] = useState("");
   const [filter, filterBy] = useState("All");
   const [menu, more] = useState(false);
-  const [previews, preview] = useState<Record<string, string>>({});
+  const [previews, preview] = useState<
+    Record<string, { id: number; text: string }>
+  >({});
   const key = "circle-stars-" + me.uid;
   const [stars, star] = useState<string[]>(() =>
     JSON.parse(localStorage.getItem(key) || "[]"),
@@ -182,13 +208,28 @@ function App() {
         const m = e.message;
         preview((old) => ({
           ...old,
-          [m.room]:
-            (m.sender === me.uid ? "You" : m.name) +
-            ": " +
-            (m.body || m.filename),
+          [m.room]: {
+            id: m.id,
+            text:
+              (m.sender === me.uid ? "You" : m.name) +
+              ": " +
+              (m.body || m.filename),
+          },
         }));
       }
-      if (e.type === "read" || e.type === "message" || e.type === "ready")
+      if (e.type === "deleted")
+        preview((old) => {
+          if (old[e.room]?.id !== e.id) return old;
+          const next = { ...old };
+          delete next[e.room];
+          return next;
+        });
+      if (
+        e.type === "deleted" ||
+        e.type === "read" ||
+        e.type === "message" ||
+        e.type === "ready"
+      )
         counts();
     });
     loadDirect().catch(() => {});
@@ -222,6 +263,15 @@ function App() {
   }
   const [query, search] = useState("");
   const [panel, open] = useState(invite ? "Join group" : "");
+  useEffect(() => {
+    if (!window.ReactNativeWebView) return;
+    function showBackup() {
+      if (ready && !panel) open("Chat encryption");
+    }
+    window.addEventListener("circle-open-backup", showBackup);
+    nativeMessage({ type: "chat-dashboard", ready: ready && !panel });
+    return () => window.removeEventListener("circle-open-backup", showBackup);
+  }, [ready, panel]);
   const [error, warn] = useState("");
   const [mobile, focus] = useState(false);
   const current = useRef("");
@@ -258,6 +308,7 @@ function App() {
     api<{ name: string }>("groups/profile")
       .then((p) => {
         me.name = p.name;
+        setRegistered(true);
       })
       .catch(() => {});
     load().catch((e) =>
@@ -297,7 +348,17 @@ function App() {
       .then(() => open(""))
       .catch((e) => warn(e.message));
   }
-  if (register) return <Registration done={() => location.reload()} />;
+  if (register)
+    return (
+      <Registration
+        done={(name) => {
+          me.name = name;
+          setRegistered(true);
+          need(false);
+          void load().catch((e) => warn(e.message));
+        }}
+      />
+    );
   return (
     <div className={"app " + (mobile && g ? "focused" : "")}>
       <div className="brand">
@@ -499,7 +560,7 @@ function App() {
               <div>
                 <strong>{item.name}</strong>
                 <small>
-                  {previews[item.id] ||
+                  {previews[item.id]?.text ||
                     item.members
                       .map((m) => (m.uid === me.uid ? "You" : m.name))
                       .join(", ")}
@@ -572,9 +633,11 @@ function App() {
               key={g.id}
               g={g}
               pending={pending}
-              onPreview={(text) =>
+              onPreview={(id, text) =>
                 preview((old) =>
-                  old[g.id] === text ? old : { ...old, [g.id]: text },
+                  old[g.id]?.id === id && old[g.id]?.text === text
+                    ? old
+                    : { ...old, [g.id]: { id, text } },
                 )
               }
             />
@@ -584,11 +647,16 @@ function App() {
         <main>Select or create a group</main>
       )}
       {panel && (
-        <div className="overlay">
+        <div
+          className={
+            panel === "Chat encryption" ? "overlay encryptionPanel" : "overlay"
+          }
+        >
           <section>
             <header>
               <h2>{panel}</h2>
               <button
+                aria-label="Close panel"
                 onClick={() => {
                   open("");
                   if (invite) history.replaceState({}, "", "/");

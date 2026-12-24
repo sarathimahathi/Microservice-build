@@ -42,13 +42,17 @@ export async function linkedPasskeys(key: pgp.Key) {
   return valid;
 }
 
+export class PasskeyUnavailable extends Error {}
+
 function supported() {
   if (
     !window.isSecureContext ||
     !window.PublicKeyCredential ||
     !navigator.credentials
   )
-    throw Error("Passkeys need a supported browser on HTTPS or localhost.");
+    throw new PasskeyUnavailable(
+      "This browser cannot use passkeys here. Use your original device or emergency recovery.",
+    );
 }
 
 // This is a local key derivation operation, not a server authentication assertion.
@@ -70,10 +74,12 @@ async function evaluate(key: pgp.Key, ids: string[]) {
     },
   });
   if (!(result instanceof PublicKeyCredential) || !ids.includes(result.id))
-    throw Error("No matching passkey.");
+    throw new PasskeyUnavailable(
+      "No matching passkey was selected. Use the password manager from your original device.",
+    );
   const bytes = result.getClientExtensionResults().prf?.results?.first;
   if (!bytes || bytes.byteLength !== 32)
-    throw Error("Choose a passkey provider with PRF support.");
+    throw new PasskeyUnavailable("Choose a passkey provider with PRF support.");
   const wrappingKey = await crypto.subtle.importKey(
     "raw",
     bytes,
@@ -145,11 +151,25 @@ export async function createRestorePasskey(
 
 export async function recoverWithPasskey(key: pgp.Key) {
   const entries = await linkedPasskeys(key);
-  if (!entries.length) return;
+  if (!entries.length)
+    throw new PasskeyUnavailable(
+      "No verified backup passkey was found for this account at this address. On the original device, open Chats → End-to-end encrypted → Create backup passkey, then retry here. Or use emergency recovery.",
+    );
   const { id, wrappingKey } = await evaluate(
     key,
     entries.map((e) => e.credential),
-  );
+  ).catch((error) => {
+    if (error instanceof PasskeyUnavailable) throw error;
+    if (
+      window.ReactNativeWebView &&
+      location.hostname === "localhost" &&
+      /CircleOutbox\/1/.test(navigator.userAgent)
+    )
+      throw new PasskeyUnavailable(
+        "Android did not unlock this passkey. The local APK has no verified website association. Try Chrome at http://localhost:5173 with USB connected and the same password manager.",
+      );
+    throw error;
+  });
   const bytes = decode(entries.find((e) => e.credential === id)!.envelope);
   const clear = await crypto.subtle.decrypt(
     {

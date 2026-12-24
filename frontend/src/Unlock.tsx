@@ -1,6 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { ShieldCheck, CloudUpload, Activity } from "lucide-react";
+import { backupStats } from "./deviceKeys";
+import { isConnected, watchNetwork } from "./connectivity";
+import { recentActivity, watchActivity } from "./chatActivity";
 import { LockKeyhole } from "lucide-react";
-import { backupChats, recoveryCode, contacts, setupPasskey } from "./secure";
+import {
+  backupChats,
+  recoveryCode,
+  contacts,
+  setupPasskey,
+  verifyRestorePasskey,
+} from "./secure";
+import { PasskeyUnavailable } from "./passkeys";
 import { GroupTools } from "./Tools";
 import type { Group } from "./api";
 import { Paperclip, MapPin } from "lucide-react";
@@ -41,6 +52,179 @@ export function LockedLocation({ g }: { g: Group }) {
   );
 }
 
+// Keep the running check and its result across panel close/reopen in this tab.
+let check = { running: false, status: "", issue: false };
+const watchers = new Set<() => void>();
+function watchCheck(fn: () => void) {
+  watchers.add(fn);
+  return () => {
+    watchers.delete(fn);
+  };
+}
+function report(running: boolean, status: string, issue = false) {
+  check = { running, status, issue };
+  watchers.forEach((fn) => fn());
+}
+async function backup() {
+  if (check.running) return;
+  report(true, "Checking conversations… Keep this page open.");
+  try {
+    const result = await backupChats((count, issues) =>
+      report(
+        true,
+        `Checking conversations… ${count} checked · ${issues} issues`,
+      ),
+    );
+    const { checked, unavailable, failed } = result;
+    const time = new Date().toLocaleString();
+    if (unavailable || failed)
+      report(
+        false,
+        `Incomplete backup. ${unavailable} messages unavailable, ${failed} backups unverified. Try again on the original device. · ${time}`,
+        true,
+      );
+    else
+      report(
+        false,
+        `Backup complete. ${checked} encrypted messages checked. · ${time}`,
+      );
+  } catch {
+    report(
+      false,
+      "Backup interrupted. Check your connection and try again.",
+      true,
+    );
+  }
+}
+
+function LiveBackup({ linked, busy }: { linked?: boolean; busy: boolean }) {
+  const events = useSyncExternalStore(watchActivity, recentActivity);
+  const [stats, setStats] = useState<Awaited<ReturnType<typeof backupStats>>>();
+  const [error, setError] = useState(false);
+  const online = useSyncExternalStore(watchNetwork, isConnected);
+  useEffect(() => {
+    let active = true;
+    let reading = false;
+    let dirty = false;
+    async function refresh() {
+      if (reading) {
+        dirty = true;
+        return;
+      }
+      reading = true;
+      try {
+        const next = await backupStats();
+        if (active) {
+          setStats(next);
+          setError(false);
+        }
+      } catch {
+        if (active) setError(true);
+      } finally {
+        reading = false;
+        if (dirty && active) {
+          dirty = false;
+          void refresh();
+        }
+      }
+    }
+    void refresh();
+    const stop = watchActivity(refresh);
+    const poll = window.setInterval(refresh, 5000);
+    return () => {
+      active = false;
+      stop();
+      clearInterval(poll);
+    };
+  }, []);
+  const pending = stats ? stats.total - stats.backed : 0;
+  return (
+    <div className="liveBackup">
+      <div className="securitySummary">
+        <strong>
+          <ShieldCheck />
+          End-to-end encryption <span>Active</span>
+        </strong>
+        <div>
+          Automatic backup <b>{online ? "Enabled" : "Offline"}</b>
+        </div>
+        <div>
+          Backup passkey{" "}
+          <b>
+            {linked === undefined
+              ? "Unknown"
+              : linked
+                ? "Registered"
+                : "Not set up"}
+          </b>
+        </div>
+      </div>
+      <h3>Encrypted backup</h3>
+      {error ? (
+        <p role="alert">Cannot read local backup counts.</p>
+      ) : stats ? (
+        <>
+          <div className="backupCounts">
+            <div>
+              <b>{stats.backed}</b>Backed up
+            </div>
+            <div>
+              <b>{pending}</b>Pending
+            </div>
+            <div>
+              <b>{stats.total}</b>Local keys
+            </div>
+          </div>
+          <progress
+            aria-label="Local history keys backed up"
+            value={stats.backed}
+            max={stats.total || 1}
+          />
+          <small>
+            Last upload from this browser ·{" "}
+            {stats.last
+              ? new Date(stats.last).toLocaleString()
+              : "None recorded"}
+          </small>
+        </>
+      ) : (
+        <p>Reading local history…</p>
+      )}
+      <p>
+        Counts cover message keys saved in this browser. Run a full check to
+        verify accessible conversations before switching devices.
+      </p>
+      <button className="checkBackup" disabled={busy} onClick={backup}>
+        <CloudUpload />
+        {busy ? "Backing up…" : "Back up now"}
+      </button>
+      {check.status && (
+        <p
+          className={check.issue ? "backupIssue" : "backupResult"}
+          role="status"
+        >
+          {check.status}
+        </p>
+      )}
+      <h3>
+        <Activity /> Recent activity <small>This tab</small>
+      </h3>
+      {events.length ? (
+        <ol aria-label="Recent encryption activity">
+          {events.map(({ step, time, id }) => (
+            <li key={id}>
+              <span>{step}</span>
+              <time>{new Date(time).toLocaleTimeString()}</time>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>Send or open an encrypted message to see the steps here.</p>
+      )}
+    </div>
+  );
+}
+
 export function EncryptionInfo({
   linked,
   onLinked,
@@ -50,6 +234,26 @@ export function EncryptionInfo({
 }) {
   const [legacy, askLegacy] = useState(false);
   const [setupStatus, setSetupStatus] = useState("");
+  const [checkingKey, setCheckingKey] = useState(false);
+  const [keyResult, setKeyResult] = useState("");
+  async function verifyPasskey() {
+    setCheckingKey(true);
+    setKeyResult("");
+    try {
+      await verifyRestorePasskey();
+      setKeyResult(
+        "Passkey verified. It unlocked your chat identity. Use Back up now to check history.",
+      );
+    } catch (error) {
+      setKeyResult(
+        error instanceof PasskeyUnavailable
+          ? error.message
+          : "Passkey check did not finish. Check your password manager and connection. Your current keys are unchanged.",
+      );
+    } finally {
+      setCheckingKey(false);
+    }
+  }
   async function setup(passphrase?: string) {
     setRunning(true);
     setSetupStatus("");
@@ -78,37 +282,22 @@ export function EncryptionInfo({
     }
   }
   const [code, show] = useState<string | null>();
-  const [running, setRunning] = useState(false);
-  const [status, setStatus] = useState("");
-  async function backup() {
-    setRunning(true);
-    setStatus("Checking conversations… Keep this page open.");
-    try {
-      const { checked, unavailable, failed } = await backupChats();
-      setStatus(
-        unavailable || failed
-          ? `Incomplete backup. ${unavailable} messages unavailable, ${failed} backups unverified. Try again on the original device.`
-          : `Backup complete. ${checked} encrypted messages checked.`,
-      );
-    } catch {
-      setStatus("Backup interrupted. Check your connection and try again.");
-    } finally {
-      setRunning(false);
-    }
-  }
+  const [settingUp, setRunning] = useState(false);
+  const current = useSyncExternalStore(watchCheck, () => check);
+  const running = settingUp || current.running;
   return (
     <>
-      <p>
-        New messages and attachments are end-to-end encrypted automatically.
-        Only participating devices can read them. Location sharing is separate.
-      </p>
-      <p>
-        This browser remembers your keys after sign-in. Only use a trusted
-        browser. Clearing site data removes local keys for any messages still
-        awaiting backup.
-      </p>
+      {linked && (
+        <button disabled={running || checkingKey} onClick={verifyPasskey}>
+          {checkingKey ? "Checking passkey…" : "Verify passkey restore"}
+        </button>
+      )}
+      {keyResult && <p role="status">{keyResult}</p>}
+      <LiveBackup linked={linked} busy={running} />
       <h3>
-        {linked ? "Passkey restore ready" : "Automatic restore with a passkey"}
+        {linked
+          ? "Backup passkey registered"
+          : "Automatic restore with a passkey"}
       </h3>
       <p>
         Save a passkey in a synced password manager that supports PRF. After
@@ -135,21 +324,16 @@ export function EncryptionInfo({
           <button disabled={running}>Confirm and create passkey</button>
         </form>
       ) : (
-        <button disabled={running} onClick={() => setup()}>
+        <button disabled={running || checkingKey} onClick={() => setup()}>
           {linked ? "Add another passkey" : "Create backup passkey"}
         </button>
       )}
       {setupStatus && <p role="status">{setupStatus}</p>}
-      <h3>Encrypted backup</h3>
       <p>
-        Messages and media are backed up as this browser decrypts them. Before
-        switching devices, check that backup completed. Keep your recovery code
-        private for emergencies.
+        New messages and attachments are encrypted automatically. Location
+        sharing is separate. Clearing site data can remove keys still awaiting
+        backup. Keep your recovery code private.
       </p>
-      <button disabled={running} onClick={backup}>
-        {running ? "Backing up…" : "Back up now"}
-      </button>
-      {status && <p role="status">{status}</p>}
       <details
         onToggle={(e) => {
           if (!e.currentTarget.open) show(undefined);
@@ -201,9 +385,8 @@ export function Recovery({
         <LockKeyhole size={24} />
         <h2>Link this device</h2>
         <p>
-          Use the synced passkey you saved on your original device. This browser
-          will remember your keys and restore messages and media as you open
-          chats.
+          You’re signed in. Unlock your chat history once on this device. Your
+          backup passkey is in the password manager you chose during setup.
         </p>
         <button
           type="button"
@@ -211,14 +394,15 @@ export function Recovery({
           disabled={busy}
           onClick={() => link()}
         >
-          Restore with passkey
+          {busy ? "Checking passkey…" : "Restore with passkey"}
         </button>
         {error && <p role="alert">{error}</p>}
         <details>
           <summary>Emergency recovery</summary>
           <p>
-            Use your recovery code or original chat passphrase if the passkey is
-            unavailable.
+            On the original device, go to Chats → End-to-end encrypted →
+            Emergency recovery → Show recovery code. Enter it only here. Older
+            accounts may use the original chat passphrase.
           </p>
           <input
             type="password"
