@@ -1,5 +1,6 @@
 package com.circleup.media_service;
 
+import com.circleup.media_service.service.AdminEnforcementKafkaListener;
 import com.circleup.media_service.service.OutboxKafkaPublisher;
 import com.circleup.media_service.service.OutboxKafkaPublisherScheduler;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ class MediaServiceApplicationTests {
 	void contextLoadsAndOutboxKafkaPublisherIsDisabledByDefault() {
 		assertThat(applicationContext.getBeansOfType(OutboxKafkaPublisher.class)).isEmpty();
 		assertThat(applicationContext.getBeansOfType(OutboxKafkaPublisherScheduler.class)).isEmpty();
+		assertThat(applicationContext.getBeansOfType(AdminEnforcementKafkaListener.class)).isEmpty();
 	}
 
 }

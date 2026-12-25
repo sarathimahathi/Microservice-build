@@ -107,7 +107,8 @@ public class MediaManagementStateService {
 
         groupAuthorizationClient.verifyWritePermission(asset.getGroupId(), normalizedActorId);
 
-        if (asset.getStatus() == MediaStatus.DELETED) {
+        if (asset.getStatus() == MediaStatus.DELETED
+                || asset.getStatus() == MediaStatus.MODERATED_REMOVED) {
             throw new ResourceNotFoundException("Media asset was not found");
         }
         if (!normalizedActorId.equals(asset.getUploadedBy())) {
@@ -176,6 +177,9 @@ public class MediaManagementStateService {
 
         if (asset.getStatus() == MediaStatus.DELETED) {
             return SoftDeletionResult.alreadyDeleted(asset.getId());
+        }
+        if (asset.getStatus() == MediaStatus.MODERATED_REMOVED) {
+            throw new InvalidUploadStateException("Media asset has already been removed by moderation");
         }
 
         if (asset.getStatus() != MediaStatus.READY || asset.getScanStatus() != ScanStatus.CLEAN) {

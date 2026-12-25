@@ -11,5 +11,6 @@ public enum MediaStatus {
     REJECTED,
     FAILED_RETRYABLE,
     EXPIRED,
-    DELETED
+    DELETED,
+    MODERATED_REMOVED
 }

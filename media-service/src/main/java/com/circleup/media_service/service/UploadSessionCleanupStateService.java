@@ -71,6 +71,7 @@ public class UploadSessionCleanupStateService {
                 || asset.getStatus() == MediaStatus.UPLOADED
                 || asset.getStatus() == MediaStatus.PROCESSING
                 || asset.getStatus() == MediaStatus.READY
+                || asset.getStatus() == MediaStatus.MODERATED_REMOVED
                 || session.getStatus() == UploadSessionStatus.COMPLETED) {
             return CleanupOutcome.skipped();
         }
@@ -139,8 +140,9 @@ public class UploadSessionCleanupStateService {
         UploadSession session = uploadSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Upload session was not found"));
 
-        if (session.getStatus() != UploadSessionStatus.INITIATED
-                && session.getStatus() != UploadSessionStatus.UPLOADING) {
+        if ((session.getStatus() != UploadSessionStatus.INITIATED
+                && session.getStatus() != UploadSessionStatus.UPLOADING)
+                || asset.getStatus() == MediaStatus.MODERATED_REMOVED) {
             long existingReserved = session.getReservedBytes() != null ? session.getReservedBytes() : 0L;
             return FailureOutcome.ignored(existingReserved);
         }

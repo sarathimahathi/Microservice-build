@@ -89,10 +89,7 @@ public class MediaProcessingStateService {
 
             MediaAsset asset = maybeAsset.get();
             MediaStatus status = asset.getStatus();
-            if (status == MediaStatus.READY
-                    || status == MediaStatus.REJECTED
-                    || status == MediaStatus.DELETED
-                    || status == MediaStatus.EXPIRED) {
+            if (isTerminalStatus(status)) {
                 markTriggerEventFinished(event, now, null);
                 continue;
             }
@@ -152,7 +149,7 @@ public class MediaProcessingStateService {
         }
         if (triggerEvent.getPublishedAt() != null
                 || !task.claimToken().equals(triggerEvent.getClaimToken())
-                || asset.getStatus() == MediaStatus.READY) {
+                || isTerminalStatus(asset.getStatus())) {
             return CompletionCommitOutcome.STALE_OR_ALREADY_HANDLED;
         }
 
@@ -347,7 +344,8 @@ public class MediaProcessingStateService {
         return status == MediaStatus.READY
                 || status == MediaStatus.REJECTED
                 || status == MediaStatus.DELETED
-                || status == MediaStatus.EXPIRED;
+                || status == MediaStatus.EXPIRED
+                || status == MediaStatus.MODERATED_REMOVED;
     }
 
     private void markTriggerEventFinished(OutboxEvent event, Instant now, String lastError) {
