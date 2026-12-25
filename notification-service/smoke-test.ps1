@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$base = 'http://127.0.0.1:8083/api/notifications'
+$base = 'http://127.0.0.1:8084/api/notifications'
 $user = 'smoke-' + [guid]::NewGuid()
 $headers = @{'X-User-Id'=$user}
 $data = @{eventId='test-1'; recipient=$user; category='EVENT'; title='Temple Trip'; body='Starts in 15 minutes'} | ConvertTo-Json

@@ -19,7 +19,7 @@ interface Sender {
 
 @Component
 @ConditionalOnProperty(name="app.fcm",havingValue="true")
-class Firebase implements Sender {
+class Firebase implements Sender, RingSender {
     private final GoogleCredentials credentials;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final ObjectMapper json;
@@ -34,9 +34,33 @@ class Firebase implements Sender {
     }
 
     public int send(String token, Notice n) throws Exception {
-        credentials.refreshIfExpired();
+
         var message=Map.of("token",token,"notification",Map.of("title",n.title(),"body",n.body()),
             "data",Map.of("notificationId",n.id().toString(),"category",n.category().name()));
+        return post(message,null);
+    }
+
+    public int send(String token,RingSignal signal) throws Exception {
+        return post(ringMessage(token,signal),signal.expiresAt());
+    }
+
+    // Do not let an offline phone play an old ring. Clients must also enforce expiresAt.
+    static Map<String,Object> ringMessage(String token,RingSignal signal) {
+        var data=new java.util.HashMap<String,String>();
+        data.put("type",signal.type());
+        data.put("callId",signal.callId());
+        data.put("state",signal.state());
+        if(signal.expiresAt()!=null) data.put("expiresAt",signal.expiresAt().toString());
+        return Map.of("token",token,"data",data,
+            "android",Map.of("priority","HIGH","ttl","0s"),
+            "webpush",Map.of("headers",Map.of("TTL","0","Urgency","high")),
+            "apns",Map.of("headers",Map.of("apns-expiration","0","apns-priority","5","apns-push-type","background"),
+                          "payload",Map.of("aps",Map.of("content-available",1))));
+    }
+
+    private int post(Object message,Instant deadline) throws Exception {
+        credentials.refreshIfExpired();
+        if(deadline!=null && !deadline.isAfter(Instant.now())) return 410;
         var request=HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
             .header("Authorization","Bearer "+credentials.getAccessToken().getTokenValue())
             .header("Content-Type","application/json")

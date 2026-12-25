@@ -25,7 +25,7 @@ class Security {
         @Value("${spring.security.oauth2.resourceserver.jwt.audiences:}") String audience) throws Exception {
         http.csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a->a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll().requestMatchers("/actuator/health","/actuator/health/**").permitAll()
-                .requestMatchers(POST,"/api/notifications").hasAuthority("SCOPE_notifications.write")
+                .requestMatchers(POST,"/api/notifications","/api/notifications/events").hasAuthority("SCOPE_notifications.write")
                 .anyRequest().authenticated());
         if ("local".equals(mode) && "127.0.0.1".equals(address)) {
             http.addFilterBefore(new OncePerRequestFilter() {

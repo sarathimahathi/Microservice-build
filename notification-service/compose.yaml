@@ -16,9 +16,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports: ["127.0.0.1:8083:8083", "127.0.0.1:${GRPC_HOST_PORT:-9193}:9093"]
+    ports: ["127.0.0.1:8084:8083", "127.0.0.1:${GRPC_HOST_PORT:-9193}:9093"]
     environment:
+      PORT: "8083"
       GRPC_ENABLED: "true"
+      KAFKA_ENABLED: ${KAFKA_ENABLED:-false}
+      KAFKA_SERVERS: ${KAFKA_SERVERS:-broker:9092}
       GRPC_BIND: 0.0.0.0
       DB_URL: jdbc:postgresql://db:5432/circleup_notifications
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}

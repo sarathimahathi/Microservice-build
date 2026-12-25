@@ -1,8 +1,8 @@
-**gRPC + Docker + Keycloak:** Start with [POSTMAN-GRPC.md](POSTMAN-GRPC.md) for the upgrade, Postman examples and rollback. Local mode below remains REST/WebSocket only.
+**Start with [START-HERE.md](START-HERE.md) for the Docker upgrade, JWT, gRPC, Kafka and ring tests.** The local sandbox below uses separate settings.
 
 # CircleUp Notification Service
 
-Spring Boot 3.5.16 • Java 25 • PostgreSQL 17 • HTTP 8083
+Spring Boot 3.5.16 • Java 25 • PostgreSQL 17 • HTTP 8084
 
 ## First run on Windows
 
@@ -17,7 +17,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start-local.ps1
 
 The script builds and tests the app using H2, then launches the JAR against PostgreSQL. Wait for "Started NotificationApplication". Leave the window open. Stop with Ctrl+C.
 
-5. Visit http://127.0.0.1:8083/actuator/health and look for UP.
+5. Visit http://127.0.0.1:8084/actuator/health and look for UP.
 6. In a second PowerShell window in this same folder run the following command.
 
 ```powershell
@@ -39,7 +39,7 @@ $env:DB_PASSWORD=[System.Net.NetworkCredential]::new('',(Read-Host 'PostgreSQL p
 
 Open Postman Desktop → Import → select CircleUp.postman_collection.json. Run requests in order. The collection uses a local test account named sasmitha. The Create request generates a new event ID and saves the response ID. Replay reuses that event ID. The Read all request marks the entire test user's inbox as read. Use a dedicated test account and leave Firebase disabled for this collection.
 
-To see live notifications, first open New → WebSocket in Postman. Enter ws://127.0.0.1:8083/ws/notifications and add X-User-Id with value sasmitha in Headers before clicking Connect. Send Create in the HTTP collection. Expect one JSON message. Replay should send none. Check the database before Delete by opening the Query Tool on circleup_notifications.
+To see live notifications, first open New → WebSocket in Postman. Enter ws://127.0.0.1:8084/ws/notifications and add X-User-Id with value sasmitha in Headers before clicking Connect. Send Create in the HTTP collection. Expect one JSON message. Replay should send none. Check the database before Delete by opening the Query Tool on circleup_notifications.
 
 ```sql
 SELECT recipient, category, title, created_at, read_at, deleted
@@ -64,7 +64,7 @@ All paths below are relative to /api/notifications. The user comes from the auth
 | GET, PUT | /preferences/{category} | View or replace preferences |
 | POST, DELETE | /devices | Register or remove a token with {"token":"device-token"} |
 
-HTTP POST and Kafka use the same JSON. Send one record per recipient. Category options are CALL, CHAT, EVENT, GROUP, EXPENSE, LOCATION and SYSTEM.
+HTTP POST and Kafka use the same JSON. Send one record per recipient. Category options are CALL, CHAT, EVENT, GROUP, EXPENSE, MEDIA, LOCATION and SYSTEM.
 
 ```json
 {"eventId":"reminder-42-15min","recipient":"sasmitha","category":"EVENT","title":"Temple Trip","body":"Starts in 15 minutes"}
@@ -83,7 +83,7 @@ For temporary mute replace null with a quoted ISO UTC timestamp. Unregister toke
 Set environment variables before launching. Restart after changes. The local script chooses local authentication. For JWT mode build with .\mvnw.cmd clean verify and run java -jar .\target\notification-service-1.0.0.jar with DB_PASSWORD set as above and AUTH_MODE set to jwt.
 
 - **Keycloak**. JWT is the default outside the local script. Set KEYCLOAK_ISSUER to your exact realm issuer (default http://localhost:8080/realms/circleup) and JWT_AUDIENCE to notification-service. Configure a matching access-token audience in Keycloak. Use Bearer access tokens. The recipient must match the user's sub. Only grant the notifications.write scope to trusted producers. Ordinary users should have no write scope. Use a client supporting Authorization headers for the WebSocket handshake. Browser WebSocket clients need a suitable authenticated gateway or separate handshake adaptation.
-- **Kafka**. Start your broker and create circleup.notifications.v1 and circleup.notifications.v1.DLT. Set KAFKA_ENABLED=true and KAFKA_SERVERS=127.0.0.1:9092. Send the example as a single JSON line with a string key. The consumer uses group circleup-notifications-v1. Retriable errors get three retries before dead-letter forwarding. Restrict topic writes to trusted producers. To use another topic set NOTIFICATION_TOPIC and create its .DLT topic. Existing CircleUp domain events such as ReminderDue need a producer or adapter matching this contract.
+- **Kafka**. Start your broker and create circleup.notifications.v1 and circleup.notifications.v1.DLT. Set KAFKA_ENABLED=true and KAFKA_SERVERS=127.0.0.1:9092. Send the example as a single JSON line with a string key. The consumer uses group circleup-notifications-v1. Retriable errors get three retries before dead-letter forwarding. Restrict topic writes to trusted producers. To use another topic set NOTIFICATION_TOPIC and create its .DLT topic. See START-HERE.md for the additional domain topics and native ReminderDue support.
 - **Firebase**. Enable Cloud Messaging HTTP v1, set FCM_ENABLED=true, FCM_PROJECT_ID and GOOGLE_APPLICATION_CREDENTIALS pointing to a credential file outside the repo. Use a dedicated Firebase project and a real device registration token from the client app. Register it before creating a notification. Push jobs are stored per device. HTTP 400 and 404 fail immediately. Other failures retry up to five total attempts. A SENT row indicates FCM acceptance. Delivery to the physical device still depends on the client. Push is at least once, so deduplicate by notificationId on clients. Avoid sensitive lock-screen text.
 - **Docker**. Optional. Export DB_PASSWORD and a KEYCLOAK_ISSUER reachable from inside the container. Run docker compose up --build. This uses its own PostgreSQL volume and JWT authentication. Stop with docker compose down. The compose file leaves Kafka and Firebase disabled.
 

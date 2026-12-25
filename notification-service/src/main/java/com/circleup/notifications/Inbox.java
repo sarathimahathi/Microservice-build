@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import static org.springframework.http.HttpStatus.*;
 
-enum Category { CALL, CHAT, EVENT, GROUP, EXPENSE, LOCATION, SYSTEM }
+enum Category { CALL, CHAT, EVENT, GROUP, EXPENSE, LOCATION, SYSTEM, MEDIA }
 record Message(@NotBlank @Size(max=150) String eventId,
                @NotBlank @Size(max=128) String recipient,
                @NotNull Category category,

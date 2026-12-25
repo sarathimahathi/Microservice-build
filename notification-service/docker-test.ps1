@@ -1,4 +1,4 @@
-param([switch]$Stop)
+param([switch]$Stop,[switch]$Kafka,[switch]$Firebase)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
@@ -6,12 +6,18 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Start Docker Desktop with Linux containers first.' }
     if (!(Test-Path .test.env)) {
         if ($Stop) { throw 'Missing .test.env. Run this script from the original extracted folder.' }
+        $project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } else { 'circleup-notification-test' }
+        $existing = docker volume ls --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.volume=testdata' -q
+        if ($LASTEXITCODE -ne 0) { throw 'Could not inspect Docker volumes.' }
+        if ($existing) { throw 'Existing test database detected. Copy the original .test.env to this directory before upgrading.' }
         @("DB_PASSWORD=$([guid]::NewGuid().ToString('N'))","PROBE_SECRET=$([guid]::NewGuid().ToString('N'))") | Set-Content .test.env -Encoding ascii
     }
     $settings=Get-Content .test.env -Raw | ConvertFrom-StringData
     $env:DB_PASSWORD=$settings.DB_PASSWORD
     $env:PROBE_SECRET=$settings.PROBE_SECRET
     $composeArgs=@('compose','--env-file','.test.env','-f','compose.test.yaml')
+    if ($Kafka) { $composeArgs+=@("-f","compose.kafka.yaml") }
+    if ($Firebase) { $composeArgs+=@("-f","compose.firebase.yaml") }
     if ($Stop) {
         docker @composeArgs down
         if ($LASTEXITCODE -ne 0) {throw 'Compose stop failed.'}
@@ -20,7 +26,7 @@ try {
     docker @composeArgs config -q
     if ($LASTEXITCODE -ne 0) { throw 'Check Docker Compose version and test configuration.' }
     docker @composeArgs up --build -d
-    if ($LASTEXITCODE -ne 0) { throw 'Check Docker output above. Ports 8083 and 18083 must be free.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Check Docker output above. Ports 8084, 9193 and 18083 must be free.' }
     docker @composeArgs ps
     $api='http://127.0.0.1:8084'
     $realm='http://127.0.0.1:18083/realms/circleup-notification-test'

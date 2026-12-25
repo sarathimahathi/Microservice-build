@@ -17,7 +17,7 @@ service NotificationService {
 message NotificationRequest {
   string event_id = 1;
   string recipient = 2;
-  string category = 3; // CALL, CHAT, EVENT, GROUP, EXPENSE, LOCATION or SYSTEM
+  string category = 3; // CALL, CHAT, EVENT, GROUP, EXPENSE, LOCATION, MEDIA or SYSTEM
   string title = 4;
   string body = 5;
 }

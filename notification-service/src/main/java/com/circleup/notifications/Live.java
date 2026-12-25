@@ -26,15 +26,26 @@ class Live extends TextWebSocketHandler implements WebSocketConfigurer {
 
     @TransactionalEventListener
     public void deliver(Arrival arrival) {
+        send(arrival.recipient(),arrival.notice());
+    }
+
+    @TransactionalEventListener
+    public void ring(RingArrival arrival) {
+        var signal=arrival.signal();
+        if(signal.expiresAt()!=null && !signal.expiresAt().isAfter(java.time.Instant.now())) return;
+        send(arrival.recipient(),signal);
+    }
+
+    private void send(String recipient,Object payload) {
         for(var s:clients.values()) {
-            if(!arrival.recipient().equals(s.getPrincipal().getName())) continue;
+            if(!recipient.equals(s.getPrincipal().getName())) continue;
             try {
                 if(s.getPrincipal() instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt
                     && !java.time.Instant.now().isBefore(jwt.getToken().getExpiresAt())) {
                     s.close(CloseStatus.POLICY_VIOLATION);
                     continue;
                 }
-                s.sendMessage(new TextMessage(json.writeValueAsString(arrival.notice())));
+                s.sendMessage(new TextMessage(json.writeValueAsString(payload)));
             } catch(Exception ex) { clients.remove(s.getId()); }
         }
     }
