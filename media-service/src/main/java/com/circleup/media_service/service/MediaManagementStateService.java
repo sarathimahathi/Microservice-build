@@ -1,5 +1,6 @@
 package com.circleup.media_service.service;
 
+import com.circleup.media_service.config.CorrelationIdSupport;
 import com.circleup.media_service.dto.MediaDetailResponse;
 import com.circleup.media_service.dto.UpdateMediaMetadataRequest;
 import com.circleup.media_service.entity.Album;
@@ -7,6 +8,7 @@ import com.circleup.media_service.entity.MediaAsset;
 import com.circleup.media_service.entity.MediaAuditLog;
 import com.circleup.media_service.entity.MediaStatus;
 import com.circleup.media_service.entity.MediaThumbnail;
+import com.circleup.media_service.entity.OutboxEvent;
 import com.circleup.media_service.entity.ScanStatus;
 import com.circleup.media_service.entity.ThumbnailStatus;
 import com.circleup.media_service.entity.ThumbnailVariant;
@@ -18,17 +20,21 @@ import com.circleup.media_service.repository.AlbumRepository;
 import com.circleup.media_service.repository.MediaAssetRepository;
 import com.circleup.media_service.repository.MediaAuditLogRepository;
 import com.circleup.media_service.repository.MediaThumbnailRepository;
+import com.circleup.media_service.repository.OutboxEventRepository;
 import com.circleup.media_service.security.ActorIdentityValidator;
 import com.circleup.media_service.security.GroupAuthorizationClient;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Executes transactional PostgreSQL mutations for media caption updates and idempotent soft deletion
@@ -38,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MediaManagementStateService {
 
+    public static final String EVENT_MEDIA_DELETED = "MEDIA_DELETED";
     private static final int MAX_CAPTION_LENGTH = 500;
 
     private final MediaAssetRepository mediaAssetRepository;
@@ -46,7 +53,9 @@ public class MediaManagementStateService {
     private final AlbumItemRepository albumItemRepository;
     private final StorageQuotaService storageQuotaService;
     private final MediaAuditLogRepository mediaAuditLogRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final GroupAuthorizationClient groupAuthorizationClient;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public MediaManagementStateService(
@@ -56,7 +65,9 @@ public class MediaManagementStateService {
             AlbumItemRepository albumItemRepository,
             StorageQuotaService storageQuotaService,
             MediaAuditLogRepository mediaAuditLogRepository,
+            OutboxEventRepository outboxEventRepository,
             GroupAuthorizationClient groupAuthorizationClient,
+            ObjectMapper objectMapper,
             Clock clock
     ) {
         this.mediaAssetRepository = mediaAssetRepository;
@@ -65,7 +76,9 @@ public class MediaManagementStateService {
         this.albumItemRepository = albumItemRepository;
         this.storageQuotaService = storageQuotaService;
         this.mediaAuditLogRepository = mediaAuditLogRepository;
+        this.outboxEventRepository = outboxEventRepository;
         this.groupAuthorizationClient = groupAuthorizationClient;
+        this.objectMapper = objectMapper;
         this.clock = clock;
     }
 
@@ -206,7 +219,8 @@ public class MediaManagementStateService {
         asset.setUpdatedAt(now);
         mediaAssetRepository.saveAndFlush(asset);
 
-        recordAuditLog(asset, normalizedActorId, "MEDIA_DELETED", null, now);
+        recordAuditLog(asset, normalizedActorId, EVENT_MEDIA_DELETED, null, now);
+        recordDeletionOutboxEvent(asset, "Deleted by uploader", now);
 
         return SoftDeletionResult.deleted(asset.getId(), asset.getObjectKey(), thumbnailKeys);
     }
@@ -249,6 +263,39 @@ public class MediaManagementStateService {
         auditLog.setReason(reason);
         auditLog.setCreatedAt(createdAt);
         mediaAuditLogRepository.save(auditLog);
+    }
+
+    private void recordDeletionOutboxEvent(MediaAsset asset, String reason, Instant now) {
+        if (outboxEventRepository.existsByAggregateTypeAndAggregateIdAndEventType(
+                UploadCompletionService.AGGREGATE_TYPE_MEDIA_ASSET, asset.getId(), EVENT_MEDIA_DELETED)) {
+            return;
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("eventType", EVENT_MEDIA_DELETED);
+        payload.put("mediaAssetId", asset.getId().toString());
+        payload.put("groupId", asset.getGroupId());
+        payload.put("uploadedBy", asset.getUploadedBy());
+        payload.put("status", asset.getStatus().name());
+        payload.put("scanStatus", asset.getScanStatus().name());
+        payload.put("contentType", asset.getContentType());
+        payload.put("sizeBytes", asset.getSizeBytes());
+        if (reason != null) {
+            payload.put("reason", reason);
+        }
+        payload.put("occurredAt", now.toString());
+
+        OutboxEvent outboxEvent = new OutboxEvent();
+        outboxEvent.setEventType(EVENT_MEDIA_DELETED);
+        outboxEvent.setAggregateType(UploadCompletionService.AGGREGATE_TYPE_MEDIA_ASSET);
+        outboxEvent.setAggregateId(asset.getId());
+        outboxEvent.setSchemaVersion(1);
+        outboxEvent.setPayload(objectMapper.writeValueAsString(payload));
+        outboxEvent.setCorrelationId(CorrelationIdSupport.currentOrGenerate());
+        outboxEvent.setRetryCount(0);
+        outboxEvent.setNextAttemptAt(now);
+        outboxEvent.setCreatedAt(now);
+        outboxEventRepository.save(outboxEvent);
     }
 
     private String normalizeCaption(String caption) {

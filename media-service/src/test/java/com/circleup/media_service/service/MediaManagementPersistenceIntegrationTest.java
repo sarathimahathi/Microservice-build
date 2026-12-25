@@ -15,6 +15,7 @@ import com.circleup.media_service.entity.MediaAsset;
 import com.circleup.media_service.entity.MediaAuditLog;
 import com.circleup.media_service.entity.MediaStatus;
 import com.circleup.media_service.entity.MediaThumbnail;
+import com.circleup.media_service.entity.OutboxEvent;
 import com.circleup.media_service.entity.ScanStatus;
 import com.circleup.media_service.entity.StorageUsage;
 import com.circleup.media_service.entity.ThumbnailStatus;
@@ -56,9 +57,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -70,6 +75,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -121,7 +127,7 @@ class MediaManagementPersistenceIntegrationTest {
     @Autowired
     private UploadSessionRepository uploadSessionRepository;
 
-    @Autowired
+    @MockitoSpyBean
     private OutboxEventRepository outboxEventRepository;
 
     @Autowired
@@ -135,6 +141,9 @@ class MediaManagementPersistenceIntegrationTest {
 
     @Autowired
     private MediaAuditLogRepository mediaAuditLogRepository;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @MockitoBean
     private GroupAuthorizationClient groupAuthorizationClient;
@@ -157,7 +166,7 @@ class MediaManagementPersistenceIntegrationTest {
 
     @AfterEach
     void cleanupTestRecords() {
-        Mockito.reset(groupAuthorizationClient, minioStorageService, clamAvScanService);
+        Mockito.reset(groupAuthorizationClient, minioStorageService, clamAvScanService, outboxEventRepository);
         for (String groupId : groupsToCleanup) {
             mediaAuditLogRepository.deleteAll(mediaAuditLogRepository.findByGroupIdOrderByCreatedAtDesc(groupId));
 
@@ -331,6 +340,76 @@ class MediaManagementPersistenceIntegrationTest {
                 .filter(log -> "MEDIA_DELETED".equals(log.getAction()) && asset1.getId().equals(log.getTargetId()))
                 .count();
         assertThat(deleteAuditCount).isEqualTo(1);
+
+        List<OutboxEvent> deletedOutboxEvents = outboxEventRepository
+                .findByAggregateTypeAndAggregateIdOrderByCreatedAtAsc("MEDIA_ASSET", asset1.getId())
+                .stream()
+                .filter(evt -> "MEDIA_DELETED".equals(evt.getEventType()))
+                .toList();
+        assertThat(deletedOutboxEvents).hasSize(1);
+        OutboxEvent deletedEvent = deletedOutboxEvents.getFirst();
+        assertThat(deletedEvent.getPublishedAt()).isNull();
+        assertThat(deletedEvent.getCorrelationId()).isNotBlank();
+        assertThat(deletedEvent.getPayload())
+                .doesNotContain(asset1.getObjectKey())
+                .doesNotContain("circleup-media");
+        JsonNode deletedPayload = objectMapper.readTree(deletedEvent.getPayload());
+        assertThat(deletedPayload.get("eventType").asString()).isEqualTo("MEDIA_DELETED");
+        assertThat(deletedPayload.get("mediaAssetId").asString()).isEqualTo(asset1.getId().toString());
+        assertThat(deletedPayload.get("groupId").asString()).isEqualTo(groupId);
+        assertThat(deletedPayload.get("uploadedBy").asString()).isEqualTo(owner);
+        assertThat(deletedPayload.get("status").asString()).isEqualTo("DELETED");
+        assertThat(deletedPayload.get("sizeBytes").asLong()).isEqualTo(png.length);
+        assertThat(deletedPayload.get("reason").asString()).isEqualTo("Deleted by uploader");
+        assertThat(deletedPayload.get("occurredAt").asString()).isNotBlank();
+    }
+
+    @Test
+    void rollsBackDeletionQuotaAlbumsAndAuditLogWhenOutboxSaveFails() throws Exception {
+        String groupId = newTestGroup("it-mgmt-outbox-rb");
+        String owner = "uploader-rb";
+        byte[] png = createPng(320, 240);
+        MediaAsset asset = createReadyAsset(groupId, owner, "rb-delete.png", png);
+
+        doNothing().when(groupAuthorizationClient).verifyReadPermission(groupId, owner);
+        doNothing().when(groupAuthorizationClient).verifyWritePermission(groupId, owner);
+
+        AlbumResponse albumResp = albumService.createAlbum(
+                groupId, owner, new CreateAlbumRequest("Rollback Album", "Keep intact"));
+        albumService.addMediaToAlbum(albumResp.albumId(), owner, new AddAlbumItemRequest(asset.getId()));
+        Album album = albumRepository.findById(albumResp.albumId()).orElseThrow();
+        album.setCoverMedia(asset);
+        albumRepository.saveAndFlush(album);
+
+        doThrow(new DataAccessResourceFailureException("Simulated outbox failure"))
+                .when(outboxEventRepository).save(any(OutboxEvent.class));
+
+        assertThatThrownBy(() -> mediaManagementService.deleteMedia(asset.getId(), owner))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        MediaAsset intact = mediaAssetRepository.findById(asset.getId()).orElseThrow();
+        assertThat(intact.getStatus()).isEqualTo(MediaStatus.READY);
+        assertThat(intact.getDeletedAt()).isNull();
+
+        StorageUsageResponse usage = storageQuotaService.getGroupStorageUsage(groupId, owner);
+        assertThat(usage.usedBytes()).isEqualTo(png.length);
+        assertThat(usage.assetCount()).isEqualTo(1);
+
+        Album intactAlbum = albumRepository.findById(albumResp.albumId()).orElseThrow();
+        assertThat(intactAlbum.getCoverMedia()).isNotNull();
+        assertThat(albumService.getAlbumDetails(albumResp.albumId(), owner, 0, 20).items()).hasSize(1);
+
+        assertThat(mediaAuditLogRepository.findByGroupIdOrderByCreatedAtDesc(groupId)
+                .stream()
+                .filter(log -> "MEDIA_DELETED".equals(log.getAction()) && asset.getId().equals(log.getTargetId()))
+                .count()).isZero();
+        assertThat(outboxEventRepository
+                .findByAggregateTypeAndAggregateIdOrderByCreatedAtAsc("MEDIA_ASSET", asset.getId())
+                .stream()
+                .filter(evt -> "MEDIA_DELETED".equals(evt.getEventType()))
+                .count()).isZero();
+
+        verify(minioStorageService, never()).deleteObject(asset.getObjectKey());
     }
 
     @Test
@@ -389,6 +468,11 @@ class MediaManagementPersistenceIntegrationTest {
         assertThat(afterConcurrentDelete.getUsedBytes()).isZero();
         assertThat(afterConcurrentDelete.getAssetCount()).isZero();
         verify(minioStorageService, times(1)).deleteObject(assetRace.getObjectKey());
+        assertThat(outboxEventRepository
+                .findByAggregateTypeAndAggregateIdOrderByCreatedAtAsc("MEDIA_ASSET", assetRace.getId())
+                .stream()
+                .filter(evt -> "MEDIA_DELETED".equals(evt.getEventType()))
+                .count()).isEqualTo(1);
 
         // Released quota is usable again immediately
         UploadIntentResponse newUpload = createIntent(groupId, owner, "reused.png", "image/png", png.length);

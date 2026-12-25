@@ -81,6 +81,9 @@ class OutboxKafkaPublisherPersistenceIntegrationTest {
     private MediaProcessingWorker processingWorker;
 
     @Autowired
+    private MediaManagementService mediaManagementService;
+
+    @Autowired
     private MediaAssetRepository mediaAssetRepository;
 
     @Autowired
@@ -254,6 +257,38 @@ class OutboxKafkaPublisherPersistenceIntegrationTest {
         // Cleanup standalone outbox rows
         outboxEventRepository.deleteAllById(
                 List.of(ready1.getId(), rejected1.getId(), internalOnly.getId(), failEvent.getId()));
+    }
+
+    @Test
+    void publishesMediaDeletedEventOnceAndMarksPublishedInPostgres() throws Exception {
+        String groupId = newTestGroup("it-outbox-del");
+        byte[] png = createPng(320, 240);
+        MediaAsset asset = createCompletedUpload(groupId, "actor-del", png);
+
+        when(minioStorageService.downloadObject(asset.getObjectKey())).thenReturn(new ByteArrayInputStream(png));
+        when(clamAvScanService.scan(any(InputStream.class))).thenReturn(ClamAvScanResult.clean(4));
+        when(minioStorageService.generateOpaqueObjectKey("groups/" + groupId + "/thumbnails/" + asset.getId()))
+                .thenAnswer(inv -> "groups/" + groupId + "/thumbnails/" + asset.getId() + "/" + UUID.randomUUID());
+        assertThat(processingWorker.processPendingBatch()).isEqualTo(1);
+
+        when(kafkaTemplate.send(eq("circleup.media.lifecycle.test"), eq(asset.getId().toString()), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(mock(SendResult.class)));
+        assertThat(publisher.publishPendingBatch()).isEqualTo(1);
+
+        doNothing().when(groupAuthorizationClient).verifyWritePermission(groupId, "actor-del");
+        mediaManagementService.deleteMedia(asset.getId(), "actor-del");
+
+        assertThat(publisher.publishPendingBatch()).isEqualTo(1);
+        assertThat(publisher.publishPendingBatch()).isZero();
+
+        List<OutboxEvent> deletedEvents = outboxEventRepository
+                .findByAggregateTypeAndAggregateIdOrderByCreatedAtAsc("MEDIA_ASSET", asset.getId())
+                .stream()
+                .filter(evt -> "MEDIA_DELETED".equals(evt.getEventType()))
+                .toList();
+        assertThat(deletedEvents).hasSize(1);
+        assertThat(deletedEvents.getFirst().getPublishedAt()).isNotNull();
+        assertThat(deletedEvents.getFirst().getClaimToken()).isNull();
     }
 
     private OutboxEvent persistOutbox(String eventType, UUID aggregateId) {

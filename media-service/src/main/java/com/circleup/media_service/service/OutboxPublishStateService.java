@@ -36,7 +36,8 @@ public class OutboxPublishStateService {
 
     public static final List<String> EXTERNAL_LIFECYCLE_EVENT_TYPES = List.of(
             MediaProcessingStateService.EVENT_MEDIA_READY,
-            MediaProcessingStateService.EVENT_MEDIA_REJECTED
+            MediaProcessingStateService.EVENT_MEDIA_REJECTED,
+            MediaManagementStateService.EVENT_MEDIA_DELETED
     );
 
     private final OutboxEventRepository outboxEventRepository;

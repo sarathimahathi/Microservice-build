@@ -131,6 +131,9 @@ class OutboxKafkaBrokerReliabilityIntegrationTest {
     private MediaProcessingWorker processingWorker;
 
     @Autowired
+    private MediaManagementService mediaManagementService;
+
+    @Autowired
     private MediaAssetRepository mediaAssetRepository;
 
     @Autowired
@@ -537,6 +540,59 @@ class OutboxKafkaBrokerReliabilityIntegrationTest {
         assertThat(workerRan.await(3, TimeUnit.SECONDS)).isTrue();
         assertThat(workerSuccess.get()).isEqualTo(1);
         releaseKafkaStall.countDown();
+    }
+
+    @Test
+    void deliversMediaDeletedEventToRealEmbeddedKafkaBrokerWithExpectedEnvelope() throws Exception {
+        String groupId = newTestGroup("it-kafka-del");
+        byte[] png = createPng(320, 240);
+        MediaAsset asset = createCompletedUpload(groupId, "actor-kdel", png);
+
+        when(minioStorageService.downloadObject(asset.getObjectKey()))
+                .thenReturn(new ByteArrayInputStream(png));
+        when(clamAvScanService.scan(any(InputStream.class)))
+                .thenReturn(ClamAvScanResult.clean(4));
+        when(minioStorageService.generateOpaqueObjectKey("groups/" + groupId + "/thumbnails/" + asset.getId()))
+                .thenAnswer(inv -> "groups/" + groupId + "/thumbnails/" + asset.getId() + "/" + UUID.randomUUID());
+        assertThat(processingWorker.processPendingBatch()).isEqualTo(1);
+
+        // Drain MEDIA_READY first so consumer only observes MEDIA_DELETED
+        assertThat(publisher.publishPendingBatch()).isEqualTo(1);
+
+        doNothing().when(groupAuthorizationClient).verifyWritePermission(groupId, "actor-kdel");
+        mediaManagementService.deleteMedia(asset.getId(), "actor-kdel");
+
+        try (Consumer<String, String> consumer = createConsumer(embeddedKafkaBroker, "del-group-" + UUID.randomUUID())) {
+            subscribeAndSeekToEnd(consumer, TOPIC);
+
+            scheduler.pollAndPublish();
+
+            List<ConsumerRecord<String, String>> records = collectRecords(consumer, 1, Duration.ofSeconds(10));
+            assertThat(records).hasSize(1);
+            ConsumerRecord<String, String> record = records.getFirst();
+            assertThat(record.key()).isEqualTo(asset.getId().toString());
+            assertThat(record.value()).doesNotContain(asset.getObjectKey()).doesNotContain("circleup-media");
+
+            JsonNode envelope = objectMapper.readTree(record.value());
+            assertThat(envelope.get("eventId").asString()).isNotBlank();
+            assertThat(envelope.get("eventType").asString()).isEqualTo("MEDIA_DELETED");
+            assertThat(envelope.get("schemaVersion").asInt()).isEqualTo(1);
+            assertThat(envelope.get("occurredAt").asString()).isNotBlank();
+            assertThat(envelope.get("aggregateType").asString()).isEqualTo("MEDIA_ASSET");
+            assertThat(envelope.get("aggregateId").asString()).isEqualTo(asset.getId().toString());
+            assertThat(envelope.get("correlationId").asString()).isNotBlank();
+
+            JsonNode payload = envelope.get("payload");
+            assertThat(payload.get("mediaAssetId").asString()).isEqualTo(asset.getId().toString());
+            assertThat(payload.get("groupId").asString()).isEqualTo(groupId);
+            assertThat(payload.get("uploadedBy").asString()).isEqualTo("actor-kdel");
+            assertThat(payload.get("status").asString()).isEqualTo("DELETED");
+            assertThat(payload.get("sizeBytes").asLong()).isEqualTo(png.length);
+            assertThat(payload.get("reason").asString()).isEqualTo("Deleted by uploader");
+
+            assertThat(publisher.publishPendingBatch()).isZero();
+            assertThat(KafkaTestUtils.getRecords(consumer, Duration.ofMillis(500)).count()).isZero();
+        }
     }
 
     private void subscribeAndSeekToEnd(Consumer<String, String> consumer, String topic) {
