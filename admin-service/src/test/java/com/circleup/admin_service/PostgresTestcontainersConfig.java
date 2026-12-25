@@ -1,8 +1,8 @@
 package com.circleup.admin_service;
 
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
@@ -21,9 +21,12 @@ public class PostgresTestcontainersConfig {
         POSTGRES.start();
     }
 
-    @Bean(destroyMethod = "")
-    @ServiceConnection
-    PostgreSQLContainer postgresContainer() {
-        return POSTGRES;
+    @Bean
+    DynamicPropertyRegistrar postgresProperties() {
+        return registry -> {
+            registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+            registry.add("spring.datasource.username", POSTGRES::getUsername);
+            registry.add("spring.datasource.password", POSTGRES::getPassword);
+        };
     }
 }

@@ -14,6 +14,7 @@ import com.circleup.admin_service.exception.OptimisticConflictException;
 import com.circleup.admin_service.exception.ReportNotFoundException;
 import com.circleup.admin_service.exception.SelfModerationNotAllowedException;
 import com.circleup.admin_service.integration.EnforcementDispatchPort;
+import com.circleup.admin_service.integration.EnforcementDispatchPort.EnforcementDispatchCommand;
 import com.circleup.admin_service.mapper.ModerationMapper;
 import com.circleup.admin_service.repository.ModerationActionRepository;
 import com.circleup.admin_service.repository.ReportRepository;
@@ -172,13 +173,17 @@ public class ModerationDecisionService {
                 afterState
         );
 
-        enforcementDispatchPort.recordPendingEnforcement(
+        enforcementDispatchPort.recordPendingEnforcement(new EnforcementDispatchCommand(
                 savedReport.getId(),
                 savedAction.getId(),
+                savedReport.getStatus(),
                 savedReport.getTargetType(),
                 savedReport.getTargetId(),
-                enforcement
-        );
+                enforcement,
+                actor.userId(),
+                summary,
+                decidedAt
+        ));
 
         return mapper.toDecisionResponse(savedAction, savedReport);
     }

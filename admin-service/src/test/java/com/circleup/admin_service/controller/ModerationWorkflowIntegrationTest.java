@@ -85,6 +85,7 @@ class ModerationWorkflowIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.execute("DELETE FROM outbox_events");
         jdbcTemplate.execute("DELETE FROM admin_audit_logs");
         jdbcTemplate.execute("DELETE FROM moderation_actions");
         jdbcTemplate.execute("DELETE FROM reports");
