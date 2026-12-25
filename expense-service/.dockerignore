@@ -1,0 +1,25 @@
+# Build artifacts
+target/
+
+# Version control & IDE files
+.git/
+.gitignore
+.gitattributes
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+
+# Local environment & secrets
+.env
+.env.*
+*.env
+application-local.properties
+*.log
+
+# Documentation & Docker metadata
+HELP.md
+*.md
+Dockerfile
+.dockerignore
