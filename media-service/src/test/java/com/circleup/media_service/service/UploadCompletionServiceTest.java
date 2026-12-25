@@ -208,7 +208,63 @@ class UploadCompletionServiceTest {
         assertThatThrownBy(() -> completionService.completeUpload(mediaId, "actor-1", null))
                 .isInstanceOf(InvalidUploadStateException.class);
 
+        asset.setStatus(MediaStatus.PENDING_UPLOAD);
+        UploadSession uploadingExpiredSession = buildSession(sessionId, asset, "group-1", "actor-1",
+                "groups/group-1/originals/x", "image/png", 4096L, UploadSessionStatus.UPLOADING, NOW.minusSeconds(1));
+        when(uploadSessionRepository.findByMediaAssetIdOrderByCreatedAtDesc(mediaId))
+                .thenReturn(List.of(uploadingExpiredSession));
+        assertThatThrownBy(() -> completionService.completeUpload(mediaId, "actor-1", null))
+                .isInstanceOf(UploadSessionExpiredException.class);
+
+        UploadSession failedSession = buildSession(sessionId, asset, "group-1", "actor-1",
+                "groups/group-1/originals/x", "image/png", 4096L, UploadSessionStatus.FAILED, NOW.plusSeconds(120));
+        when(uploadSessionRepository.findByMediaAssetIdOrderByCreatedAtDesc(mediaId))
+                .thenReturn(List.of(failedSession));
+        assertThatThrownBy(() -> completionService.completeUpload(mediaId, "actor-1", null))
+                .isInstanceOf(InvalidUploadStateException.class);
+
         verifyNoInteractions(minioStorageService, storageUsageRepository, outboxEventRepository);
+    }
+
+    @Test
+    void completesUploadingSessionAfterRetryableFailureAndPreservesIdempotency() throws Exception {
+        UUID mediaId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        String objectKey = "groups/group-1/originals/" + mediaId;
+
+        MediaAsset asset = buildAsset(mediaId, "group-1", "actor-1", objectKey, "image/png", 4096L, MediaStatus.PENDING_UPLOAD);
+        UploadSession session = buildSession(sessionId, asset, "group-1", "actor-1", objectKey, "image/png", 4096L,
+                UploadSessionStatus.UPLOADING, NOW.plusSeconds(120));
+        session.setAttemptCount(1);
+        StorageUsage usage = buildUsage("group-1", 1_000_000L, 1000L, 4096L, 1);
+
+        when(mediaAssetRepository.findByIdForUpdate(mediaId)).thenReturn(Optional.of(asset));
+        when(uploadSessionRepository.findByMediaAssetIdOrderByCreatedAtDesc(mediaId)).thenReturn(List.of(session));
+        when(minioStorageService.statObject(objectKey)).thenReturn(
+                new MinioStorageService.StoredObjectMetadata(4096L, "image/png", "\"etag\"", null));
+        when(storageUsageRepository.findByGroupIdForUpdate("group-1")).thenReturn(Optional.of(usage));
+        when(mediaAssetRepository.save(any(MediaAsset.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(uploadSessionRepository.save(any(UploadSession.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(outboxEventRepository.existsByAggregateTypeAndAggregateIdAndEventType(
+                "MEDIA_ASSET", mediaId, "MEDIA_UPLOAD_COMPLETED")).thenReturn(false);
+
+        CompleteUploadResponse first = completionService.completeUpload(
+                mediaId, "actor-1", new CompleteUploadRequest(sessionId));
+
+        assertThat(first.mediaStatus()).isEqualTo(MediaStatus.UPLOADED);
+        assertThat(first.uploadSessionStatus()).isEqualTo(UploadSessionStatus.COMPLETED);
+        assertThat(usage.getReservedBytes()).isZero();
+        assertThat(usage.getUsedBytes()).isEqualTo(5096L);
+        assertThat(usage.getAssetCount()).isEqualTo(2);
+        assertThat(session.getReservedBytes()).isZero();
+        verify(outboxEventRepository).save(any(OutboxEvent.class));
+
+        CompleteUploadResponse repeat = completionService.completeUpload(
+                mediaId, "actor-1", new CompleteUploadRequest(sessionId));
+        assertThat(repeat.mediaStatus()).isEqualTo(MediaStatus.UPLOADED);
+        assertThat(repeat.uploadSessionStatus()).isEqualTo(UploadSessionStatus.COMPLETED);
+        verify(storageUsageRepository).findByGroupIdForUpdate("group-1");
+        verify(outboxEventRepository).save(any(OutboxEvent.class));
     }
 
     @Test

@@ -55,6 +55,9 @@ class UploadCompletionPersistenceIntegrationTest {
     private UploadSessionService uploadSessionService;
 
     @Autowired
+    private UploadSessionCleanupStateService uploadSessionCleanupStateService;
+
+    @Autowired
     private UploadCompletionService uploadCompletionService;
 
     @Autowired
@@ -237,6 +240,56 @@ class UploadCompletionPersistenceIntegrationTest {
         assertThat(usage.getAssetCount()).isEqualTo(1);
         assertThat(outboxEventRepository.findByAggregateTypeAndAggregateIdOrderByCreatedAtAsc(
                 "MEDIA_ASSET", intent.mediaAssetId())).hasSize(1);
+    }
+
+    @Test
+    void completesUploadingSessionAfterRetryableFailureWithIdempotentQuotaAndOutboxInPostgres() {
+        testGroupId = "it-comp-retry-" + UUID.randomUUID();
+        UploadIntentResponse intent = createIntent(testGroupId, "actor-comp-5", "retry-photo.png", "image/png", 4096L);
+        String key = mediaAssetRepository.findById(intent.mediaAssetId()).orElseThrow().getObjectKey();
+
+        UploadSessionCleanupStateService.FailureOutcome failure =
+                uploadSessionCleanupStateService.recordSessionFailure(
+                        intent.uploadSessionId(),
+                        false,
+                        "Transient client upload timeout"
+                );
+        assertThat(failure.released()).isFalse();
+        assertThat(failure.bytes()).isEqualTo(4096L);
+
+        UploadSession uploadingSession = uploadSessionRepository.findById(intent.uploadSessionId()).orElseThrow();
+        assertThat(uploadingSession.getStatus()).isEqualTo(UploadSessionStatus.UPLOADING);
+        assertThat(uploadingSession.getAttemptCount()).isEqualTo(1);
+
+        when(minioStorageService.statObject(key))
+                .thenReturn(new MinioStorageService.StoredObjectMetadata(4096L, "image/png", "\"etag\"", null));
+
+        CompleteUploadResponse first = uploadCompletionService.completeUpload(
+                intent.mediaAssetId(), "actor-comp-5", null);
+        CompleteUploadResponse repeat = uploadCompletionService.completeUpload(
+                intent.mediaAssetId(), "actor-comp-5", null);
+
+        assertThat(first.mediaStatus()).isEqualTo(MediaStatus.UPLOADED);
+        assertThat(first.uploadSessionStatus()).isEqualTo(UploadSessionStatus.COMPLETED);
+        assertThat(repeat.mediaStatus()).isEqualTo(MediaStatus.UPLOADED);
+        assertThat(repeat.uploadSessionStatus()).isEqualTo(UploadSessionStatus.COMPLETED);
+
+        MediaAsset asset = mediaAssetRepository.findById(intent.mediaAssetId()).orElseThrow();
+        assertThat(asset.getStatus()).isEqualTo(MediaStatus.UPLOADED);
+
+        UploadSession completedSession = uploadSessionRepository.findById(intent.uploadSessionId()).orElseThrow();
+        assertThat(completedSession.getStatus()).isEqualTo(UploadSessionStatus.COMPLETED);
+        assertThat(completedSession.getReservedBytes()).isZero();
+
+        StorageUsage usage = storageUsageRepository.findByGroupId(testGroupId).orElseThrow();
+        assertThat(usage.getReservedBytes()).isZero();
+        assertThat(usage.getUsedBytes()).isEqualTo(4096L);
+        assertThat(usage.getAssetCount()).isEqualTo(1);
+
+        List<OutboxEvent> outboxEvents = outboxEventRepository
+                .findByAggregateTypeAndAggregateIdOrderByCreatedAtAsc("MEDIA_ASSET", asset.getId());
+        assertThat(outboxEvents).hasSize(1);
+        assertThat(outboxEvents.getFirst().getEventType()).isEqualTo("MEDIA_UPLOAD_COMPLETED");
     }
 
     private UploadIntentResponse createIntent(

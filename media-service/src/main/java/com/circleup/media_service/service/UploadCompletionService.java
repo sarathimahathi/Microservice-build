@@ -141,7 +141,8 @@ public class UploadCompletionService {
         }
 
         if (asset.getStatus() != MediaStatus.PENDING_UPLOAD
-                || session.getStatus() != UploadSessionStatus.INITIATED) {
+                || (session.getStatus() != UploadSessionStatus.INITIATED
+                    && session.getStatus() != UploadSessionStatus.UPLOADING)) {
             throw new InvalidUploadStateException(
                     "Upload is not eligible for completion in state "
                             + asset.getStatus() + " / " + session.getStatus()
