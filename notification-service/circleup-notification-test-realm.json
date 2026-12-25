@@ -1,0 +1,21 @@
+{
+  "realm": "circleup-notification-test",
+  "enabled": true,
+  "sslRequired": "none",
+  "clientScopes": [{
+    "name":"notifications.write","protocol":"openid-connect",
+    "attributes":{"include.in.token.scope":"true"}
+  }],
+  "clients": [{
+    "clientId":"notification-probe","enabled":true,"protocol":"openid-connect",
+    "publicClient":false,"serviceAccountsEnabled":true,
+    "standardFlowEnabled":false,"directAccessGrantsEnabled":false,
+    "secret":"${PROBE_SECRET}",
+    "defaultClientScopes":["notifications.write","basic"],
+    "protocolMappers":[
+      {"name":"notifications-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper",
+       "config":{"included.custom.audience":"notification-service","access.token.claim":"true"}}
+    ]
+  }],
+  "users":[{"username":"service-account-notification-probe","enabled":true,"serviceAccountClientId":"notification-probe"}]
+}

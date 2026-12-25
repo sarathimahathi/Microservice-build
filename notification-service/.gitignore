@@ -1,0 +1,8 @@
+target/
+.idea/
+*.iml
+.env
+*.log
+*firebase*.json
+*service-account*.json
+.test.env

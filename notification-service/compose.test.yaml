@@ -1,0 +1,44 @@
+name: circleup-notification-test
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: circleup_notifications
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Missing test password}
+    volumes:
+      - testdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d circleup_notifications"]
+      interval: 4s
+      timeout: 3s
+      retries: 25
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: ["start-dev","--import-realm","--http-port=18083","--hostname=http://127.0.0.1:18083"]
+    environment:
+      PROBE_SECRET: ${PROBE_SECRET:?Missing client secret}
+    volumes:
+      - ./circleup-notification-test-realm.json:/opt/keycloak/data/import/circleup-notification-test-realm.json:ro
+    ports: ["127.0.0.1:18083:18083"]
+  notifications:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    ports: ["127.0.0.1:8084:8083", "127.0.0.1:${GRPC_HOST_PORT:-9193}:9093"]
+    environment:
+      PORT: "8083"
+      GRPC_ENABLED: "true"
+      KAFKA_ENABLED: ${KAFKA_ENABLED:-false}
+      KAFKA_SERVERS: ${KAFKA_SERVERS:-broker:9092}
+      GRPC_BIND: 0.0.0.0
+      DB_URL: jdbc:postgresql://db:5432/circleup_notifications
+      DB_PASSWORD: ${DB_PASSWORD:?Missing test password}
+      AUTH_MODE: jwt
+      KEYCLOAK_ISSUER: http://127.0.0.1:18083/realms/circleup-notification-test
+      JWT_AUDIENCE: notification-service
+      SPRING_APPLICATION_JSON: '{"spring.security.oauth2.resourceserver.jwt.jwk-set-uri":"http://keycloak:18083/realms/circleup-notification-test/protocol/openid-connect/certs"}'
+volumes:
+  testdata:

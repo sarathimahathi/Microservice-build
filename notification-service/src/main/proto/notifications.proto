@@ -1,0 +1,38 @@
+syntax = "proto3";
+package circleup.notifications.v1;
+option java_package = "com.circleup.notifications.rpc";
+option java_multiple_files = true;
+option java_outer_classname = "NotificationProtocol";
+
+// Each call requires authorization: Bearer <Keycloak access token>.
+service NotificationService {
+  // Writes require notifications.write. Reuse event_id on retries.
+  rpc SendNotification (NotificationRequest) returns (DeliveryReceipt);
+  rpc SendBulkNotification (BatchRequest) returns (BatchResponse);
+  // Reads always use the authenticated subject.
+  rpc GetNotificationPreferences (PreferenceRequest) returns (PreferenceResponse);
+  rpc GetUnreadCount (UnreadRequest) returns (UnreadResponse);
+}
+
+message NotificationRequest {
+  string event_id = 1;
+  string recipient = 2;
+  string category = 3; // CALL, CHAT, EVENT, GROUP, EXPENSE, LOCATION, MEDIA or SYSTEM
+  string title = 4;
+  string body = 5;
+}
+message DeliveryReceipt {
+  string status = 1; // CREATED, DUPLICATE or MUTED
+  optional string id = 2; // absent when muted
+}
+message BatchRequest { repeated NotificationRequest notifications = 1; } // 1 to 100
+message BatchResponse { repeated DeliveryReceipt results = 1; }
+message PreferenceRequest { string category = 1; }
+message PreferenceResponse {
+  optional bool enabled = 1;
+  optional bool push_enabled = 2;
+  optional string muted_until = 3; // UTC ISO 8601 when set
+  optional bool active = 4;
+}
+message UnreadRequest {}
+message UnreadResponse { optional int64 count = 1; }

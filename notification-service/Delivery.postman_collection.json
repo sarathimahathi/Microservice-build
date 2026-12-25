@@ -1,0 +1,455 @@
+{
+  "info": {
+    "name": "CircleUp JWT \u2022 Delivery tests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Inbox",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "02 GROUP_INVITATION",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"GROUP_INVITATION\",\n  \"body\": \"Join Temple Trip\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "03 CHAT_MESSAGE",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"CHAT_MESSAGE\",\n  \"body\": \"Hello Aathi\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "04 EXPENSE_ADDED",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"EXPENSE_ADDED\",\n  \"body\": \"Taxi fare added\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "05 MEDIA_SHARED",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"MEDIA_SHARED\",\n  \"body\": \"Photo shared\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "06 EVENT_REMINDER",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"EVENT_REMINDER\",\n  \"body\": \"Trip starts in 15 minutes\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "07 Ring for 45s",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"CALL_RINGING\",\n  \"callId\": \"{{ringCallId}}\",\n  \"expiresAt\": \"{{deadline}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.environment.set('ringCallId',pm.variables.replaceIn('{{$guid}}'));",
+              "pm.environment.set('deadline',new Date(Date.now()+45000).toISOString());"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Active rings",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/rings",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "09 Answer",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"CALL_ANSWERED\",\n  \"callId\": \"{{ringCallId}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "10 Ring for 6s",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"CALL_RINGING\",\n  \"callId\": \"{{ringCallId}}\",\n  \"expiresAt\": \"{{deadline}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.environment.set('ringCallId',pm.variables.replaceIn('{{$guid}}'));",
+              "pm.environment.set('deadline',new Date(Date.now()+6000).toISOString());"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Active rings after timeout",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/rings",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "12 Inbox after timeout",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "13 Repeat missed call",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"CALL_MISSED\",\n  \"callId\": \"{{ringCallId}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "14 Missing JWT",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "http://127.0.0.1:8084/api/notifications/rings",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "15 Missing deadline",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/events",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{$guid}}\",\n  \"recipient\": \"{{subjectId}}\",\n  \"type\": \"CALL_RINGING\",\n  \"callId\": \"{{$guid}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "16 Device POST",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/devices",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{deviceToken}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "17 Device DELETE",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{jwtHeader}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:8084/api/notifications/devices",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{deviceToken}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

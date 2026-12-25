@@ -1,0 +1,13 @@
+services:
+  notifications:
+    environment:
+      FCM_ENABLED: "true"
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:?Set your Firebase test project ID}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase.json
+    volumes:
+      - type: bind
+        source: ${FCM_KEY_FILE:?Set an absolute path outside the project}
+        target: /run/secrets/firebase.json
+        read_only: true
+        bind:
+          create_host_path: false
