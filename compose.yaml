@@ -130,6 +130,7 @@ services:
       - circleup-net
 
   expense-service:
+    image: circleup/expense-service:${EXPENSE_IMAGE_TAG:-${IMAGE_TAG:-local}}
     build:
       context: ./expense-service
       dockerfile: Dockerfile
@@ -171,6 +172,12 @@ services:
       JWT_PUBLIC_KEY_LOCATION: ${JWT_PUBLIC_KEY_LOCATION:-file:/app/keys/jwt-public.pem}
       JWT_EXPECTED_ISSUER: ${JWT_EXPECTED_ISSUER:-}
       JWT_EXPECTED_AUDIENCE: ${JWT_EXPECTED_AUDIENCE:-}
+      JWT_ROLES_CLAIM: ${JWT_ROLES_CLAIM:-roles}
+      JWT_ROLE_PREFIX: ${JWT_ROLE_PREFIX:-ROLE_}
+      EXPENSE_GRPC_ENABLED: ${EXPENSE_GRPC_ENABLED:-false}
+      EXPENSE_GRPC_PORT: ${EXPENSE_GRPC_PORT:-9091}
+      EXPENSE_GRPC_EXPECTED_CALLER: ${EXPENSE_GRPC_EXPECTED_CALLER:-admin-service}
+      GRPC_INTERNAL_SHARED_SECRET: ${GRPC_INTERNAL_SHARED_SECRET:-}
     volumes:
       - ./infra/keys/dev-jwt-public.pem:/app/keys/jwt-public.pem:ro
     depends_on:
@@ -186,6 +193,7 @@ services:
       - circleup-net
 
   media-service:
+    image: circleup/media-service:${MEDIA_IMAGE_TAG:-${IMAGE_TAG:-local}}
     build:
       context: ./media-service
       dockerfile: Dockerfile
@@ -237,6 +245,10 @@ services:
       JWT_AUDIENCE: ${JWT_AUDIENCE:-}
       JWT_ROLES_CLAIM: ${JWT_ROLES_CLAIM:-roles}
       JWT_ROLE_PREFIX: ${JWT_ROLE_PREFIX:-ROLE_}
+      MEDIA_GRPC_ENABLED: ${MEDIA_GRPC_ENABLED:-false}
+      MEDIA_GRPC_PORT: ${MEDIA_GRPC_PORT:-9095}
+      MEDIA_GRPC_EXPECTED_CALLER: ${MEDIA_GRPC_EXPECTED_CALLER:-admin-service}
+      GRPC_INTERNAL_SHARED_SECRET: ${GRPC_INTERNAL_SHARED_SECRET:-}
       OPENAPI_PUBLIC_ACCESS: ${OPENAPI_PUBLIC_ACCESS:-false}
       GROUP_SERVICE_AUTHZ_ENABLED: "false"
       GROUP_SERVICE_AUTHZ_CONTRACT_VERIFIED: "false"
@@ -262,6 +274,7 @@ services:
       - circleup-net
 
   admin-service:
+    image: circleup/admin-service:${ADMIN_IMAGE_TAG:-${IMAGE_TAG:-local}}
     build:
       context: ./admin-service
       dockerfile: Dockerfile
@@ -289,6 +302,17 @@ services:
       OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
       SWAGGER_UI_ENABLED: ${SWAGGER_UI_ENABLED:-true}
       OPENAPI_PUBLIC_ACCESS: ${OPENAPI_PUBLIC_ACCESS:-false}
+      ADMIN_GRPC_ENFORCEMENT_ENABLED: ${ADMIN_GRPC_ENFORCEMENT_ENABLED:-false}
+      ADMIN_GRPC_CALLER_SERVICE_NAME: ${ADMIN_GRPC_CALLER_SERVICE_NAME:-admin-service}
+      GRPC_INTERNAL_SHARED_SECRET: ${GRPC_INTERNAL_SHARED_SECRET:-}
+      EXPENSE_GRPC_HOST: ${EXPENSE_GRPC_HOST:-expense-service}
+      EXPENSE_GRPC_PORT: ${EXPENSE_GRPC_PORT:-9091}
+      ADMIN_GRPC_EXPENSE_DEADLINE_MS: ${ADMIN_GRPC_EXPENSE_DEADLINE_MS:-3000}
+      ADMIN_GRPC_EXPENSE_MAX_ATTEMPTS: ${ADMIN_GRPC_EXPENSE_MAX_ATTEMPTS:-3}
+      MEDIA_GRPC_HOST: ${MEDIA_GRPC_HOST:-media-service}
+      MEDIA_GRPC_PORT: ${MEDIA_GRPC_PORT:-9095}
+      ADMIN_GRPC_MEDIA_DEADLINE_MS: ${ADMIN_GRPC_MEDIA_DEADLINE_MS:-4000}
+      ADMIN_GRPC_MEDIA_MAX_ATTEMPTS: ${ADMIN_GRPC_MEDIA_MAX_ATTEMPTS:-3}
     volumes:
       - ./infra/keys/dev-jwt-public.pem:/app/keys/jwt-public.pem:ro
     depends_on:

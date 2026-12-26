@@ -21,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminOutboxPublishStateService {
 
     public static final List<String> SUPPORTED_ENFORCEMENT_EVENT_TYPES = List.of(
-            OutboxEnforcementDispatchAdapter.EVENT_ADMIN_ENFORCEMENT_REQUESTED
+            OutboxEnforcementDispatchAdapter.EVENT_ADMIN_ENFORCEMENT_REQUESTED,
+            ModerationDecisionPersistenceService.EVENT_ADMIN_MODERATION_DECISION_RECORDED
     );
 
     private static final int MAX_ERROR_LENGTH = 500;

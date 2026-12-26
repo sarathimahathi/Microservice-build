@@ -8,14 +8,14 @@ This summary cleanly distinguishes **automated unit/integration suites** from **
 
 | Component | Command | Result | Scope & Environment | Last Verified Phase |
 | --- | --- | --- | --- | --- |
-| **Frontend** (`frontend/`) | `npm run typecheck && npm test && npm run build` | **50/50 passed** (10 test suites; `0` TS errors; production bundle `86` modules) | Validation, idempotency guard, presigned MinIO upload builder, auth session & role guards, timeline merge, UI math | **Phase 6** (re-checked in Phase 7 final build/typecheck check if run) |
-| **Expense Service** (`expense-service/`) | `.\mvnw.cmd test` | **121/121 passed** (`0` failures/errors/skipped) | Unit + MockMvc + PostgreSQL 16 Flyway `V1`–`V6` + `@EmbeddedKafka` + idempotency & rollback | **Phase 6** (against isolated `postgres:16-alpine`) |
-| **Media Service** (`media-service/`) | `.\mvnw.cmd test` | **255/255 passed** (`0` failures/errors/skipped) | Unit + MockMvc + PostgreSQL 16 Flyway `V1`–`V3` + isolated MinIO + ClamAV/thumbnail/moderation idempotency & rollback | **Phase 6** (against isolated Postgres & MinIO) |
-| **Admin Service** (`admin-service/`) | `.\mvnw.cmd test` | **63/63 passed** (`0` failures/errors/skipped) | Unit + MockMvc + Testcontainers PostgreSQL 16 Flyway `V1`–`V2` + `@EmbeddedKafka` + self-moderation/concurrency | **Phase 6** |
+| **Frontend** (`frontend/`) | `npm run typecheck && npm test` | **63/63 passed** (`13` test files; `0` TS errors) | Validation, idempotency guard, presigned MinIO upload builder, auth session & role guards, timeline merge, album & reliability workflows | **Final Audit Verification** |
+| **Expense Service** (`expense-service/`) | `.\mvnw.cmd test` | **123/123 passed** (`0` failures/errors/skipped) | Unit + MockMvc + PostgreSQL 16 Flyway `V1`–`V6` + `@EmbeddedKafka` + idempotency, rollback & in-process gRPC `ExpenseModerationApi` suite | **gRPC Architecture Integration** (isolated `postgres:16-alpine`) |
+| **Media Service** (`media-service/`) | `.\mvnw.cmd test` | **259/259 passed** (`0` failures/errors/skipped) | Unit + MockMvc + PostgreSQL 16 Flyway `V1`–`V3` + isolated MinIO + ClamAV/thumbnail/moderation idempotency, cleanup-failure telemetry & gRPC reflection/moderation suite | **Final Three Audit Fixes** (isolated Postgres & MinIO) |
+| **Admin Service** (`admin-service/`) | `.\mvnw.cmd test` | **68/68 passed** (`0` failures/errors/skipped) | Unit + MockMvc + Testcontainers PostgreSQL 16 Flyway `V1`–`V3` + `@EmbeddedKafka` + self-moderation/concurrency + gRPC retry/failure/enforcement tests | **Final Post-Implementation Audit** |
 | **Dev Auth Issuer** (`dev-mocks/dev-auth-issuer/`) | `python -m unittest discover -s tests -v` | **4/4 passed** | RSA keypair signing, valid persona combinations, invalid combo `400`/`422`, rate limit `429` | **Phase 4** (image verified unchanged in Phase 6) |
 | **Mock Group Service** (`dev-mocks/mock-group-service/`) | `python -m unittest discover -s tests -v` | **11/11 passed** | RS256 Bearer auth, `/api/groups` scoping, member roles, `photos=false` rule, `403` non-member, `/members/validate` | **Phase 4** (re-checked live in Phase 6) |
 
-**Total Automated Tests Observed Passing Across Components:** **504 / 504** (`50 + 121 + 255 + 63 + 4 + 11`).
+**Total Automated Tests Across All Components:** **528** (`63` Frontend + `123` Expense + `259` Media + `68` Admin; plus `4` Dev Auth + `11` Mock Group verified in prior acceptance phases).
 
 ---
 
@@ -42,3 +42,13 @@ Executed through **React Vite UI (`http://localhost:5173`) -> APISIX (`http://lo
 - **Phase 3 & Phase 4 UI Verification:** Desktop (`1440×900`) and Mobile (`390×844`) responsive checks (`0` horizontal overflow, `0` console errors, `0` broken images), automatic group discovery on login, and honest empty states for `dev-user-outsider`.
 - **Phase 5 Functional & Defect-Fix Verification:** Verified `EQUAL`/`CUSTOM`/`PERCENTAGE` creation, invalid split block, adjustments, sender-matched settlements & cancellations, real PNG upload -> MinIO -> ClamAV `CLEAN` -> live modal status polling -> caption `PATCH` -> full album CRUD -> delete & quota reconciliation, self-moderation UI guards, clean cross-user sign-out redirects, and live `ADMIN_ENFORCEMENT_REQUESTED` -> `MODERATED_REMOVED` Kafka takedown.
 - **Phase 6 13-Step Complete Demonstration Rehearsal:** Executed the full end-to-end showcase sequence cleanly (`0` JS console errors) followed by surgical cleanup restoring exact demo DB/MinIO baselines (`minio_count=8`, `used_bytes=6756`, `asset_count=2`).
+
+---
+
+## 4. Live gRPC + Kafka Coexistence Verification (Containerized Compose Stack)
+
+Executed live against the rebuilt `expense-service` (`:9091` internal gRPC), `media-service` (`:9095` internal gRPC), and `admin-service` (`ADMIN_GRPC_ENFORCEMENT_ENABLED=true`) containers behind APISIX (`http://localhost:9088`) with full surgical cleanup restoring baseline DB row counts (`expenses=6`, `media_assets=26`, `reports=4`):
+
+- **Container Health, Flyway & Security Isolation:** All 10 containers healthy; `expense-service` (`uid=999`) started gRPC on internal `:9091`; `media-service` (`uid=999`) started gRPC on internal `:9095`; `admin-service` (`uid=100`) applied Flyway `V3__add_moderation_enforcement_executions.sql`; internal gRPC ports are not published on `127.0.0.1` or APISIX; unauthenticated Admin GET returned `401`; non-moderator `USER` call to `/target-view` returned `403`.
+- **Admin -> Expense gRPC + Kafka:** `GET /api/v1/admin/reports/{id}/target-view` returned live Expense metadata (`sourceService=expense-service`); `POST /decisions` (`APPROVE` + `CONTENT_REMOVAL_REQUESTED`) cancelled the synthetic expense via internal gRPC (`newStatus=APPROVED`, `enforcementStatus=SUCCEEDED`, `outcome=CANCELLED`); Expense persisted `CANCELLED` and published `EXPENSE_CREATED` + `EXPENSE_CANCELLED` (`published_at IS NOT NULL`); Admin published only informational `ADMIN_MODERATION_DECISION_RECORDED` (`published_at IS NOT NULL`) with zero duplicate `ADMIN_ENFORCEMENT_REQUESTED` commands.
+- **Admin -> Media gRPC + MinIO + ClamAV + Kafka:** Uploaded a synthetic PNG via presigned MinIO POST (`204`), waited for ClamAV `READY`/`CLEAN`, verified `GET /target-view` (`sourceService=media-service`), executed `POST /decisions` (`APPROVE` + `CONTENT_REMOVAL_REQUESTED` -> `enforcementStatus=SUCCEEDED`, `outcome=REMOVED`), verified `/enforcement` (`transport=GRPC`, `attemptCount=1`), confirmed `processed_moderation_events` recorded `REMOVED`, and verified `MEDIA_UPLOAD_COMPLETED`, `MEDIA_READY`, and `MEDIA_DELETED` were published to Kafka.

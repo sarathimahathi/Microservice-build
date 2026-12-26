@@ -121,7 +121,19 @@ Response (`201 Created`): returns `mediaAssetId`, `uploadSessionId`, `uploadUrl`
 | `PATCH /api/v1/admin/reports/{reportId}/status` | `ROLE_ADMIN` \| `ROLE_MODERATOR` (non-self) | Claim (`UNDER_REVIEW`) or transition status (`expectedVersion`) | `200`, `400`, `401`, `403`, `404`, `409` |
 | `POST /api/v1/admin/reports/{reportId}/decisions` | `ROLE_ADMIN` \| `ROLE_MODERATOR` (non-self) | Record `APPROVE` / `DISMISS` + `enforcementInstruction` (`expectedVersion`) | `200`, `400`, `401`, `403`, `404`, `409` |
 | `GET /api/v1/admin/reports/{reportId}/history` | `ROLE_ADMIN` \| `ROLE_MODERATOR` | Chronological `ModerationActionResponse` timeline | `200`, `401`, `403`, `404` |
+| `GET /api/v1/admin/reports/{reportId}/target-view` | `ROLE_ADMIN` \| `ROLE_MODERATOR` | Fetch sanitized Expense or Media target metadata over internal gRPC | `200`, `400`, `401`, `403`, `404`, `502`, `503` |
+| `GET /api/v1/admin/reports/{reportId}/enforcement` | `ROLE_ADMIN` \| `ROLE_MODERATOR` | Inspect tracked gRPC enforcement execution status (`operationId`, `status`, `attemptCount`) | `200`, `401`, `403`, `404` |
+| `POST /api/v1/admin/reports/{reportId}/enforcement/retry` | `ROLE_ADMIN` \| `ROLE_MODERATOR` | Re-execute `PENDING` / `FAILED_RETRYABLE` enforcement using the original `operationId` | `200`, `401`, `403`, `404`, `502`, `503` |
 | `GET /api/v1/admin/audit-logs` | **`ROLE_ADMIN` only** | Immutable before/after state audit log (`403` for `MODERATOR` / `USER`) | `200`, `400`, `401`, `403` |
+
+### Internal gRPC Service Contracts (Docker Network Only — Never Publicly Exposed)
+
+- **`circleup.expense.moderation.v1.ExpenseModerationApi`** (`expense-service:9091`, proto: [expense_moderation_v1.proto](file:///C:/Project/CircleUp/Member2-Integration/expense-service/src/main/proto/expense_moderation_v1.proto)):
+  - `GetExpenseModerationView(GetExpenseModerationViewRequest)` -> expense amounts, effective adjusted amount, participant split shares, adjustment count.
+  - `ApplyExpenseModerationAction(ApplyExpenseModerationActionRequest)` -> idempotent soft cancellation (`CANCEL_EXPENSE` only; `HARD_DELETE_EXPENSE` rejected cleanly) using `operation_id`.
+- **`circleup.media.moderation.v1.MediaModerationApi`** (`media-service:9095`, proto: [media_moderation_v1.proto](file:///C:/Project/CircleUp/Member2-Integration/media-service/src/main/proto/media_moderation_v1.proto)):
+  - `GetMediaModerationView(GetMediaModerationViewRequest)` -> sanitized image metadata, status, scan status, ready thumbnail variants (zero raw bytes/object keys).
+  - `ApplyMediaModerationAction(ApplyMediaModerationActionRequest)` -> idempotent takedown delegating to `ModerationEnforcementService` (DB status + quota release + album cleanup + `MEDIA_DELETED` outbox + post-commit MinIO deletion).
 
 ### Example Moderation Decision (`POST /api/v1/admin/reports/{reportId}/decisions`)
 Request:

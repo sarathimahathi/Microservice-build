@@ -1,7 +1,11 @@
 # Multi-stage Dockerfile for CircleUp Admin Service (Java 21, Spring Boot 4.2.1)
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:21-jdk-noble AS builder
 
 WORKDIR /workspace
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY mvnw pom.xml ./
 COPY .mvn .mvn

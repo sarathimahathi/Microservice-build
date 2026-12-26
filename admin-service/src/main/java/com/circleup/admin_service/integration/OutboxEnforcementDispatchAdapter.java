@@ -12,8 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import com.circleup.admin_service.grpc.AdminGrpcClientProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -42,17 +44,43 @@ public class OutboxEnforcementDispatchAdapter implements EnforcementDispatchPort
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
     private final AdminOutboxPublisherProperties publisherProperties;
+    private final boolean grpcEnforcementEnabled;
 
     public OutboxEnforcementDispatchAdapter(
             OutboxEventRepository outboxEventRepository,
             ObjectMapper objectMapper,
             AdminOutboxPublisherProperties publisherProperties
     ) {
+        this(outboxEventRepository, objectMapper, publisherProperties, false);
+    }
+
+    @Autowired
+    public OutboxEnforcementDispatchAdapter(
+            OutboxEventRepository outboxEventRepository,
+            ObjectMapper objectMapper,
+            AdminOutboxPublisherProperties publisherProperties,
+            AdminGrpcClientProperties grpcClientProperties
+    ) {
+        this(
+                outboxEventRepository,
+                objectMapper,
+                publisherProperties,
+                grpcClientProperties != null && grpcClientProperties.isEnabled()
+        );
+    }
+
+    private OutboxEnforcementDispatchAdapter(
+            OutboxEventRepository outboxEventRepository,
+            ObjectMapper objectMapper,
+            AdminOutboxPublisherProperties publisherProperties,
+            boolean grpcEnforcementEnabled
+    ) {
         this.outboxEventRepository = Objects.requireNonNull(
                 outboxEventRepository, "outboxEventRepository must not be null");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
         this.publisherProperties = Objects.requireNonNull(
                 publisherProperties, "publisherProperties must not be null");
+        this.grpcEnforcementEnabled = grpcEnforcementEnabled;
     }
 
     @Override
@@ -60,6 +88,10 @@ public class OutboxEnforcementDispatchAdapter implements EnforcementDispatchPort
     public void recordPendingEnforcement(EnforcementDispatchCommand command) {
         if (command == null) {
             throw new IllegalArgumentException("EnforcementDispatchCommand must not be null");
+        }
+        if (grpcEnforcementEnabled) {
+            // Synchronous gRPC mode owns enforcement execution; do not emit duplicate Kafka takedown commands.
+            return;
         }
         if (command.reportStatus() != ReportStatus.APPROVED
                 || command.targetType() != TargetType.MEDIA

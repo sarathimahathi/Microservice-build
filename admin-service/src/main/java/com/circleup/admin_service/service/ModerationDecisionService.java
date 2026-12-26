@@ -2,19 +2,18 @@ package com.circleup.admin_service.service;
 
 import com.circleup.admin_service.dto.ModerationDecisionRequest;
 import com.circleup.admin_service.dto.ModerationDecisionResponse;
-import com.circleup.admin_service.dto.ModerationDecisionType;
 import com.circleup.admin_service.dto.ReportDetailResponse;
 import com.circleup.admin_service.dto.UpdateReportStatusRequest;
 import com.circleup.admin_service.entity.EnforcementInstruction;
 import com.circleup.admin_service.entity.ModerationAction;
 import com.circleup.admin_service.entity.ModerationActionType;
+import com.circleup.admin_service.entity.ModerationEnforcementExecution;
 import com.circleup.admin_service.entity.Report;
 import com.circleup.admin_service.entity.ReportStatus;
 import com.circleup.admin_service.exception.OptimisticConflictException;
 import com.circleup.admin_service.exception.ReportNotFoundException;
 import com.circleup.admin_service.exception.SelfModerationNotAllowedException;
-import com.circleup.admin_service.integration.EnforcementDispatchPort;
-import com.circleup.admin_service.integration.EnforcementDispatchPort.EnforcementDispatchCommand;
+import com.circleup.admin_service.grpc.AdminGrpcClientProperties;
 import com.circleup.admin_service.mapper.ModerationMapper;
 import com.circleup.admin_service.repository.ModerationActionRepository;
 import com.circleup.admin_service.repository.ReportRepository;
@@ -37,7 +36,9 @@ public class ModerationDecisionService {
     private final ReportStateMachine stateMachine;
     private final ActorIdentityResolver actorIdentityResolver;
     private final AuditLogService auditLogService;
-    private final EnforcementDispatchPort enforcementDispatchPort;
+    private final ModerationDecisionPersistenceService persistenceService;
+    private final ModerationEnforcementCoordinator enforcementCoordinator;
+    private final AdminGrpcClientProperties grpcClientProperties;
     private final ModerationMapper mapper;
 
     public ModerationDecisionService(
@@ -46,7 +47,9 @@ public class ModerationDecisionService {
             ReportStateMachine stateMachine,
             ActorIdentityResolver actorIdentityResolver,
             AuditLogService auditLogService,
-            EnforcementDispatchPort enforcementDispatchPort,
+            ModerationDecisionPersistenceService persistenceService,
+            ModerationEnforcementCoordinator enforcementCoordinator,
+            AdminGrpcClientProperties grpcClientProperties,
             ModerationMapper mapper
     ) {
         this.reportRepository = reportRepository;
@@ -54,7 +57,9 @@ public class ModerationDecisionService {
         this.stateMachine = stateMachine;
         this.actorIdentityResolver = actorIdentityResolver;
         this.auditLogService = auditLogService;
-        this.enforcementDispatchPort = enforcementDispatchPort;
+        this.persistenceService = persistenceService;
+        this.enforcementCoordinator = enforcementCoordinator;
+        this.grpcClientProperties = grpcClientProperties;
         this.mapper = mapper;
     }
 
@@ -111,81 +116,42 @@ public class ModerationDecisionService {
         return mapper.toDetailResponse(savedReport);
     }
 
-    @Transactional
+    /**
+     * Persists the moderation decision first in TX1, then (when synchronous gRPC enforcement is enabled)
+     * executes the target takedown RPC and records final SUCCEEDED / FAILED_RETRYABLE / FAILED_TERMINAL state in TX2.
+     */
     public ModerationDecisionResponse recordDecision(UUID reportId, ModerationDecisionRequest request) {
-        ActorContext actor = actorIdentityResolver.requireAuthenticatedActor();
-        Report report = reportRepository.findById(reportId)
-                .orElseThrow(() -> new ReportNotFoundException(reportId));
+        boolean grpcEnabled = grpcClientProperties.isEnabled();
+        ModerationDecisionPersistenceService.PreparedDecision prepared =
+                persistenceService.prepareDecision(reportId, request, grpcEnabled);
 
-        assertExpectedVersion(report, request.expectedVersion());
-        assertNotSelfModeration(actor, report);
-
-        ReportStatus previousStatus = report.getStatus();
-        ReportStatus targetStatus = request.decision() == ModerationDecisionType.APPROVE
-                ? ReportStatus.APPROVED
-                : ReportStatus.DISMISSED;
-
-        stateMachine.validateTransition(previousStatus, targetStatus);
-
-        String summary = request.reason().trim();
-        if (summary.length() < 3) {
-            throw new IllegalArgumentException("reason must contain at least 3 non-whitespace characters");
-        }
-        String rationale = StringUtils.hasText(request.rationale()) ? request.rationale().trim() : null;
-        EnforcementInstruction enforcement = request.enforcementInstruction() != null
-                ? request.enforcementInstruction()
-                : EnforcementInstruction.NONE;
-
-        if (targetStatus == ReportStatus.DISMISSED && enforcement != EnforcementInstruction.NONE) {
-            throw new IllegalArgumentException(
-                    "enforcementInstruction must be NONE when dismissing a report"
-            );
+        ModerationDecisionResponse baseResponse = mapper.toDecisionResponse(prepared.action(), prepared.report());
+        if (prepared.pendingExecution() == null) {
+            return baseResponse;
         }
 
-        Map<String, Object> beforeState = snapshotReportState(report);
-
-        Instant decidedAt = Instant.now();
-        applyStatusTransition(report, targetStatus, actor.userId(), decidedAt);
-        Report savedReport = reportRepository.saveAndFlush(report);
-
-        ModerationActionType actionType = stateMachine.actionTypeForTransition(targetStatus);
-        ModerationAction savedAction = moderationActionRepository.save(new ModerationAction(
-                savedReport,
-                actor.userId(),
-                actionType,
-                previousStatus,
-                targetStatus,
-                summary,
-                rationale,
-                enforcement
-        ));
-
-        Map<String, Object> afterState = snapshotReportState(savedReport);
-        afterState.put("actionId", savedAction.getId().toString());
-        afterState.put("enforcementInstruction", enforcement.name());
-
-        auditLogService.recordEvent(
-                actor,
-                "MODERATION_DECISION_RECORDED",
-                "REPORT",
-                savedReport.getId(),
-                beforeState,
-                afterState
+        ModerationEnforcementExecution completed = enforcementCoordinator.executePendingEnforcement(
+                prepared.pendingExecution(),
+                prepared.actor(),
+                prepared.action().getDecisionSummary()
         );
 
-        enforcementDispatchPort.recordPendingEnforcement(new EnforcementDispatchCommand(
-                savedReport.getId(),
-                savedAction.getId(),
-                savedReport.getStatus(),
-                savedReport.getTargetType(),
-                savedReport.getTargetId(),
-                enforcement,
-                actor.userId(),
-                summary,
-                decidedAt
-        ));
-
-        return mapper.toDecisionResponse(savedAction, savedReport);
+        return new ModerationDecisionResponse(
+                baseResponse.actionId(),
+                baseResponse.reportId(),
+                baseResponse.actionType(),
+                baseResponse.previousStatus(),
+                baseResponse.newStatus(),
+                baseResponse.reason(),
+                baseResponse.rationale(),
+                baseResponse.enforcementInstruction(),
+                baseResponse.adminId(),
+                baseResponse.reportVersion(),
+                baseResponse.decidedAt(),
+                completed.getStatus(),
+                completed.getTargetOutcome(),
+                completed.getOperationId()
+        );
     }
 
     private static void assertExpectedVersion(Report report, Long expectedVersion) {

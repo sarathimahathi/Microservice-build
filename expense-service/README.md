@@ -18,7 +18,7 @@ For cross-service integration requirements (Group Service, Identity Service, Apa
 | Audit log & Transactional Outbox recording | Implemented & locally verified | Written atomically in the same `@Transactional` database transaction as business state. |
 | Kafka outbox publisher (`Spring Kafka`) | Implemented; live external broker unverified | Verified in automated tests with `@EmbeddedKafka`. Disabled by default (`OUTBOX_PUBLISHER_ENABLED=false`). Live external broker & downstream consumers not yet verified. |
 | Swagger/OpenAPI & Actuator health probes | Implemented & locally verified | Verified via `OpenApiAndActuatorIntegrationTest` and live Docker container (`/v3/api-docs`, `/swagger-ui.html`, `/actuator/health/liveness`, `/actuator/health/readiness`). |
-| Multi-stage Dockerfile & non-root runtime | Implemented & locally verified | Built `circleup/expense-service:phase5` (`appuser`) and verified live against host PostgreSQL (`-p 18081:8081`). |
+| Multi-stage Dockerfile & non-root runtime | Implemented & locally verified | Built `circleup/expense-service:local` (`appuser`) and verified live against PostgreSQL (`compose.yaml` & standalone container). |
 | Group Service / Identity Service / API Gateway integration | Pending | External contracts not yet confirmed or wired. See [INTEGRATION_READINESS.md](docs/INTEGRATION_READINESS.md). |
 
 ---
@@ -137,14 +137,19 @@ export DB_PASSWORD="<your-postgres-password>"
 
 [Dockerfile](Dockerfile) uses a multi-stage build (`eclipse-temurin:21-jdk` -> `eclipse-temurin:21-jre`), runs as non-root user `appuser` (`uid=999`), excludes `.env*`/`.git`/`.idea`/`target/` via [.dockerignore](.dockerignore), and probes `/actuator/health/readiness`.
 
+### Image Name & Tag Convention
+- **Image Name:** `circleup/expense-service`
+- **Configurable Compose Tag (`compose.yaml`):** `circleup/expense-service:${EXPENSE_IMAGE_TAG:-${IMAGE_TAG:-local}}`
+- **Default Tag:** `circleup/expense-service:local`
+
 **Build image (from `expense-service/`):**
 ```powershell
-docker build -t circleup/expense-service:phase5 .
+docker build -t circleup/expense-service:local .
 ```
 
 **Verify non-root user configured in image:**
 ```powershell
-docker image inspect circleup/expense-service:phase5 --format "User={{.Config.User}} ExposedPorts={{.Config.ExposedPorts}}"
+docker image inspect circleup/expense-service:local --format "User={{.Config.User}} ExposedPorts={{.Config.ExposedPorts}}"
 ```
 
 **Run standalone container against host PostgreSQL (Kafka publisher disabled):**
@@ -153,19 +158,24 @@ Option A — using a local `.env` file copied from [.env.example](.env.example) 
 ```powershell
 docker run -d --name expense-service -p 8081:8081 `
   --env-file .env `
-  circleup/expense-service:phase5
+  circleup/expense-service:local
 ```
 
 Option B — passing variables explicitly from PowerShell without creating `.env`:
 ```powershell
 $env:DB_PASSWORD = "<your-postgres-password>"
 docker run -d --name expense-service -p 8081:8081 `
+  -e SERVER_PORT=8081 `
   -e DB_URL=jdbc:postgresql://host.docker.internal:5432/expense_db `
   -e DB_USERNAME=postgres `
   -e DB_PASSWORD `
+  -e JWT_PUBLIC_KEY_LOCATION=file:/app/keys/jwt-public.pem `
+  -v "${PWD}\..\infra\keys\dev-jwt-public.pem:/app/keys/jwt-public.pem:ro" `
   -e OUTBOX_PUBLISHER_ENABLED=false `
-  circleup/expense-service:phase5
+  circleup/expense-service:local
 ```
+
+> **JWT Note:** Without `JWT_ISSUER_URI`, `JWT_JWK_SET_URI`, or `JWT_PUBLIC_KEY_LOCATION`, Expense Service starts and fails closed with `401 Unauthorized` on protected endpoints while health probes remain `200 OK`.
 
 > **Windows host port note:** If host port `8081` is reserved by Windows Hyper-V/WinNAT (socket bind error), map an available host port such as `-p 18081:8081`. The container continues listening internally on `8081`.
 
@@ -526,3 +536,14 @@ Migrations reside in `src/main/resources/db/migration/`:
 4. **Ownership-Protected Completion (`markPublished` / `markFailed`):** Updates `published_at` or `retry_count` only if the row's current `claim_token` still matches and `published_at IS NULL`.
 5. **Linear Backoff & Exhaustion Retention:** On failure, increments `retry_count` and sets `next_attempt_at = now + (backoffSeconds * nextRetries)` until `retry_count >= maxRetries`. Exhausted events are logged at `ERROR` and retained in `outbox_events` (never deleted).
 6. **At-Least-Once Delivery:** Downstream consumers (such as Notification Service) must deduplicate by `eventId`.
+
+---
+
+## 12. Internal Moderation gRPC Server (`ExpenseModerationApi`)
+
+- **Proto Contract:** `src/main/proto/expense_moderation_v1.proto` (`circleup.expense.moderation.v1.ExpenseModerationApi`)
+- **Internal Port:** `9091` (`EXPENSE_GRPC_PORT`), enabled via `EXPENSE_GRPC_ENABLED=true` (internal Docker network only; never exposed on APISIX).
+- **RPCs:**
+  - `GetExpenseModerationView`: returns sanitized expense metadata, effective adjusted amount, adjustment count, and participant shares (`ROLE_ADMIN` / `ROLE_MODERATOR`).
+  - `ApplyExpenseModerationAction`: performs idempotent soft cancellation (`CANCEL_EXPENSE` -> `CANCELLED`, `EXPENSE_CANCELLED` outbox event, audit log) keyed by `operation_id`; `HARD_DELETE_EXPENSE` is strictly rejected (`PERMISSION_DENIED`) to preserve financial auditability.
+- **Security & Internal Service Auth:** Enforces RS256 Bearer `JwtDecoder` validation, `ROLE_ADMIN`/`ROLE_MODERATOR`, and optional `X-Caller-Service` + constant-time `X-Internal-Service-Token` (`GRPC_INTERNAL_SHARED_SECRET`).

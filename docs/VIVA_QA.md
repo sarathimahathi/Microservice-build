@@ -47,15 +47,21 @@ Streaming multi-megabyte uploads through APISIX and Spring Boot would exhaust ga
 ### 9. Why integrate ClamAV, and how does scanning run without blocking users?
 User-uploaded images can hide malware payloads or corrupt headers. Media Service separates upload from exposure: after upload completion (`UPLOADED`), `MediaProcessingWorker` streams the object from MinIO over TCP to ClamAV (`clamav:3310`) using chunked **`zINSTREAM`**. Only `CLEAN` files proceed to Thumbnailator (`SMALL`/`MEDIUM`/`LARGE`) and become `READY` in the gallery; `INFECTED` or corrupt files are quarantined/deleted, quota is released, and `MEDIA_REJECTED` is published.
 
-### 10. How does asynchronous moderation enforcement work across Admin and Media services?
-When a moderator approves a `MEDIA` report with `CONTENT_REMOVAL_REQUESTED`, Admin Service writes `ADMIN_ENFORCEMENT_REQUESTED` to `admin_db.outbox_events` and publishes it to `circleup.admin.enforcement.v1`. `AdminEnforcementKafkaListener` in Media Service validates the schema (`schemaVersion = 1`), records an idempotency receipt in `processed_moderation_events` (using `Propagation.REQUIRES_NEW` conflict recovery on duplicate constraints), sets asset status to terminal `MODERATED_REMOVED`, clears album items/covers, releases group quota, enqueues `MEDIA_DELETED`, and deletes original/thumbnail objects from MinIO **after** transaction commit.
+### 10. How does cross-service moderation enforcement work across Admin, Expense, and Media services?
+CircleUp supports both synchronous internal **gRPC** enforcement (enabled in Compose via `ADMIN_GRPC_ENFORCEMENT_ENABLED=true`) and legacy Kafka outbox enforcement:
+- **Target Inspection (`target-view`):** Moderators inspect reported expenses or images via `ExpenseModerationApi.GetExpenseModerationView` (`expense-service:9091`) and `MediaModerationApi.GetMediaModerationView` (`media-service:9095`) with RS256 Bearer JWT propagation and zero raw photo bytes.
+- **Synchronous Command Execution:** When `APPROVE` + `CONTENT_REMOVAL_REQUESTED` is recorded, Admin persists TX1 (`Report=APPROVED`, `ModerationAction`, `ModerationEnforcementExecution=PENDING`), invokes `ApplyExpenseModerationAction` (soft cancellation `CANCEL_EXPENSE` only; `HARD_DELETE_EXPENSE` rejected) or `ApplyMediaModerationAction` (delegating to `ModerationEnforcementService` with idempotent `processed_moderation_events` receipts + post-commit MinIO deletion) with bounded transient retries (`UNAVAILABLE`, `DEADLINE_EXCEEDED`), and persists TX2 (`SUCCEEDED`, `FAILED_RETRYABLE` with HTTP `503` + `/enforcement/retry`, or `FAILED_TERMINAL` with HTTP `502`).
+- **Kafka Coexistence:** In gRPC mode, Admin suppresses duplicate `ADMIN_ENFORCEMENT_REQUESTED` commands (emitting only informational `ADMIN_MODERATION_DECISION_RECORDED`), while Expense (`EXPENSE_CANCELLED`) and Media (`MEDIA_DELETED`) still publish domain lifecycle events to Kafka.
+
+### 17. Why was Redis evaluated as optional and intentionally omitted?
+Every critical concurrency, idempotency, and quota invariant already relies on ACID PostgreSQL primitives (`pg_advisory_xact_lock`, `SELECT ... FOR UPDATE`, transactional `outbox_events`, `idempotency_keys` uniqueness, and `CHECK (used_bytes + reserved_bytes <= quota_limit_bytes)`). Adding Redis for Group permission caching without Group revocation events risks stale authorization, while edge rate limiting belongs on APISIX (`limit-req`/`limit-count`) rather than application business logic. Therefore, Redis adds operational complexity without concrete benefit at current scale.
 
 ### 11. How is JWT validated?
 Every backend microservice acts as a stateless Spring Security **OAuth2 Resource Server** configured with the RSA public key (`infra/keys/dev-jwt-public.pem`). Each service independently verifies:
 - RS256 cryptographic signature
 - Expiration (`exp`) and not-before (`nbf`) timestamps
 - Non-blank subject (`sub`)
-- Expected issuer (`JWT_EXPECTED_ISSUER`) and audience (`JWT_EXPECTED_AUDIENCE`)
+- Expected issuer (`JWT_EXPECTED_ISSUER`) and audience (`JWT_EXPECTED_AUDIENCE`) when configured (left blank by default in local `.env` so `dev-auth-issuer` omits `iss`/`aud`, and strictly enforced when populated)
 - Role claims mapped to `ROLE_*` authorities.
 Unconfigured decoders fail closed (`401`) on requests rather than permitting anonymous traffic.
 

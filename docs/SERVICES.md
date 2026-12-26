@@ -13,9 +13,9 @@ Each backend microservice owns its database, enforces fail-closed authentication
 - Enforce idempotent financial mutations (`Idempotency-Key`) and publish domain events via transactional outbox.
 
 ### Port, Configuration & Dependencies
-- **Port:** `8081` (`SERVER_PORT`)
+- **Port:** `8081` HTTP (`SERVER_PORT`); `9091` internal gRPC (`EXPENSE_GRPC_PORT`, Docker network only)
 - **Database:** PostgreSQL `expense_db` (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`)
-- **Optional Runtime Dependencies:** Apache Kafka (`OUTBOX_PUBLISHER_ENABLED=true` -> topics `circleup.expense.events.v1`, `circleup.settlement.events.v1`); Group Service REST endpoint (`GROUP_SERVICE_ENABLED=true` -> fails closed with `503` when disabled/unconfigured).
+- **Optional Runtime Dependencies:** Apache Kafka (`OUTBOX_PUBLISHER_ENABLED=true` -> topics `circleup.expense.events.v1`, `circleup.settlement.events.v1`); Group Service REST endpoint (`GROUP_SERVICE_ENABLED=true` -> fails closed with `503` when disabled/unconfigured); internal `ExpenseModerationApi` gRPC server (`EXPENSE_GRPC_ENABLED=true`).
 
 ### Database Schema & Flyway Migrations
 Managed via `expense-service/src/main/resources/db/migration` (`ddl-auto=validate`):
@@ -60,7 +60,7 @@ docker rm -f exp-pg
 - Consume `ADMIN_ENFORCEMENT_REQUESTED` Kafka events for durable idempotent moderation takedowns.
 
 ### Port, Configuration & Dependencies
-- **Port:** `8082` (`SERVER_PORT`)
+- **Port:** `8082` HTTP (`SERVER_PORT`); `9095` internal gRPC (`MEDIA_GRPC_PORT`, Docker network only)
 - **Database:** PostgreSQL `media_db` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`)
 - **Infra Dependencies:** MinIO (`MINIO_ENDPOINT`, `MINIO_PUBLIC_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET=circleup-media`), ClamAV (`CLAMAV_HOST`, `CLAMAV_PORT=3310`), Group Service (`GROUP_SERVICE_AUTHZ_ENABLED`), Kafka (`KAFKA_BOOTSTRAP_SERVERS`, `MEDIA_OUTBOX_PUBLISHER_ENABLED`, `MEDIA_MODERATION_CONSUMER_ENABLED`).
 
@@ -101,19 +101,20 @@ docker rm -f med-pg med-minio
 ### Port, Configuration & Dependencies
 - **Port:** `8083` (`SERVER_PORT`)
 - **Database:** PostgreSQL `admin_db` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`)
-- **Dependencies:** Runs completely standalone against `admin_db`; optional Kafka (`ADMIN_OUTBOX_PUBLISHER_ENABLED=true` -> `circleup.admin.enforcement.v1`). **Does not require Group Service.**
+- **Dependencies:** Runs completely standalone against `admin_db`; optional Kafka (`ADMIN_OUTBOX_PUBLISHER_ENABLED=true` -> `circleup.admin.enforcement.v1`) and synchronous internal gRPC enforcement clients (`ADMIN_GRPC_ENFORCEMENT_ENABLED=true` targeting `expense-service:9091` and `media-service:9095`). **Does not require Group Service.**
 
 ### Database Schema & Flyway Migrations
 Managed via `admin-service/src/main/resources/db/migration`:
 - `V1__init_admin_schema.sql`: `reports` (`uq_reports_active_reporter_target` partial unique index while `PENDING`/`UNDER_REVIEW`, `@Version`), `moderation_actions`, `admin_audit_logs`
 - `V2__add_admin_outbox.sql`: `outbox_events` (`claim_token`, `locked_until`, retry backoff)
+- `V3__add_moderation_enforcement_executions.sql`: `moderation_enforcement_executions` (`operation_id`, `transport`, `status`, `target_outcome`, `attempt_count`, error diagnostics)
 
 ### Lifecycle, Decisions, Concurrency, Audit & RBAC
 - **Report Lifecycle (`ReportStateMachine`):**
   - `PENDING -> UNDER_REVIEW | APPROVED | DISMISSED`
   - `UNDER_REVIEW -> APPROVED | DISMISSED | PENDING`
   - `APPROVED` and `DISMISSED` are terminal.
-- **Decisions & Enforcement:** `APPROVE` with `CONTENT_REMOVAL_REQUESTED` on `MEDIA` atomically updates `reports`, inserts `moderation_actions`, writes `admin_audit_logs`, and inserts `ADMIN_ENFORCEMENT_REQUESTED` into `outbox_events`. `DISMISS` forces `enforcementInstruction = NONE`.
+- **Decisions & Synchronous gRPC / Outbox Enforcement:** When `ADMIN_GRPC_ENFORCEMENT_ENABLED=true`, `APPROVE` with `CONTENT_REMOVAL_REQUESTED` on `EXPENSE` or `MEDIA` persists the report decision and `PENDING` execution first (TX1), invokes `ExpenseModerationApi` / `MediaModerationApi` over gRPC with bounded transient retries, and updates `moderation_enforcement_executions` in TX2 (`SUCCEEDED`, `FAILED_RETRYABLE` returning HTTP `503`, or `FAILED_TERMINAL` returning HTTP `502`) without emitting duplicate `ADMIN_ENFORCEMENT_REQUESTED` commands to Kafka. When gRPC mode is disabled, legacy Kafka `ADMIN_ENFORCEMENT_REQUESTED` outbox publishing remains supported for `MEDIA`. `DISMISS` forces `enforcementInstruction = NONE`.
 - **Optimistic Concurrency:** Passing a stale `expectedVersion` or encountering a concurrent `ObjectOptimisticLockingFailureException` rejects cleanly with `409 CONCURRENT_MODIFICATION`.
 - **Self-Moderation Restriction:** Moderators/admins are blocked (`403 SELF_MODERATION_NOT_ALLOWED`) if their JWT `sub` matches `reporterUserId` or `targetOwnerId`.
 - **Immutable Audit Logs:** `AdminAuditLog` is marked `@Immutable` and exposed via append-only service writes + read-only `GET /api/v1/admin/audit-logs` (`ROLE_ADMIN` only; `ROLE_MODERATOR` receives `403`).

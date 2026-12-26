@@ -57,7 +57,8 @@ if (-not (Test-Path 'frontend\.env')) { Copy-Item 'frontend\.env.example' 'front
 | MinIO | `MINIO_API_PORT`, `MINIO_CONSOLE_PORT`, `MINIO_ENDPOINT`, `MINIO_PUBLIC_ENDPOINT`, `MINIO_BUCKET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Private object storage endpoints (`http://minio:9000` internal, `http://localhost:9000` browser presigned URLs) and credentials. |
 | ClamAV | `CLAMAV_PORT` | TCP `zINSTREAM` malware daemon port (`3310`). |
 | Kafka & Outbox | `KAFKA_PORT`, `KAFKA_BOOTSTRAP_SERVERS`, `OUTBOX_PUBLISHER_ENABLED`, `MEDIA_OUTBOX_PUBLISHER_ENABLED`, `MEDIA_MODERATION_CONSUMER_ENABLED`, `ADMIN_OUTBOX_PUBLISHER_ENABLED` | Kafka broker (`kafka:9092` internal, `9094` external) and feature flags (set `true` in `.env` for live event workflows). |
-| Security & OpenAPI | `JWT_EXPECTED_ISSUER`, `JWT_EXPECTED_AUDIENCE`, `SECURITY_PERMIT_SWAGGER`, `OPENAPI_PUBLIC_ACCESS` | Shared RS256 validation settings (`circleup-dev-auth`, `circleup-api`) and fail-closed Swagger toggles (`false`). |
+| Security & OpenAPI | `JWT_EXPECTED_ISSUER`, `JWT_EXPECTED_AUDIENCE`, `SECURITY_PERMIT_SWAGGER`, `OPENAPI_PUBLIC_ACCESS` | Optional RS256 `iss`/`aud` validation (blank by default in `.env` so `dev-auth-issuer` omits `iss`/`aud`; enforced when set) and fail-closed Swagger toggles (`false`). |
+| Internal gRPC | `EXPENSE_GRPC_ENABLED`, `EXPENSE_GRPC_PORT`, `MEDIA_GRPC_ENABLED`, `MEDIA_GRPC_PORT`, `ADMIN_GRPC_ENFORCEMENT_ENABLED`, `GRPC_INTERNAL_SHARED_SECRET` | Internal Docker-network gRPC moderation (`:9091` / `:9095`, never exposed via APISIX) and shared service secret. |
 | APISIX & Group Client | `APISIX_GATEWAY_PORT`, `GROUP_SERVICE_ENABLED`, `GROUP_SERVICE_AUTHZ_ENABLED`, `GROUP_SERVICE_AUTHZ_CONTRACT_VERIFIED` | Gateway host port (`9088`) and base fail-closed flags (overridden to `true` by `compose.dev-mocks.yaml`). |
 
 > **Frontend (`frontend/.env`):** Requires only `VITE_API_BASE_URL=http://localhost:9088`. No secrets or tokens live in frontend configuration.

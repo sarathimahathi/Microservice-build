@@ -234,6 +234,54 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(EnforcementTargetUnavailableException.class)
+    public ResponseEntity<ApiErrorResponse> handleEnforcementTargetUnavailable(
+            EnforcementTargetUnavailableException ex,
+            HttpServletRequest request
+    ) {
+        Map<String, String> details = new LinkedHashMap<>();
+        if (ex.getReportId() != null) {
+            details.put("reportId", ex.getReportId().toString());
+        }
+        if (ex.getOperationId() != null) {
+            details.put("operationId", ex.getOperationId().toString());
+        }
+        if (ex.getErrorCode() != null) {
+            details.put("upstreamErrorCode", ex.getErrorCode());
+        }
+        return build(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "ENFORCEMENT_TARGET_UNAVAILABLE",
+                ex.getMessage(),
+                request,
+                details.isEmpty() ? null : details
+        );
+    }
+
+    @ExceptionHandler(EnforcementExecutionFailedException.class)
+    public ResponseEntity<ApiErrorResponse> handleEnforcementExecutionFailed(
+            EnforcementExecutionFailedException ex,
+            HttpServletRequest request
+    ) {
+        Map<String, String> details = new LinkedHashMap<>();
+        if (ex.getReportId() != null) {
+            details.put("reportId", ex.getReportId().toString());
+        }
+        if (ex.getOperationId() != null) {
+            details.put("operationId", ex.getOperationId().toString());
+        }
+        if (ex.getErrorCode() != null) {
+            details.put("upstreamErrorCode", ex.getErrorCode());
+        }
+        return build(
+                HttpStatus.BAD_GATEWAY,
+                "ENFORCEMENT_EXECUTION_FAILED",
+                ex.getMessage(),
+                request,
+                details.isEmpty() ? null : details
+        );
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleUnexpected(
             Exception ex,
