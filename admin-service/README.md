@@ -1,6 +1,6 @@
 # CircleUp Admin & Moderation Service
 
-Spring Boot 4.2.1 (Java 21) microservice responsible for **moderation report intake, priority-ordered moderator queues, lifecycle transitions, approve/dismiss moderation decisions, self-moderation protection, immutable audit logging (`AdminAuditLog`), and transactional `ADMIN_ENFORCEMENT_REQUESTED` Kafka outbox publishing**.
+Spring Boot 4.2.1 (Java 21) microservice responsible for **moderation report intake, priority-ordered moderator queues, lifecycle transitions, approve/dismiss moderation decisions, self-moderation protection, immutable audit logging (`AdminAuditLog`), synchronous internal gRPC moderation enforcement, and transactional outbox Kafka publishing (`ADMIN_ENFORCEMENT_REQUESTED` / `ADMIN_MODERATION_DECISION_RECORDED`)**.
 
 For full endpoint request/response schemas and integration details, see [API_SPECIFICATION.md](API_SPECIFICATION.md) and [ADMIN_SERVICE_INTEGRATION_READINESS.md](ADMIN_SERVICE_INTEGRATION_READINESS.md).
 
@@ -31,7 +31,7 @@ docker image inspect circleup/admin-service:local --format "User={{.Config.User}
 ```
 
 ### Run Standalone Container
-Admin Service connects to PostgreSQL (`admin_db`, running Flyway `V1`–`V2`) and **requires at least one JWT verification configuration** (`JWT_PUBLIC_KEY_LOCATION`, `JWT_ISSUER_URI`, or `JWT_JWK_SET_URI`) at startup.
+Admin Service connects to PostgreSQL (`admin_db`, running Flyway `V1`–`V3`) and **requires at least one JWT verification configuration** (`JWT_PUBLIC_KEY_LOCATION`, `JWT_ISSUER_URI`, or `JWT_JWK_SET_URI`) at startup.
 
 Option A — using a local `.env` copied from [.env.example](.env.example):
 ```powershell
@@ -69,7 +69,7 @@ docker run -d --name admin-service -p 8083:8083 `
 | `SERVER_PORT` | `8083` | No | HTTP listening port. |
 | `DB_HOST` | `localhost` | No | PostgreSQL host (`postgres` in Compose). |
 | `DB_PORT` | `5432` | No | PostgreSQL port. |
-| `DB_NAME` | `admin_db` | No | Owned PostgreSQL database (`V1`–`V2` Flyway migrations). |
+| `DB_NAME` | `admin_db` | No | Owned PostgreSQL database (`V1`–`V3` Flyway migrations). |
 | `DB_USERNAME` | *(empty)* | **Yes** | PostgreSQL username. |
 | `DB_PASSWORD` | *(empty)* | **Yes** | PostgreSQL password. |
 | `JWT_ISSUER_URI` / `JWT_JWK_SET_URI` / `JWT_PUBLIC_KEY_LOCATION` | *(empty)* | **Yes (any 1)** | Fail-closed OAuth2 Resource Server verification source (`InvalidSecurityConfigurationException` on startup if all are blank). |
@@ -81,8 +81,8 @@ docker run -d --name admin-service -p 8083:8083 `
 | `OPENAPI_ENABLED` / `SWAGGER_UI_ENABLED` | `true` / `true` | No | Enables OpenAPI spec & Swagger UI generation. |
 | `OPENAPI_PUBLIC_ACCESS` | `false` | No | When `false`, `/v3/api-docs` and `/swagger-ui/**` require `ROLE_ADMIN` or `ROLE_MODERATOR`. |
 | `KAFKA_BOOTSTRAP_SERVERS` | *(empty)* | Conditional | Kafka broker (`kafka:9092` in Compose) when outbox publisher enabled. |
-| `ADMIN_OUTBOX_PUBLISHER_ENABLED` | `false` | No | Enables publishing `ADMIN_ENFORCEMENT_REQUESTED` outbox rows. |
-| `ADMIN_OUTBOX_PUBLISHER_TOPIC` | *(empty)* | Conditional | Target Kafka topic (`circleup.admin.enforcement.v1`). |
+| `ADMIN_OUTBOX_PUBLISHER_ENABLED` | `false` | No | Enables publishing outbox events (`ADMIN_ENFORCEMENT_REQUESTED` when gRPC enforcement is disabled; `ADMIN_MODERATION_DECISION_RECORDED` when gRPC enforcement is enabled). |
+| `ADMIN_OUTBOX_PUBLISHER_TOPIC` | *(empty)* | Conditional | Target Kafka topic (`circleup.admin.enforcement.v1`) for enforcement/decision outbox events. |
 
 ---
 

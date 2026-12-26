@@ -16,10 +16,12 @@ For cross-service integration requirements (Group Service, Identity Service, Apa
 | Request validation & JSON error handling | Implemented & locally verified | Jakarta Bean Validation + service checks + `GlobalExceptionHandler` (`400`, `404`, `409`, `500` without SQL/stack-trace exposure). |
 | DB-backed `Idempotency-Key` | Implemented & locally verified | Required on expense creation and settlement recording; scoped as `<OPERATION>:<normalizedGroupId>` with `pg_advisory_xact_lock` + unique constraint. |
 | Audit log & Transactional Outbox recording | Implemented & locally verified | Written atomically in the same `@Transactional` database transaction as business state. |
-| Kafka outbox publisher (`Spring Kafka`) | Implemented; live external broker unverified | Verified in automated tests with `@EmbeddedKafka`. Disabled by default (`OUTBOX_PUBLISHER_ENABLED=false`). Live external broker & downstream consumers not yet verified. |
+| Kafka outbox publisher (`Spring Kafka`) | Implemented & locally verified; downstream consumers pending | Verified in `@EmbeddedKafka` (`KafkaOutboxPublishingIntegrationTest`) and live local Docker Compose (`apache/kafka:4.0.0`) publishing `circleup.expense.events.v1` and `circleup.settlement.events.v1`. Disabled by default (`OUTBOX_PUBLISHER_ENABLED=false`). External team broker & downstream consumers remain pending. |
+| Internal moderation gRPC server (`ExpenseModerationApi`) | Implemented & locally verified | Internal Netty gRPC server on port `9091` (`EXPENSE_GRPC_ENABLED=false` by default; `true` in local integration) enforcing RS256 JWT + `ROLE_ADMIN`/`ROLE_MODERATOR` RBAC and idempotent soft cancellation (`ExpenseModerationGrpcIntegrationTest` and live Docker Compose). |
 | Swagger/OpenAPI & Actuator health probes | Implemented & locally verified | Verified via `OpenApiAndActuatorIntegrationTest` and live Docker container (`/v3/api-docs`, `/swagger-ui.html`, `/actuator/health/liveness`, `/actuator/health/readiness`). |
 | Multi-stage Dockerfile & non-root runtime | Implemented & locally verified | Built `circleup/expense-service:local` (`appuser`) and verified live against PostgreSQL (`compose.yaml` & standalone container). |
-| Group Service / Identity Service / API Gateway integration | Pending | External contracts not yet confirmed or wired. See [INTEGRATION_READINESS.md](docs/INTEGRATION_READINESS.md). |
+| Local APISIX Gateway & dev mock integration | Implemented & locally verified | Routed through Apache APISIX (`http://localhost:9088`) using mounted RSA dev public key and `compose.dev-mocks.yaml` (`mock-group-service`). |
+| Real Group Service & Identity Service integration | Pending (fail-closed by default) | Production contracts fail closed until real external URLs/JWKS are configured (`GROUP_SERVICE_ENABLED=false` in base `compose.yaml`). See [INTEGRATION_READINESS.md](docs/INTEGRATION_READINESS.md). |
 
 ---
 
@@ -97,8 +99,16 @@ A template with safe placeholder values is provided in [.env.example](.env.examp
 | `IDEMPOTENCY_RETENTION_HOURS` | `168` | No | Minimum retention window in hours (`>= 1`) before idempotency records expire. |
 | `IDEMPOTENCY_CLEANUP_DELAY_MS` | `3600000` | No | Delay in ms between scheduled idempotency cleanup runs. |
 | `SWAGGER_ENABLED` | `true` | No | Enables/disables `/v3/api-docs` and `/swagger-ui.html`. |
-| `ACTUATOR_ENDPOINTS` | `health,info` | No | Exposed Actuator web endpoints. |
+| `ACTUATOR_ENDPOINTS` | `health` | No | Exposed Actuator web endpoints. |
 | `ACTUATOR_HEALTH_DETAILS` | `never` | No | Controls component detail visibility in `/actuator/health/**` (`never`, `when_authorized`, `always`). |
+| `JWT_ISSUER_URI` / `JWT_JWK_SET_URI` / `JWT_PUBLIC_KEY_LOCATION` | *(empty)* | Conditional | OAuth2 Resource Server JWT verification source; fails closed with `401 Unauthorized` when all are empty. |
+| `JWT_EXPECTED_ISSUER` | *(empty)* | No | Optional expected `iss` claim enforced across all configured JWT decoder modes. |
+| `JWT_EXPECTED_AUDIENCE` | *(empty)* | No | Optional expected `aud` claim enforced across all configured JWT decoder modes. |
+| `EXPENSE_GRPC_ENABLED` | `false` | No | Enables the internal `ExpenseModerationApi` gRPC server (`true` / `false`). |
+| `EXPENSE_GRPC_PORT` | `9091` | No | Internal Netty gRPC server listening port (`ExpenseGrpcServerLifecycle`). |
+| `JWT_ROLES_CLAIM` / `JWT_ROLE_PREFIX` | `roles` / `ROLE_` | No | Role claim name and authority prefix checked by `ExpenseGrpcAuthInterceptor`. |
+| `GRPC_INTERNAL_SHARED_SECRET` | *(empty)* | No | Optional internal shared secret (`X-Internal-Service-Token`) checked on gRPC calls when set. |
+| `EXPENSE_GRPC_EXPECTED_CALLER` | `admin-service` | No | Expected `X-Caller-Service` metadata value when `GRPC_INTERNAL_SHARED_SECRET` is configured. |
 
 ---
 
@@ -480,7 +490,7 @@ Migrations reside in `src/main/resources/db/migration/`:
 
 ## 11. Kafka Event & Transactional Outbox Documentation
 
-> **Verification scope:** Transactional outbox persistence, batch claiming with lease + `claim_token`, broker acknowledgment handling, retry backoff, and 8-field envelope publishing are implemented in code and verified with `@EmbeddedKafka` in `KafkaOutboxPublishingIntegrationTest`. Live publishing against an external team Kafka broker and downstream consumers remain unverified until team integration.
+> **Verification scope:** Transactional outbox persistence, batch claiming with lease + `claim_token`, broker acknowledgment handling, retry backoff, and 8-field envelope publishing are verified in `@EmbeddedKafka` (`KafkaOutboxPublishingIntegrationTest`) and against the local Docker Compose Kafka broker (`apache/kafka:4.0.0`). External team Kafka brokers and downstream consumers remain pending until team integration.
 
 ### Topics & Event Types
 

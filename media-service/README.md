@@ -95,6 +95,8 @@ docker run -d --name media-service -p 8082:8082 `
 | `JWT_ROLES_CLAIM` / `JWT_ROLE_PREFIX` | `roles` / `ROLE_` | No | Role claim mapping for Actuator/Admin authorities. |
 | `OPENAPI_PUBLIC_ACCESS` | `false` | No | Keeps `/v3/api-docs` and `/swagger-ui/**` authenticated by default. |
 | `GROUP_SERVICE_AUTHZ_ENABLED` / `GROUP_SERVICE_AUTHZ_CONTRACT_VERIFIED` | `false` / `false` | Conditional | Group Service authorization flags (overridden in `compose.dev-mocks.yaml`). |
+| `MEDIA_GRPC_ENABLED` | `false` | No | Enables the internal `MediaModerationApi` gRPC server (`true` / `false`). |
+| `MEDIA_GRPC_PORT` | `9095` | No | Internal Netty gRPC server listening port (`MediaGrpcServerLifecycle`). |
 
 ---
 

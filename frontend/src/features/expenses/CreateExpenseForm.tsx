@@ -1,7 +1,6 @@
 import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
-import { useToast } from '@/components/ui/ToastContext';
 import {
   computeLiveSplitPreview,
   formatCurrencyAmount,
@@ -103,7 +102,6 @@ export function CreateExpenseForm({
   const formHeadingId = useId();
   const memberDatalistId = useId();
   const { activeGroupDetails } = useGroupWorkspace();
-  const { pushToast } = useToast();
 
   const groupMembers = useMemo(
     () => (activeGroupDetails?.id === groupId ? activeGroupDetails.members : []),
@@ -274,7 +272,6 @@ export function CreateExpenseForm({
       setFormState(createInitialFormState(defaultPayerUserId));
       const msg = `"${outcome.result.description}" (${formatCurrencyAmount(outcome.result.amountMinor, outcome.result.currency)}) created.`;
       setSuccessMessage(msg);
-      pushToast({ tone: 'success', title: 'Expense Recorded', message: msg });
       onCreated(outcome.result);
     } catch (error) {
       const described = describeApiError(error);
