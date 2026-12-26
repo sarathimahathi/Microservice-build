@@ -61,7 +61,7 @@ test("long press deletion in private and group chats", async ({ browser }) => {
   }
   const own = bubble(a, "Private deletion");
   let deletes = 0;
-  a.page.on("request", r => {
+  a.page.on("request", (r) => {
     if (r.method() === "DELETE" && r.url().includes("/api/chat/")) deletes++;
   });
   await own.hover();
@@ -88,7 +88,7 @@ test("long press deletion in private and group chats", async ({ browser }) => {
   await option(a, "Cancel").tap();
   await expect(own).toBeVisible();
   expect(deletes).toBe(0);
-  expect((await history(a,direct.id))[0].body === original.body).toBe(true);
+  expect((await history(a, direct.id))[0].body === original.body).toBe(true);
   await a.page.setViewportSize({ width: 1280, height: 720 });
   await bubble(b, "Private deletion").click({ button: "right" });
   await expect(option(b, "Delete for everyone")).toBeDisabled();
