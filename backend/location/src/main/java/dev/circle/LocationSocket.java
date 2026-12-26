@@ -36,7 +36,8 @@ public class LocationSocket extends TextWebSocketHandler implements WebSocketCon
             .setHandshakeHandler(new org.springframework.web.socket.server.support.DefaultHandshakeHandler() {{
                 setSupportedProtocols("circle");
             }})
-            .setAllowedOrigins("http://localhost:5173","http://localhost:9080");
+            .setAllowedOrigins(System.getenv().getOrDefault("WEB_ORIGINS",
+                "http://localhost:5173,http://localhost:9080").split(","));
     }
 
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,

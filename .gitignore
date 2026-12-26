@@ -11,3 +11,7 @@ backups/
 mobile/android/app/debug.keystore
 playwright-report/
 .idea/
+deploy/generated/
+*.jks
+*.p12
+*.keystore

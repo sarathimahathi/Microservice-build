@@ -3,6 +3,21 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+def production = project.hasProperty("circleProduction")
+def chatOrigin = production ? System.getenv("EXPO_PUBLIC_APP_ORIGIN") : "http://localhost:5173"
+def workerAssets = layout.buildDirectory.dir("generated/circle-outbox")
+def bundleOutbox = tasks.register("bundleCircleOutbox", Exec) {
+    workingDir rootProject.file("../../frontend")
+    inputs.files(fileTree(rootProject.file("../../frontend/src")) { include "**/*.ts" })
+    inputs.files(rootProject.file("../../frontend/build-android-outbox.mjs"), rootProject.file("../../frontend/vite.config.js"), rootProject.file("../../frontend/package-lock.json"))
+    outputs.dir(workerAssets)
+    commandLine "node", "build-android-outbox.mjs", workerAssets.get().asFile.absolutePath
+}
+tasks.named("preBuild").configure { dependsOn(bundleOutbox) }
+if (production && (!System.getenv("CIRCLE_KEYSTORE") || !System.getenv("CIRCLE_KEY_PASSWORD") ||
+        !(System.getenv("EXPO_PUBLIC_APP_ORIGIN") ==~ /https:\/\/[a-z0-9.-]+\.[a-z]{2,}/))) {
+    throw new GradleException("Production requires an HTTPS origin and release signing credentials.")
+}
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -88,16 +103,29 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace 'dev.circle.local'
+    sourceSets.main.assets.srcDir(workerAssets)
     defaultConfig {
-        applicationId 'dev.circle.local'
+        buildConfigField "String", "CIRCLE_ORIGIN", "\"$chatOrigin\""
+        // Localhost has no public asset-link association.
+        resValue "string", "asset_statements", production ?
+            "[{\\\"include\\\":\\\"${chatOrigin}/.well-known/assetlinks.json\\\"}]" : "[]"
+        applicationId = production ? 'dev.circle.groups' : 'dev.circle.local'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        versionCode = (project.findProperty('circleVersionCode') ?: '1').toInteger()
         versionName "1.0.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
     signingConfigs {
+        if (production) {
+            circleRelease {
+                storeFile file(System.getenv("CIRCLE_KEYSTORE"))
+                storePassword System.getenv("CIRCLE_KEY_PASSWORD")
+                keyAlias 'circleup'
+                keyPassword System.getenv("CIRCLE_KEY_PASSWORD")
+            }
+        }
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
@@ -110,9 +138,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig = production ? signingConfigs.circleRelease : signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -153,6 +179,9 @@ android {
 }
 
 dependencies {
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 

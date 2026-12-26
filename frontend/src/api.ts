@@ -11,6 +11,7 @@ export type Rules = {
 };
 export type Member = { uid: string; name: string };
 export type Group = {
+  direct?: boolean;
   id: string;
   name: string;
   owner: string;
@@ -19,13 +20,14 @@ export type Group = {
   rules?: Rules;
 };
 export const me = { uid: "me", name: "You" };
-const auth = new Keycloak({
-  url: "http://localhost:8180",
+let auth: Keycloak;
+export async function login() {
+  auth = new Keycloak({
+  url:
+    location.protocol === "https:" ? location.origin : "http://localhost:8180",
   realm: "circle",
   clientId: "circle-web",
-});
-
-export async function login() {
+  });
   if (
     !(await auth.init({
       onLoad: "login-required",
@@ -50,9 +52,14 @@ export async function startBackground(group: string, until: number) {
   await auth.updateToken(30);
   nativeMessage({ type: "start", group, until, token: auth.token });
 }
-export function logout() {
+let stopDelivery: (()=>Promise<void>)|undefined;
+export function onLogout(stop:()=>Promise<void>) { stopDelivery=stop; }
+export async function logout() {
+  await stopDelivery?.();
   return auth.logout({ redirectUri: location.origin + "/" });
 }
+
+export class DeviceKeysPending extends Error {}
 
 export async function api<T>(
   path: string,
@@ -64,23 +71,39 @@ export async function api<T>(
     method,
     headers: {
       Authorization: "Bearer " + auth.token,
-      "Content-Type": "application/json",
+      ...(body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
     },
-    body: JSON.stringify(body),
+    body: body instanceof FormData ? body : JSON.stringify(body),
   });
+  if (response.status === 428 && path.endsWith("/claim"))
+    throw new DeviceKeysPending();
   if (!response.ok)
     throw Error(
       (
         {
           403: "Access denied or feature disabled",
-          409: "Group is full",
+          409: path==="chat/identity"?"Chat keys already exist. Reload to unlock.":"Group is full",
           428: "Registration required",
           404: "Invite not found",
           400: "Check your input",
+          413: "Files must be 8 MB or smaller",
+          415: "Unsupported file. Choose an image, MP4, audio file or PDF.",
         } as Record<number, string>
       )[response.status] || "Request failed (" + response.status + ")",
     );
   const text = await response.text();
   if (text) return JSON.parse(text);
   return undefined as T;
+}
+
+export async function attachment(path: string, signal: AbortSignal) {
+  await auth.updateToken(30);
+  const response = await fetch("/api/" + path, {
+    headers: { Authorization: "Bearer " + auth.token },
+    signal,
+  });
+  if (!response.ok) throw Error("Attachment unavailable");
+  return response.blob();
 }

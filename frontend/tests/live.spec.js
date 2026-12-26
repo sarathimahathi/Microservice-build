@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { signup, keySetup } from "./encrypted-user";
 
 async function login(page, name, path = "/") {
   page.on("pageerror", (error) => console.error(error.message));
@@ -17,7 +18,8 @@ test("owner and mobile-width member share a group", async ({
   page,
 }) => {
   const name = "Weekend plans " + Date.now().toString().slice(-5);
-  await login(page, "asha");
+  const owner = await signup(page);
+  await keySetup(page, owner);
   await page.locator('aside [title="New group"]').click();
   await page.getByPlaceholder("Group name").fill(name);
   await page.locator("section form button").click();
@@ -28,18 +30,25 @@ test("owner and mobile-width member share a group", async ({
   const member = await browser.newPage({
     viewport: { width: 390, height: 844 },
   });
-  await login(member, "ravi", invite);
+  const guest = await signup(member);
+  await member.goto(invite);
   await member.locator("section form button").click();
   await expect(member.locator("article strong")).toHaveText(name);
+  await keySetup(member, guest);
+  const message = "Hello from " + name;
+  await page.getByPlaceholder("Type a message").fill(message);
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(member.getByText(message, { exact: true })).toBeVisible();
   await member.context().setGeolocation({ latitude: 15.49, longitude: 73.82 });
   await member
     .context()
     .grantPermissions(["geolocation"], { origin: "http://localhost:5173" });
-  await member.getByText(/Live map/).click();
+  await member.getByRole("button", { name: "Attach", exact: true }).click();
+  await member.getByRole("button", { name: "Location", exact: true }).click();
   await member.getByText("15 min", { exact: true }).click();
   await expect(page.getByText("Live map (1)")).toBeVisible();
   await member.getByText("Stop sharing").last().click();
-  await expect(page.getByText("Live map (0)")).toBeVisible();
+  await expect(page.getByText("Live map (1)")).toHaveCount(0);
   await member.close();
 });
 
@@ -98,14 +107,25 @@ test("in-app invite, report, and scoped policy without restart", async ({
   await manager.getByLabel("Enable location sharing").uncheck();
   await manager.getByText("Save rules").click();
   await expect(manager.getByLabel("Enable location sharing")).not.toBeChecked();
-  await expect(manager.getByText("Rules saved")).toBeVisible()
+  await expect(manager.getByText("Rules saved")).toBeVisible();
   const row = manager.locator("form.line").filter({ hasText: name });
   await row.locator("input[name=scope]").fill(scope);
   await row.getByText("Update").click();
-  await expect(page.getByText(/Live map/)).toHaveCount(0, {
+  await page.getByRole("button", { name: "Attach", exact: true }).click();
+  await expect(
+    page.getByTitle("Location unavailable for this group"),
+  ).toBeVisible({
     timeout: 18000,
   });
   await expect(page.locator("article strong")).toHaveText(name);
   await ravi.close();
   await manager.close();
+});
+
+test("Vite IP address signs in through the registered localhost origin", async ({
+  page,
+}) => {
+  await login(page, "asha", "http://127.0.0.1:5173/?source=local");
+  expect(new URL(page.url()).origin).toBe("http://localhost:5173");
+  expect(new URL(page.url()).searchParams.get("source")).toBe("local");
 });
