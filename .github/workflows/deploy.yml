@@ -1,0 +1,47 @@
+name: Deploy to server
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: docker compose config --quiet && docker compose build groups location chat
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        env:
+          HOST: ${{ secrets.SERVER_HOST }}
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.SERVER_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$HOST" "$HOST_KEY" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key "ubuntu@$HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd ~/Microservice-build
+          git checkout main
+          git pull --ff-only
+          # the script prints the demo password; keep it out of the public Actions log
+          bash ~/setup-https.sh circleup-t3.duckdns.org </dev/null | grep -v 'Password'
+          curl -fsS --retry 30 --retry-delay 10 --retry-all-errors -o /dev/null https://circleup-t3.duckdns.org/realms/circle
+          REMOTE
