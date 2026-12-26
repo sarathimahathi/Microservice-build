@@ -302,16 +302,36 @@ class JwtAuthenticationIntegrationTest {
     }
 
     @Test
-    void mapsGroupDenialTimeoutUnavailableAndAllowsHealthAndOpenApiWithoutJwt() throws Exception {
+    void mapsGroupDenialTimeoutUnavailableAndRequiresJwtForOpenApiByDefault() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().is(not(401)))
                 .andExpect(status().is(not(403)));
         mockMvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        String badSignature = signJwt(UNTRUSTED_KEY_PAIR, TEST_ISSUER, List.of(TEST_AUDIENCE), "user-7",
+                Instant.now().plusSeconds(300));
+        mockMvc.perform(get("/v3/api-docs")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + badSignature))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/swagger-ui/index.html")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + badSignature))
+                .andExpect(status().isUnauthorized());
 
         String groupId = newTestGroup("jwt-authz");
         String token = signJwt(TRUSTED_KEY_PAIR, TEST_ISSUER, List.of(TEST_AUDIENCE), "user-7",
                 Instant.now().plusSeconds(300));
+
+        mockMvc.perform(get("/v3/api-docs")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/swagger-ui/index.html")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
 
         doThrow(new GroupAccessDeniedException("Not a member"))
                 .when(groupAuthorizationClient).verifyReadPermission(groupId, "user-7");

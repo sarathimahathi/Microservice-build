@@ -3,9 +3,9 @@ package com.circleup.media_service.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Optional contract-driven JWT validation settings for Media Service.
- * Issuer URI, JWK Set URI, and expected audience must come from environment configuration;
- * no identity provider URLs or signing keys are hardcoded.
+ * Contract-driven JWT validation and authority mapping settings for Media Service.
+ * Issuer URI, JWK Set URI, expected audience, and role claim mapping come from environment
+ * configuration; no identity provider URLs or signing keys are hardcoded.
  */
 @ConfigurationProperties(prefix = "media.security.jwt")
 public class MediaJwtProperties {
@@ -17,16 +17,39 @@ public class MediaJwtProperties {
     private String expectedIssuer = "";
 
     /**
-     * Optional expected JWT {@code aud} claim entry when required by the Identity contract.
+     * Preferred expected JWT {@code aud} claim entry configured via {@code JWT_EXPECTED_AUDIENCE}.
+     */
+    private String expectedAudience = "";
+
+    /**
+     * Backward-compatible fallback expected JWT {@code aud} claim entry configured via {@code JWT_AUDIENCE}.
      */
     private String audience = "";
+
+    /**
+     * Claim carrying role or authority values (defaults to {@code roles} to preserve local dev tokens).
+     */
+    private String rolesClaim = "roles";
+
+    /**
+     * Authority prefix applied to extracted role names without duplicating existing prefixes.
+     */
+    private String rolePrefix = "ROLE_";
 
     public String getExpectedIssuer() {
         return expectedIssuer;
     }
 
     public void setExpectedIssuer(String expectedIssuer) {
-        this.expectedIssuer = expectedIssuer;
+        this.expectedIssuer = expectedIssuer != null ? expectedIssuer : "";
+    }
+
+    public String getExpectedAudience() {
+        return expectedAudience;
+    }
+
+    public void setExpectedAudience(String expectedAudience) {
+        this.expectedAudience = expectedAudience != null ? expectedAudience : "";
     }
 
     public String getAudience() {
@@ -34,6 +57,22 @@ public class MediaJwtProperties {
     }
 
     public void setAudience(String audience) {
-        this.audience = audience;
+        this.audience = audience != null ? audience : "";
+    }
+
+    public String getRolesClaim() {
+        return rolesClaim;
+    }
+
+    public void setRolesClaim(String rolesClaim) {
+        this.rolesClaim = rolesClaim != null ? rolesClaim : "";
+    }
+
+    public String getRolePrefix() {
+        return rolePrefix;
+    }
+
+    public void setRolePrefix(String rolePrefix) {
+        this.rolePrefix = rolePrefix != null ? rolePrefix : "";
     }
 }

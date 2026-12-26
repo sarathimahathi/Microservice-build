@@ -1,0 +1,52 @@
+# Environment files (preserve example templates)
+.env
+.env.*
+.env.local
+.env.*.local
+!.env.example
+!**/.env.example
+
+# Private keys and certificates
+infra/keys/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Python bytecode and test cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Java / Maven build outputs
+target/
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Node / Frontend dependencies and build outputs
+node_modules/
+dist/
+dist-ssr/
+
+# IDE & OS temporary files
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.settings/
+.classpath
+.project
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+logs/
+*.log
+*.tmp
+*.bak
+*.swp
+*~

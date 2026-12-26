@@ -30,6 +30,15 @@ class SecurityAndGroupIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
 
+        // Actuator info endpoint is not permitted unauthenticated.
+        mockMvc.perform(get("/actuator/info"))
+                .andExpect(status().isUnauthorized());
+
+        // Non-admin authenticated callers cannot access /actuator/info (403 Forbidden).
+        mockMvc.perform(get("/actuator/info")
+                        .with(jwt().jwt(jwt -> jwt.subject("user-1").claim("scope", "expense.read"))))
+                .andExpect(status().isForbidden());
+
         // API endpoints reject unauthenticated calls with 401.
         mockMvc.perform(get("/api/v1/groups/{groupId}/balances", "group-1"))
                 .andExpect(status().isUnauthorized())

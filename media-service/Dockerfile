@@ -30,7 +30,10 @@ FROM eclipse-temurin:21-jre-noble AS runtime
 
 WORKDIR /app
 
-RUN groupadd --system appgroup \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system appgroup \
     && useradd --system --gid appgroup --no-create-home --shell /usr/sbin/nologin appuser \
     && chown appuser:appgroup /app
 
@@ -41,5 +44,8 @@ ENV SERVER_PORT=8082
 USER appuser:appgroup
 
 EXPOSE 8082
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:${SERVER_PORT:-8082}/actuator/health/readiness || exit 1
 
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]

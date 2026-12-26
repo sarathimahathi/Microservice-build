@@ -1,0 +1,25 @@
+{
+  "name": "circleup-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --noEmit",
+    "test": "tsc -p tsconfig.test.json --noEmit && rolldown tests/apiFoundation.test.ts tests/expenseManagement.test.ts tests/mediaGallery.test.ts tests/adminModeration.test.ts tests/authIntegration.test.ts tests/workspaceShell.test.ts tests/activityTimeline.test.ts tests/expenseUi.test.ts tests/mediaUi.test.ts tests/adminUi.test.ts tests/transformationUi.test.ts tests/mediaReliability.test.ts tests/albumWorkflow.test.ts --dir node_modules/.tmp/test-dist --cleanDir --format esm --platform node && node ./node_modules/.tmp/test-dist/apiFoundation.test.js && node ./node_modules/.tmp/test-dist/expenseManagement.test.js && node ./node_modules/.tmp/test-dist/mediaGallery.test.js && node ./node_modules/.tmp/test-dist/adminModeration.test.js && node ./node_modules/.tmp/test-dist/authIntegration.test.js && node ./node_modules/.tmp/test-dist/workspaceShell.test.js && node ./node_modules/.tmp/test-dist/activityTimeline.test.js && node ./node_modules/.tmp/test-dist/expenseUi.test.js && node ./node_modules/.tmp/test-dist/mediaUi.test.js && node ./node_modules/.tmp/test-dist/adminUi.test.js && node ./node_modules/.tmp/test-dist/transformationUi.test.js && node ./node_modules/.tmp/test-dist/mediaReliability.test.js && node ./node_modules/.tmp/test-dist/albumWorkflow.test.js"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  }
+}

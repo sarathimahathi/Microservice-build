@@ -25,6 +25,12 @@ public class AdminJwtProperties {
 
     private String rolePrefix = "ROLE_";
 
+    /**
+     * Optional expected JWT {@code iss} claim value. Defaults to
+     * {@code spring.security.oauth2.resourceserver.jwt.issuer-uri} when blank.
+     */
+    private String expectedIssuer = "";
+
     private List<String> expectedAudience = new ArrayList<>();
 
     public String getUserIdClaim() {
@@ -49,6 +55,14 @@ public class AdminJwtProperties {
 
     public void setRolePrefix(String rolePrefix) {
         this.rolePrefix = rolePrefix != null ? rolePrefix : "";
+    }
+
+    public String getExpectedIssuer() {
+        return expectedIssuer;
+    }
+
+    public void setExpectedIssuer(String expectedIssuer) {
+        this.expectedIssuer = expectedIssuer != null ? expectedIssuer : "";
     }
 
     public List<String> getExpectedAudience() {

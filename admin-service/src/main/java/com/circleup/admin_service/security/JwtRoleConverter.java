@@ -13,6 +13,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -38,10 +39,23 @@ public class JwtRoleConverter implements Converter<Jwt, AbstractAuthenticationTo
             throw new InvalidBearerTokenException("Token is missing required user identifier claim.");
         }
 
+        validateIssuerIfConfigured(jwt);
         validateAudienceIfConfigured(jwt);
 
         Set<GrantedAuthority> authorities = extractAuthorities(jwt);
         return new JwtAuthenticationToken(jwt, authorities, userId.trim());
+    }
+
+    private void validateIssuerIfConfigured(Jwt jwt) {
+        String expectedIssuer = jwtProperties.getExpectedIssuer();
+        if (!StringUtils.hasText(expectedIssuer)) {
+            return;
+        }
+
+        String tokenIssuer = jwt.getClaimAsString(JwtClaimNames.ISS);
+        if (!StringUtils.hasText(tokenIssuer) || !expectedIssuer.trim().equals(tokenIssuer.trim())) {
+            throw new InvalidBearerTokenException("Token issuer is not accepted by this service.");
+        }
     }
 
     private void validateAudienceIfConfigured(Jwt jwt) {

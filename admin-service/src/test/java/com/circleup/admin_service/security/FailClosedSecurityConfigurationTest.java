@@ -11,6 +11,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
@@ -112,5 +114,28 @@ class FailClosedSecurityConfigurationTest {
         );
         assertThatThrownBy(() -> converter.convert(missingSubjectJwt))
                 .isInstanceOf(InvalidBearerTokenException.class);
+    }
+
+    @Test
+    void adminJwtDecoderFailsClosedWhenUnconfiguredAndSupportsJwkSetWithIssuerValidator() {
+        SecurityConfig securityConfig = new SecurityConfig();
+        DefaultResourceLoader resourceLoader = new DefaultResourceLoader();
+        AdminJwtProperties props = new AdminJwtProperties();
+        props.setExpectedIssuer("https://identity.circleup.test");
+        props.setExpectedAudience(List.of("circleup-admin"));
+
+        assertThatThrownBy(() -> securityConfig.adminJwtDecoder(new MockEnvironment(), resourceLoader, props))
+                .isInstanceOf(InvalidSecurityConfigurationException.class)
+                .hasMessageContaining("JWT validation is not configured");
+
+        MockEnvironment missingKeyEnv = new MockEnvironment()
+                .withProperty("spring.security.oauth2.resourceserver.jwt.public-key-location", "file:/nonexistent/admin-jwt.pem");
+        assertThatThrownBy(() -> securityConfig.adminJwtDecoder(missingKeyEnv, resourceLoader, props))
+                .isInstanceOf(InvalidSecurityConfigurationException.class);
+
+        MockEnvironment jwkEnv = new MockEnvironment()
+                .withProperty("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", "https://identity.circleup.test/.well-known/jwks.json");
+        JwtDecoder jwkDecoder = securityConfig.adminJwtDecoder(jwkEnv, resourceLoader, props);
+        assertThat(jwkDecoder).isNotNull();
     }
 }

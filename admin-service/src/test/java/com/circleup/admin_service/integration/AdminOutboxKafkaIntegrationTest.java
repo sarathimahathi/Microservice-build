@@ -21,6 +21,7 @@ import com.circleup.admin_service.service.AdminOutboxPublishStateService.Claimed
 import com.circleup.admin_service.service.AdminOutboxPublishStateService.PublishFailureOutcome;
 import com.circleup.admin_service.service.ModerationDecisionService;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -157,20 +158,26 @@ class AdminOutboxKafkaIntegrationTest {
                     .doesNotContain("Bearer");
 
             JsonNode envelope = objectMapper.readTree(record.value());
-            assertThat(envelope.get("eventId").asString()).isNotBlank();
+            assertThat(UUID.fromString(envelope.get("eventId").asString())).isNotNull();
             assertThat(envelope.get("eventType").asString()).isEqualTo("ADMIN_ENFORCEMENT_REQUESTED");
             assertThat(envelope.get("schemaVersion").asInt()).isEqualTo(1);
+            assertThat(Instant.parse(envelope.get("occurredAt").asString())).isNotNull();
             assertThat(envelope.get("aggregateType").asString()).isEqualTo("REPORT");
-            assertThat(envelope.get("aggregateId").asString()).isEqualTo(report.getId().toString());
+            assertThat(UUID.fromString(envelope.get("aggregateId").asString())).isEqualTo(report.getId());
             assertThat(envelope.get("correlationId").asString()).isNotBlank();
 
             JsonNode payload = envelope.get("payload");
-            assertThat(payload.get("reportId").asString()).isEqualTo(report.getId().toString());
+            assertThat(payload.get("eventType").asString()).isEqualTo("ADMIN_ENFORCEMENT_REQUESTED");
+            assertThat(UUID.fromString(payload.get("reportId").asString())).isEqualTo(report.getId());
+            assertThat(UUID.fromString(payload.get("moderationActionId").asString())).isNotNull();
             assertThat(payload.get("targetType").asString()).isEqualTo("MEDIA");
-            assertThat(payload.get("targetMediaId").asString()).isEqualTo(targetMediaId.toString());
+            assertThat(UUID.fromString(payload.get("targetMediaId").asString())).isEqualTo(targetMediaId);
+            assertThat(payload.get("targetMediaId").asString()).isEqualTo(record.key());
             assertThat(payload.get("enforcementInstruction").asString()).isEqualTo("CONTENT_REMOVAL_REQUESTED");
             assertThat(payload.get("actorId").asString()).isEqualTo("mod-kafka-1");
             assertThat(payload.get("reason").asString()).isEqualTo("Confirmed inappropriate content");
+            assertThat(Instant.parse(payload.get("occurredAt").asString())).isNotNull();
+            assertThat(payload.get("correlationId").asString()).isEqualTo(envelope.get("correlationId").asString());
 
             assertThat(publisher.publishPendingBatch()).isZero();
         }

@@ -1,8 +1,97 @@
 name: circleup-local
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB:-postgres}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - circleup-net
+
+  kafka:
+    image: apache/kafka:4.0.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9094}:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-4L6g3nShT-eMCtK--X86sw}
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:9094,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:${KAFKA_HOST_PORT:-9094}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-1}
+      KAFKA_DEFAULT_REPLICATION_FACTOR: ${KAFKA_TOPIC_REPLICAS:-1}
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - circleup-net
+
+  kafka-init:
+    image: apache/kafka:4.0.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for topic in \
+          "$${KAFKA_EXPENSE_EVENTS_TOPIC:-circleup.expense.events.v1}" \
+          "$${KAFKA_SETTLEMENT_EVENTS_TOPIC:-circleup.settlement.events.v1}" \
+          "$${KAFKA_MEDIA_LIFECYCLE_TOPIC:-circleup.media.lifecycle.v1}" \
+          "$${KAFKA_ADMIN_ENFORCEMENT_TOPIC:-circleup.admin.enforcement.v1}"; do
+          /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server kafka:9092 \
+            --create \
+            --if-not-exists \
+            --topic "$$topic" \
+            --partitions "$${KAFKA_TOPIC_PARTITIONS:-1}" \
+            --replication-factor "$${KAFKA_TOPIC_REPLICAS:-1}"
+        done
+    environment:
+      KAFKA_EXPENSE_EVENTS_TOPIC: ${KAFKA_EXPENSE_EVENTS_TOPIC:-circleup.expense.events.v1}
+      KAFKA_SETTLEMENT_EVENTS_TOPIC: ${KAFKA_SETTLEMENT_EVENTS_TOPIC:-circleup.settlement.events.v1}
+      KAFKA_MEDIA_LIFECYCLE_TOPIC: ${KAFKA_MEDIA_LIFECYCLE_TOPIC:-circleup.media.lifecycle.v1}
+      KAFKA_ADMIN_ENFORCEMENT_TOPIC: ${KAFKA_ADMIN_ENFORCEMENT_TOPIC:-circleup.admin.enforcement.v1}
+      KAFKA_TOPIC_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-1}
+      KAFKA_TOPIC_REPLICAS: ${KAFKA_TOPIC_REPLICAS:-1}
+    networks:
+      - circleup-net
+
   minio:
     image: pgsty/minio:latest
+    restart: unless-stopped
     command: server /data --console-address ":9001"
     ports:
       - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
@@ -17,9 +106,12 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - circleup-net
 
   clamav:
     image: clamav/clamav:1.5-debian
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${CLAMAV_PORT:-3310}:3310"
     environment:
@@ -34,7 +126,213 @@ services:
       timeout: 10s
       retries: 5
       start_period: 360s
+    networks:
+      - circleup-net
+
+  expense-service:
+    build:
+      context: ./expense-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${EXPENSE_SERVER_PORT:-8081}:${EXPENSE_SERVER_PORT:-8081}"
+    environment:
+      SERVER_PORT: ${EXPENSE_SERVER_PORT:-8081}
+      DB_URL: jdbc:postgresql://postgres:5432/${EXPENSE_DB_NAME:-expense_db}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      KAFKA_EXPENSE_EVENTS_TOPIC: ${KAFKA_EXPENSE_EVENTS_TOPIC:-circleup.expense.events.v1}
+      KAFKA_SETTLEMENT_EVENTS_TOPIC: ${KAFKA_SETTLEMENT_EVENTS_TOPIC:-circleup.settlement.events.v1}
+      KAFKA_TOPIC_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-1}
+      KAFKA_TOPIC_REPLICAS: ${KAFKA_TOPIC_REPLICAS:-1}
+      OUTBOX_PUBLISHER_ENABLED: ${OUTBOX_PUBLISHER_ENABLED:-false}
+      OUTBOX_PUBLISHER_BATCH_SIZE: ${OUTBOX_PUBLISHER_BATCH_SIZE:-10}
+      OUTBOX_PUBLISHER_DELAY_MS: ${OUTBOX_PUBLISHER_DELAY_MS:-5000}
+      OUTBOX_PUBLISHER_ACK_TIMEOUT_MS: ${OUTBOX_PUBLISHER_ACK_TIMEOUT_MS:-5000}
+      OUTBOX_PUBLISHER_LEASE_SECONDS: ${OUTBOX_PUBLISHER_LEASE_SECONDS:-120}
+      OUTBOX_PUBLISHER_MAX_RETRIES: ${OUTBOX_PUBLISHER_MAX_RETRIES:-5}
+      OUTBOX_PUBLISHER_RETRY_BACKOFF_SECONDS: ${OUTBOX_PUBLISHER_RETRY_BACKOFF_SECONDS:-30}
+      SETTLEMENT_DUPLICATE_WINDOW_SECONDS: ${SETTLEMENT_DUPLICATE_WINDOW_SECONDS:-60}
+      IDEMPOTENCY_CLEANUP_ENABLED: ${IDEMPOTENCY_CLEANUP_ENABLED:-false}
+      IDEMPOTENCY_RETENTION_HOURS: ${IDEMPOTENCY_RETENTION_HOURS:-168}
+      IDEMPOTENCY_CLEANUP_DELAY_MS: ${IDEMPOTENCY_CLEANUP_DELAY_MS:-3600000}
+      GROUP_SERVICE_ENABLED: "false"
+      GROUP_SERVICE_BASE_URL: ${GROUP_SERVICE_BASE_URL:-}
+      GROUP_SERVICE_MEMBERSHIP_PATH: ${GROUP_SERVICE_MEMBERSHIP_PATH:-}
+      GROUP_SERVICE_CONNECT_TIMEOUT_MS: ${GROUP_SERVICE_CONNECT_TIMEOUT_MS:-2000}
+      GROUP_SERVICE_READ_TIMEOUT_MS: ${GROUP_SERVICE_READ_TIMEOUT_MS:-3000}
+      SECURITY_PERMIT_SWAGGER: ${SECURITY_PERMIT_SWAGGER:-false}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+      ACTUATOR_ENDPOINTS: ${ACTUATOR_ENDPOINTS:-health}
+      ACTUATOR_HEALTH_DETAILS: ${ACTUATOR_HEALTH_DETAILS:-never}
+      JWT_ISSUER_URI: ${JWT_ISSUER_URI:-}
+      JWT_JWK_SET_URI: ${JWT_JWK_SET_URI:-}
+      JWT_PUBLIC_KEY_LOCATION: ${JWT_PUBLIC_KEY_LOCATION:-file:/app/keys/jwt-public.pem}
+      JWT_EXPECTED_ISSUER: ${JWT_EXPECTED_ISSUER:-}
+      JWT_EXPECTED_AUDIENCE: ${JWT_EXPECTED_AUDIENCE:-}
+    volumes:
+      - ./infra/keys/dev-jwt-public.pem:/app/keys/jwt-public.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${EXPENSE_SERVER_PORT:-8081}/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - circleup-net
+
+  media-service:
+    build:
+      context: ./media-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MEDIA_SERVER_PORT:-8082}:${MEDIA_SERVER_PORT:-8082}"
+    environment:
+      SERVER_PORT: ${MEDIA_SERVER_PORT:-8082}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${MEDIA_DB_NAME:-media_db}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY}
+      MINIO_BUCKET: ${MINIO_BUCKET:-circleup-media}
+      MINIO_PRESIGNED_URL_EXPIRY_SECONDS: ${MINIO_PRESIGNED_URL_EXPIRY_SECONDS:-300}
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
+      CLAMAV_CONNECT_TIMEOUT_MS: ${CLAMAV_CONNECT_TIMEOUT_MS:-3000}
+      CLAMAV_READ_TIMEOUT_MS: ${CLAMAV_READ_TIMEOUT_MS:-30000}
+      CLAMAV_CHUNK_SIZE_BYTES: ${CLAMAV_CHUNK_SIZE_BYTES:-32768}
+      CLAMAV_MAX_CONCURRENT_SCANS: ${CLAMAV_MAX_CONCURRENT_SCANS:-2}
+      MEDIA_UPLOAD_SESSION_EXPIRY_SECONDS: ${MEDIA_UPLOAD_SESSION_EXPIRY_SECONDS:-300}
+      MEDIA_UPLOAD_CLEANUP_ENABLED: ${MEDIA_UPLOAD_CLEANUP_ENABLED:-true}
+      MEDIA_UPLOAD_CLEANUP_POLL_INTERVAL_MS: ${MEDIA_UPLOAD_CLEANUP_POLL_INTERVAL_MS:-60000}
+      MEDIA_UPLOAD_CLEANUP_INITIAL_DELAY_MS: ${MEDIA_UPLOAD_CLEANUP_INITIAL_DELAY_MS:-15000}
+      MEDIA_UPLOAD_CLEANUP_BATCH_SIZE: ${MEDIA_UPLOAD_CLEANUP_BATCH_SIZE:-50}
+      MEDIA_PROCESSING_SCHEDULER_ENABLED: ${MEDIA_PROCESSING_SCHEDULER_ENABLED:-true}
+      MEDIA_PROCESSING_POLL_INTERVAL_MS: ${MEDIA_PROCESSING_POLL_INTERVAL_MS:-5000}
+      MEDIA_PROCESSING_BATCH_SIZE: ${MEDIA_PROCESSING_BATCH_SIZE:-5}
+      MEDIA_PROCESSING_MAX_RETRIES: ${MEDIA_PROCESSING_MAX_RETRIES:-3}
+      MEDIA_PROCESSING_RETRY_DELAY_SECONDS: ${MEDIA_PROCESSING_RETRY_DELAY_SECONDS:-30}
+      MEDIA_PROCESSING_CLAIM_LEASE_SECONDS: ${MEDIA_PROCESSING_CLAIM_LEASE_SECONDS:-120}
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      MEDIA_OUTBOX_PUBLISHER_ENABLED: ${MEDIA_OUTBOX_PUBLISHER_ENABLED:-false}
+      MEDIA_OUTBOX_PUBLISHER_TOPIC: ${KAFKA_MEDIA_LIFECYCLE_TOPIC:-circleup.media.lifecycle.v1}
+      MEDIA_MODERATION_CONSUMER_ENABLED: ${MEDIA_MODERATION_CONSUMER_ENABLED:-false}
+      MEDIA_MODERATION_CONSUMER_TOPIC: ${KAFKA_ADMIN_ENFORCEMENT_TOPIC:-circleup.admin.enforcement.v1}
+      MEDIA_MODERATION_CONSUMER_GROUP_ID: ${MEDIA_MODERATION_CONSUMER_GROUP_ID:-media-service-moderation-enforcement}
+      JWT_ISSUER_URI: ${JWT_ISSUER_URI:-}
+      JWT_JWK_SET_URI: ${JWT_JWK_SET_URI:-}
+      JWT_PUBLIC_KEY_LOCATION: ${JWT_PUBLIC_KEY_LOCATION:-file:/app/keys/jwt-public.pem}
+      JWT_EXPECTED_ISSUER: ${JWT_EXPECTED_ISSUER:-}
+      JWT_EXPECTED_AUDIENCE: ${JWT_EXPECTED_AUDIENCE:-}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-}
+      JWT_ROLES_CLAIM: ${JWT_ROLES_CLAIM:-roles}
+      JWT_ROLE_PREFIX: ${JWT_ROLE_PREFIX:-ROLE_}
+      OPENAPI_PUBLIC_ACCESS: ${OPENAPI_PUBLIC_ACCESS:-false}
+      GROUP_SERVICE_AUTHZ_ENABLED: "false"
+      GROUP_SERVICE_AUTHZ_CONTRACT_VERIFIED: "false"
+      GROUP_SERVICE_BASE_URL: ${GROUP_SERVICE_BASE_URL:-}
+      GROUP_SERVICE_CONNECT_TIMEOUT_MS: ${GROUP_SERVICE_CONNECT_TIMEOUT_MS:-2000}
+      GROUP_SERVICE_READ_TIMEOUT_MS: ${GROUP_SERVICE_READ_TIMEOUT_MS:-3000}
+    volumes:
+      - ./infra/keys/dev-jwt-public.pem:/app/keys/jwt-public.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${MEDIA_SERVER_PORT:-8082}/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - circleup-net
+
+  admin-service:
+    build:
+      context: ./admin-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ADMIN_SERVER_PORT:-8083}:${ADMIN_SERVER_PORT:-8083}"
+    environment:
+      SERVER_PORT: ${ADMIN_SERVER_PORT:-8083}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${ADMIN_DB_NAME:-admin_db}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      ADMIN_OUTBOX_PUBLISHER_ENABLED: ${ADMIN_OUTBOX_PUBLISHER_ENABLED:-false}
+      ADMIN_OUTBOX_PUBLISHER_TOPIC: ${KAFKA_ADMIN_ENFORCEMENT_TOPIC:-circleup.admin.enforcement.v1}
+      JWT_ISSUER_URI: ${JWT_ISSUER_URI:-}
+      JWT_JWK_SET_URI: ${JWT_JWK_SET_URI:-}
+      JWT_PUBLIC_KEY_LOCATION: ${JWT_PUBLIC_KEY_LOCATION:-file:/app/keys/jwt-public.pem}
+      JWT_USER_ID_CLAIM: ${JWT_USER_ID_CLAIM:-sub}
+      JWT_ROLES_CLAIM: ${JWT_ROLES_CLAIM:-}
+      JWT_ROLE_PREFIX: ${JWT_ROLE_PREFIX:-ROLE_}
+      JWT_EXPECTED_ISSUER: ${JWT_EXPECTED_ISSUER:-}
+      JWT_EXPECTED_AUDIENCE: ${JWT_EXPECTED_AUDIENCE:-}
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
+      SWAGGER_UI_ENABLED: ${SWAGGER_UI_ENABLED:-true}
+      OPENAPI_PUBLIC_ACCESS: ${OPENAPI_PUBLIC_ACCESS:-false}
+    volumes:
+      - ./infra/keys/dev-jwt-public.pem:/app/keys/jwt-public.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${ADMIN_SERVER_PORT:-8083}/actuator/health/readiness | grep -q '\"status\":\"UP\"' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    networks:
+      - circleup-net
+
+  apisix:
+    image: apache/apisix:3.11.0-debian
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APISIX_GATEWAY_PORT:-9080}:9080"
+    volumes:
+      - ./infra/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./infra/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    depends_on:
+      expense-service:
+        condition: service_healthy
+      media-service:
+        condition: service_healthy
+      admin-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9080 && printf 'GET /gateway/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && resp=$$(cat <&3) && [[ $$resp == *'200 OK'* ]] && [[ $$resp == *'\"UP\"'* ]]"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - circleup-net
 
 volumes:
+  postgres_data:
+  kafka_data:
   minio_data:
   clamav_db:
+
+networks:
+  circleup-net:
+    driver: bridge

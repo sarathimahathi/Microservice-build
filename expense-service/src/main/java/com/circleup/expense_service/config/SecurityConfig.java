@@ -1,10 +1,25 @@
 package com.circleup.expense_service.config;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.interfaces.RSAPublicKey;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
@@ -12,21 +27,30 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.converter.RsaKeyConverters;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoders;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
-import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     private final ObjectMapper objectMapper;
     private final boolean permitSwagger;
@@ -46,11 +70,8 @@ public class SecurityConfig {
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
-                    auth.requestMatchers(
-                            "/actuator/health",
-                            "/actuator/health/**",
-                            "/actuator/info"
-                    ).permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
+                    auth.requestMatchers("/actuator/**").hasRole("ADMIN");
 
                     if (permitSwagger) {
                         auth.requestMatchers(
@@ -74,15 +95,105 @@ public class SecurityConfig {
     }
 
     /**
-     * Fail-closed JwtDecoder used only when no Identity Service JWT issuer/JWK-Set URI is configured.
-     * Ensures bearer tokens cannot be accepted without explicit JWT verification settings.
+     * Resolves a real {@link JwtDecoder} from configured {@code jwk-set-uri}, {@code issuer-uri},
+     * or {@code public-key-location} and enforces configurable issuer/audience validation;
+     * otherwise registers a fail-closed {@link JwtDecoder} that rejects all bearer tokens with 401.
      */
     @Bean
     @ConditionalOnMissingBean(JwtDecoder.class)
-    public JwtDecoder failClosedJwtDecoder() {
+    public JwtDecoder expenseJwtDecoder(Environment environment, ResourceLoader resourceLoader) {
+        String jwkSetUri = trimToNull(environment.getProperty("spring.security.oauth2.resourceserver.jwt.jwk-set-uri"));
+        String issuerUri = trimToNull(environment.getProperty("spring.security.oauth2.resourceserver.jwt.issuer-uri"));
+        String publicKeyLocation = trimToNull(
+                environment.getProperty("spring.security.oauth2.resourceserver.jwt.public-key-location"));
+        String configuredExpectedIssuer = trimToNull(environment.getProperty("circleup.security.jwt.expected-issuer"));
+        String effectiveIssuer = configuredExpectedIssuer != null ? configuredExpectedIssuer : issuerUri;
+        String expectedAudience = trimToNull(environment.getProperty("circleup.security.jwt.expected-audience"));
+
+        OAuth2TokenValidator<Jwt> validator = createJwtValidator(effectiveIssuer, expectedAudience);
+
+        if (jwkSetUri != null) {
+            NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+            decoder.setJwtValidator(validator);
+            return decoder;
+        }
+        if (issuerUri != null) {
+            NimbusJwtDecoder decoder = (NimbusJwtDecoder) JwtDecoders.fromIssuerLocation(issuerUri);
+            decoder.setJwtValidator(validator);
+            return decoder;
+        }
+        if (publicKeyLocation != null) {
+            RSAPublicKey publicKey = loadRsaPublicKey(resourceLoader, publicKeyLocation);
+            NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(publicKey).build();
+            decoder.setJwtValidator(validator);
+            return decoder;
+        }
+
+        log.warn("No JWT issuer-uri, jwk-set-uri, or public-key-location configured; bearer token authentication will fail closed (401)");
         return token -> {
             throw new BadJwtException("JWT authentication provider is not configured");
         };
+    }
+
+    /**
+     * Builds the JWT claim validator enforcing timestamp validity, non-blank {@code sub},
+     * and optional issuer/audience matching when configured.
+     */
+    public static OAuth2TokenValidator<Jwt> createJwtValidator(String expectedIssuer, String expectedAudience) {
+        List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
+        validators.add(new JwtTimestampValidator());
+        validators.add(new JwtClaimValidator<String>(
+                JwtClaimNames.SUB,
+                sub -> sub != null && !sub.isBlank()
+        ));
+        String normalizedIssuer = trimToNull(expectedIssuer);
+        if (normalizedIssuer != null) {
+            validators.add(new JwtIssuerValidator(normalizedIssuer));
+        }
+        String normalizedAudience = trimToNull(expectedAudience);
+        if (normalizedAudience != null) {
+            OAuth2Error invalidAudienceError = new OAuth2Error(
+                    "invalid_token",
+                    "The required audience is missing",
+                    null
+            );
+            validators.add(jwt -> {
+                Collection<String> aud = jwt.getAudience();
+                return (aud != null && aud.contains(normalizedAudience))
+                        ? OAuth2TokenValidatorResult.success()
+                        : OAuth2TokenValidatorResult.failure(invalidAudienceError);
+            });
+        }
+        return new DelegatingOAuth2TokenValidator<>(validators);
+    }
+
+    private static RSAPublicKey loadRsaPublicKey(ResourceLoader resourceLoader, String publicKeyLocation) {
+        Resource resource = resourceLoader.getResource(publicKeyLocation);
+        if (!resource.exists()) {
+            throw new IllegalStateException(
+                    "Configured JWT public key resource does not exist: " + publicKeyLocation);
+        }
+        try (InputStream inputStream = resource.getInputStream()) {
+            RSAPublicKey key = RsaKeyConverters.x509().convert(inputStream);
+            if (key == null) {
+                throw new IllegalStateException(
+                        "Failed to parse RSA public key from location: " + publicKeyLocation);
+            }
+            return key;
+        } catch (IOException | RuntimeException ex) {
+            if (ex instanceof IllegalStateException ise) {
+                throw ise;
+            }
+            throw new IllegalStateException(
+                    "Failed to load RSA public key from configured location: " + publicKeyLocation, ex);
+        }
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     @Bean
