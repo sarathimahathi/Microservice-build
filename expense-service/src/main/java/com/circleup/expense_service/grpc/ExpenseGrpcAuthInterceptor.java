@@ -17,7 +17,6 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -165,15 +164,16 @@ public class ExpenseGrpcAuthInterceptor implements ServerInterceptor {
         }
 
         String prefix = properties.getRolePrefix() == null ? "" : properties.getRolePrefix().trim().toUpperCase(Locale.ROOT);
-        return rawRoles.stream()
-                .map(role -> {
-                    String upper = role.toUpperCase(Locale.ROOT);
-                    if (prefix.isEmpty() || upper.startsWith(prefix)) {
-                        return upper;
-                    }
-                    return prefix + upper;
-                })
-                .collect(Collectors.toUnmodifiableSet());
+        Set<String> normalizedRoles = new LinkedHashSet<>();
+        for (String role : rawRoles) {
+            String upper = role.toUpperCase(Locale.ROOT);
+            String normalized = (prefix.isEmpty() || upper.startsWith(prefix)) ? upper : prefix + upper;
+            normalizedRoles.add(normalized);
+            if ("CIRCLE-ADMIN".equals(upper) || "ROLE_CIRCLE-ADMIN".equals(normalized)) {
+                normalizedRoles.add("ROLE_ADMIN");
+            }
+        }
+        return Set.copyOf(normalizedRoles);
     }
 
     private static String resolveCorrelationId(Metadata headers) {

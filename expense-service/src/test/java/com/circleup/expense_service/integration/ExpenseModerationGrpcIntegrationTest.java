@@ -168,6 +168,16 @@ class ExpenseModerationGrpcIntegrationTest {
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
                 .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        String circleAdminToken = signJwt(
+                TRUSTED_KEY_PAIR,
+                "circle-admin-1",
+                Instant.now().plusSeconds(300),
+                List.of("circle-member", "circle-admin")
+        );
+        GetExpenseModerationViewResponse adminView = stubWithToken(circleAdminToken).getExpenseModerationView(
+                GetExpenseModerationViewRequest.newBuilder().setExpenseId(expenseId.toString()).build());
+        assertThat(adminView.getExpenseId()).isEqualTo(expenseId.toString());
     }
 
     @Test

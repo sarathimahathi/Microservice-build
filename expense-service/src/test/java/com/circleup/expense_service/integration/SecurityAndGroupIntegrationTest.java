@@ -1,11 +1,19 @@
 package com.circleup.expense_service.integration;
 
+import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.test.web.servlet.MockMvc;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -19,6 +27,9 @@ class SecurityAndGroupIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JwtAuthenticationConverter jwtAuthenticationConverter;
 
     @Test
     void shouldFailClosedWhenUnauthenticatedInvalidTokenOrSwaggerDisabled() throws Exception {
@@ -38,6 +49,20 @@ class SecurityAndGroupIntegrationTest {
         mockMvc.perform(get("/actuator/info")
                         .with(jwt().jwt(jwt -> jwt.subject("user-1").claim("scope", "expense.read"))))
                 .andExpect(status().isForbidden());
+
+        // Keycloak circle-admin role maps to ROLE_ADMIN via JwtAuthenticationConverter.
+        Jwt circleAdminJwt = Jwt.withTokenValue("tok-admin")
+                .header("alg", "RS256")
+                .subject("admin-1")
+                .issuedAt(Instant.now().minusSeconds(5))
+                .expiresAt(Instant.now().plusSeconds(60))
+                .claim("roles", List.of("circle-member", "circle-admin"))
+                .build();
+        var auth = jwtAuthenticationConverter.convert(circleAdminJwt);
+        assertThat(auth).isInstanceOf(JwtAuthenticationToken.class);
+        assertThat(auth.getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .contains("ROLE_ADMIN");
 
         // API endpoints reject unauthenticated calls with 401.
         mockMvc.perform(get("/api/v1/groups/{groupId}/balances", "group-1"))
