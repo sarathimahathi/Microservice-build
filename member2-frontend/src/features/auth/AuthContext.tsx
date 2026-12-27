@@ -18,15 +18,27 @@ import {
   type DevPersona,
   type DevTokenRequest,
 } from '@/features/auth/authSession';
+import {
+  buildKeycloakLogoutUrl,
+  completeKeycloakCallback,
+  startKeycloakLogin,
+} from '@/features/auth/keycloakPkce';
 import { authApi, configureApiAuthHandlers } from '@/services/api';
+import { AUTH_CONFIG, type AuthMode } from '@/services/api/config';
 
 export interface AuthContextValue {
+  authMode: AuthMode;
   session: AuthSession | null;
   isAuthenticated: boolean;
   isSigningIn: boolean;
   authNotice: string | null;
   suppressRedirectState: boolean;
   signIn: (request: DevTokenRequest) => Promise<AuthSession | null>;
+  startKeycloakSignIn: (returnTo?: string) => Promise<void>;
+  completeKeycloakSignIn: (search: string) => Promise<{
+    session: AuthSession;
+    returnTo?: string;
+  } | null>;
   signOut: (notice?: string) => void;
   clearAuthNotice: () => void;
   hasRole: (role: DevPersona) => boolean;
@@ -41,7 +53,8 @@ interface AuthProviderProps {
 
 /**
  * In-memory authentication session provider for CircleUp.
- * Never persists Bearer JWTs to localStorage/sessionStorage and never holds private keys.
+ * Supports mock dev-token login (standalone) and Keycloak PKCE S256 (team mode)
+ * controlled by VITE_AUTH_MODE without persisting Bearer JWTs to browser storage.
  */
 export function AuthProvider({ children }: AuthProviderProps) {
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -50,11 +63,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [suppressRedirectState, setSuppressRedirectState] = useState(false);
 
   const sessionRef = useRef<AuthSession | null>(null);
+  const idTokenRef = useRef<string | null>(null);
   const signInGuardRef = useRef(createSingleFlightGuard());
 
   const clearSessionState = useCallback(
     (notice: string | null = null, explicitSignOut: boolean = false) => {
       sessionRef.current = null;
+      idTokenRef.current = null;
       setSession(null);
       setAuthNotice(notice);
       setSuppressRedirectState(explicitSignOut);
@@ -64,7 +79,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const signOut = useCallback(
     (notice?: string) => {
+      const currentIdToken = idTokenRef.current;
       clearSessionState(notice ?? null, notice === undefined);
+      if (AUTH_CONFIG.mode === 'keycloak' && notice === undefined && typeof window !== 'undefined') {
+        const logoutUrl = buildKeycloakLogoutUrl(AUTH_CONFIG, currentIdToken);
+        if (logoutUrl) {
+          window.location.assign(logoutUrl);
+        }
+      }
     },
     [clearSessionState],
   );
@@ -83,8 +105,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
         }
         if (!isSessionActive(current)) {
           sessionRef.current = null;
+          idTokenRef.current = null;
           setSession(null);
-          setAuthNotice('Development session expired. Sign in again to continue.');
+          setAuthNotice('Session expired. Sign in again to continue.');
           return null;
         }
         return current.accessToken;
@@ -92,6 +115,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       onUnauthorized: () => {
         if (sessionRef.current !== null) {
           sessionRef.current = null;
+          idTokenRef.current = null;
           setSession(null);
           setAuthNotice(
             'Your session expired or was rejected by backend verification (HTTP 401). Sign in again.',
@@ -112,11 +136,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
     const remainingMs = session.expiresAtMs - Date.now();
     if (remainingMs <= 0) {
-      clearSessionState('Development session expired. Sign in again to continue.');
+      clearSessionState('Session expired. Sign in again to continue.');
       return;
     }
     const timerId = window.setTimeout(() => {
-      clearSessionState('Development session expired. Sign in again to continue.');
+      clearSessionState('Session expired. Sign in again to continue.');
     }, remainingMs);
 
     return () => window.clearTimeout(timerId);
@@ -133,6 +157,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         const response = await authApi.issueDevToken(request);
         const nextSession = buildAuthSessionFromTokenResponse(response);
         sessionRef.current = nextSession;
+        idTokenRef.current = null;
         setSession(nextSession);
         setAuthNotice(null);
         setSuppressRedirectState(false);
@@ -143,6 +168,48 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setIsSigningIn(false);
     }
   }, []);
+
+  const startKeycloakSignIn = useCallback(async (returnTo?: string): Promise<void> => {
+    if (signInGuardRef.current.isRunning()) {
+      return;
+    }
+    setIsSigningIn(true);
+    try {
+      await startKeycloakLogin(AUTH_CONFIG, { returnTo });
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, []);
+
+  const completeKeycloakSignIn = useCallback(
+    async (
+      search: string,
+    ): Promise<{ session: AuthSession; returnTo?: string } | null> => {
+      if (signInGuardRef.current.isRunning()) {
+        return null;
+      }
+
+      setIsSigningIn(true);
+      try {
+        const outcome = await signInGuardRef.current.run(async () => {
+          const result = await completeKeycloakCallback(search, AUTH_CONFIG);
+          sessionRef.current = result.session;
+          idTokenRef.current = result.idToken ?? null;
+          setSession(result.session);
+          setAuthNotice(null);
+          setSuppressRedirectState(false);
+          return {
+            session: result.session,
+            returnTo: result.returnTo,
+          };
+        });
+        return outcome.executed ? (outcome.result ?? null) : null;
+      } finally {
+        setIsSigningIn(false);
+      }
+    },
+    [],
+  );
 
   const isAuthenticated = isSessionActive(session);
 
@@ -158,12 +225,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
+      authMode: AUTH_CONFIG.mode,
       session: isAuthenticated ? session : null,
       isAuthenticated,
       isSigningIn,
       authNotice,
       suppressRedirectState,
       signIn,
+      startKeycloakSignIn,
+      completeKeycloakSignIn,
       signOut,
       clearAuthNotice,
       hasRole,
@@ -176,6 +246,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       authNotice,
       suppressRedirectState,
       signIn,
+      startKeycloakSignIn,
+      completeKeycloakSignIn,
       signOut,
       clearAuthNotice,
       hasRole,

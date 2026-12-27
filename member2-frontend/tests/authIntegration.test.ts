@@ -6,13 +6,21 @@ import {
   decodeJwtPayloadForDisplay,
   getAllowedPersonasForUser,
   isSessionActive,
+  normalizeRoleClaims,
   resolveSafePostLoginPath,
   sessionHasAnyRole,
   sessionHasRole,
   validateDevLoginSelection,
   type AuthSession,
 } from '../src/features/auth/authSession';
+import {
+  completeKeycloakCallback,
+  encodeBase64Url,
+  startKeycloakLogin,
+  type StorageLike,
+} from '../src/features/auth/keycloakPkce';
 import { resolveProtectedRouteRedirect } from '../src/features/auth/ProtectedRoute';
+import { readAuthConfiguration } from '../src/services/api/config';
 import { uploadFileToPresignedTarget } from '../src/features/media/presignedUpload';
 import { createAuthApi } from '../src/services/api/authApi';
 import { configureApiAuthHandlers, createApiClient } from '../src/services/api/client';
@@ -286,4 +294,123 @@ test('protected route redirection, post-login destination safety, and role-aware
 
   const adminRoutes = getVisibleNavRoutes({ ...userSession, roles: ['ADMIN'] }).map((r) => r.path);
   assert.equal(adminRoutes.includes('/admin'), true);
+
+  assert.deepEqual(normalizeRoleClaims(['circle-member', 'circle-admin']), [
+    'CIRCLE-MEMBER',
+    'USER',
+    'CIRCLE-ADMIN',
+    'ADMIN',
+  ]);
+  const circleAdminRoutes = getVisibleNavRoutes({
+    ...userSession,
+    roles: normalizeRoleClaims(['circle-member', 'circle-admin']),
+  }).map((r) => r.path);
+  assert.equal(circleAdminRoutes.includes('/admin'), true);
+});
+
+test('Keycloak PKCE S256 flow exchanges code, verifies state, maps circle-admin, and cleans up transaction', async () => {
+  const store = new Map<string, string>();
+  const memoryStorage: StorageLike = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => {
+      store.set(k, v);
+    },
+    removeItem: (k) => {
+      store.delete(k);
+    },
+  };
+
+  const kcConfig = readAuthConfiguration(
+    {
+      VITE_AUTH_MODE: 'keycloak',
+      VITE_KEYCLOAK_URL: 'http://localhost:8180',
+      VITE_KEYCLOAK_REALM: 'circle',
+      VITE_KEYCLOAK_CLIENT_ID: 'circle-web',
+    },
+    'http://localhost:5173',
+  );
+
+  let redirectedUrl = '';
+  await startKeycloakLogin(kcConfig, {
+    returnTo: '/expenses?groupId=11111111-1111-4111-8111-111111111111',
+    storage: memoryStorage,
+    navigateFn: (url) => {
+      redirectedUrl = url;
+    },
+    nowMs: 1_700_000_000_000,
+  });
+
+  const authUrl = new URL(redirectedUrl);
+  assert.equal(authUrl.origin + authUrl.pathname, 'http://localhost:8180/realms/circle/protocol/openid-connect/auth');
+  assert.equal(authUrl.searchParams.get('client_id'), 'circle-web');
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authUrl.searchParams.get('response_type'), 'code');
+  assert.equal(Boolean(authUrl.searchParams.get('state')), true);
+  const challenge = authUrl.searchParams.get('code_challenge')!;
+  const storedTxn = JSON.parse(store.get('circleup_pkce_txn')!) as { codeVerifier: string };
+  const expectedDigest = await globalThis.crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(storedTxn.codeVerifier),
+  );
+  assert.equal(challenge, encodeBase64Url(new Uint8Array(expectedDigest)));
+
+  // Rejects state mismatch without calling token endpoint
+  await assert.rejects(
+    () =>
+      completeKeycloakCallback(`?code=abc&state=wrong-state`, kcConfig, {
+        storage: memoryStorage,
+        nowMs: 1_700_000_005_000,
+      }),
+    (err: unknown) => err instanceof Error && err.message.includes('state mismatch'),
+  );
+  assert.equal(store.has('circleup_pkce_txn'), false);
+
+  // Re-run start and complete valid callback
+  await startKeycloakLogin(kcConfig, {
+    returnTo: '/admin',
+    storage: memoryStorage,
+    navigateFn: (url) => {
+      redirectedUrl = url;
+    },
+    nowMs: 1_700_000_000_000,
+  });
+  const validState = new URL(redirectedUrl).searchParams.get('state')!;
+  const validVerifier = (JSON.parse(store.get('circleup_pkce_txn')!) as { codeVerifier: string }).codeVerifier;
+
+  const nowSec = Math.floor(1_700_000_005_000 / 1000);
+  const kcAccessJwt = createFakeDevJwt({
+    sub: 'kc-admin-uuid',
+    roles: ['circle-member', 'circle-admin'],
+    aud: 'circle-api',
+    iss: 'http://localhost:8180/realms/circle',
+    exp: nowSec + 300,
+  });
+
+  let capturedForm = '';
+  const completed = await completeKeycloakCallback(`?code=auth-code-99&state=${validState}`, kcConfig, {
+    storage: memoryStorage,
+    nowMs: 1_700_000_005_000,
+    fetchImpl: async (_input, init) => {
+      capturedForm = String(init?.body ?? '');
+      return new Response(
+        JSON.stringify({
+          access_token: kcAccessJwt,
+          token_type: 'Bearer',
+          expires_in: 300,
+          id_token: 'id.token.val',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+
+  const formParams = new URLSearchParams(capturedForm);
+  assert.equal(formParams.get('grant_type'), 'authorization_code');
+  assert.equal(formParams.get('client_id'), 'circle-web');
+  assert.equal(formParams.get('code'), 'auth-code-99');
+  assert.equal(formParams.get('code_verifier'), validVerifier);
+  assert.equal(completed.session.userId, 'kc-admin-uuid');
+  assert.equal(completed.session.roles.includes('ADMIN'), true);
+  assert.equal(completed.returnTo, '/admin');
+  assert.equal(store.has('circleup_pkce_txn'), false);
 });

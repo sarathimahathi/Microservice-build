@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAdminApi } from '../src/services/api/adminApi';
 import { buildQueryString, createApiClient, fetchGatewayHealth } from '../src/services/api/client';
-import { buildGatewayUrl, readApiConfiguration } from '../src/services/api/config';
+import { buildGatewayUrl, readApiConfiguration, readAuthConfiguration } from '../src/services/api/config';
 import { createExpenseApi } from '../src/services/api/expenseApi';
 import { createGroupApi } from '../src/services/api/groupApi';
 import { createMediaApi } from '../src/services/api/mediaApi';
@@ -257,4 +257,51 @@ test('Expense, Media, and Admin API modules target exact APISIX gateway paths an
     stub.calls[7]?.url,
     'http://localhost:9088/api/groups/11111111-1111-4111-8111-111111111111',
   );
+});
+
+test('groupApi.listGroups accepts plain JSON array and readAuthConfiguration switches mock/keycloak modes', async () => {
+  const plainListStub = createStubFetch(
+    () =>
+      new Response(
+        JSON.stringify([
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            name: 'Plain List Group',
+            owner: 'user-1',
+            members: [{ uid: 'user-1', name: 'Alice', membership: 'm-1' }],
+            rules: { expenses: true, photos: true },
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+  );
+  const groupApi = createGroupApi(
+    createApiClient({ fetchImpl: plainListStub.fetchImpl, baseUrl: 'http://localhost:9088' }),
+  );
+  const groups = await groupApi.listGroups({ accessToken: 'tok' });
+  assert.equal(Array.isArray(groups), true);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0]?.name, 'Plain List Group');
+
+  const mockCfg = readAuthConfiguration({});
+  assert.equal(mockCfg.mode, 'mock');
+  assert.equal(mockCfg.isConfigured, true);
+
+  const missingKc = readAuthConfiguration({ VITE_AUTH_MODE: 'keycloak' }, 'http://localhost:5173');
+  assert.equal(missingKc.mode, 'keycloak');
+  assert.equal(missingKc.isConfigured, false);
+
+  const kcCfg = readAuthConfiguration(
+    {
+      VITE_AUTH_MODE: 'keycloak',
+      VITE_KEYCLOAK_URL: 'http://localhost:8180/',
+      VITE_KEYCLOAK_REALM: 'circle',
+      VITE_KEYCLOAK_CLIENT_ID: 'circle-web',
+    },
+    'http://localhost:5173',
+  );
+  assert.equal(kcCfg.mode, 'keycloak');
+  assert.equal(kcCfg.isConfigured, true);
+  assert.equal(kcCfg.issuer, 'http://localhost:8180/realms/circle');
+  assert.equal(kcCfg.redirectUri, 'http://localhost:5173/login');
 });
