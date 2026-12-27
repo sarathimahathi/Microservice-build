@@ -1,0 +1,24 @@
+apisix:
+  node_listen: 9080
+  enable_admin: false
+  enable_control: true
+  enable_reuseport: true
+  router:
+    http: radixtree_uri_with_parameter
+  ssl:
+    enable: false
+
+deployment:
+  role: data_plane
+  role_data_plane:
+    config_provider: yaml
+
+nginx_config:
+  error_log: logs/error.log
+  error_log_level: warn
+  http:
+    enable_access_log: true
+    access_log: logs/access.log
+    access_log_buffer: 16384
+    access_log_format: '{"timestamp":"$time_iso8601","client_ip":"$remote_addr","method":"$request_method","path":"$uri","status":$status,"upstream":"$upstream_addr","upstream_host":"$upstream_host","upstream_status":"$upstream_status","request_time":$request_time,"upstream_response_time":"$upstream_response_time","correlation_id":"$sent_http_x_correlation_id"}'
+    access_log_format_escape: json

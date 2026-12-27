@@ -1,0 +1,135 @@
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --font-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Light Mode Surfaces — WhatsApp Web Inspired Warm Neutral Palette */
+  --color-bg-shell-backdrop: #d1d7db;
+  --color-bg-canvas: #efeae2;
+  --color-bg-surface: #ffffff;
+  --color-bg-subtle: #f7f8fa;
+  --color-bg-sidebar: #ffffff;
+  --color-bg-header: #f0f2f5;
+  --color-bg-hover: #f5f6f6;
+  --color-bg-active-row: #e9edef;
+  --color-bg-elevated: #fffef9;
+  --color-bg-suggestion: #fffdf5;
+  --color-bg-scope-bar: rgba(255, 255, 255, 0.94);
+  --color-bg-balance-strip: rgba(255, 255, 255, 0.92);
+
+  /* Ink & Typography */
+  --color-text-primary: #111b21;
+  --color-text-secondary: #3b4a54;
+  --color-text-muted: #54656f;
+  --color-text-inverse: #ffffff;
+
+  /* Borders */
+  --color-border: #e9edef;
+  --color-border-strong: #d1d7db;
+
+  /* Brand & Collaboration Accent (Emerald Teal) */
+  --color-accent: #008069;
+  --color-accent-hover: #016956;
+  --color-accent-soft: #e7fce3;
+  --color-accent-bubble: #d9fdd3;
+  --color-accent-border: #9ae6b4;
+
+  /* Semantic Status Surfaces */
+  --color-bubble-system: #f0f2f5;
+  --color-info-bg: #e0f2fe;
+  --color-info-text: #075985;
+  --color-info-border: #bae6fd;
+  --color-warning-bg: #fef3c7;
+  --color-warning-text: #92400e;
+  --color-warning-border: #fde68a;
+  --color-success-bg: #dcfce7;
+  --color-success-text: #166534;
+  --color-success-border: #a7f3d0;
+  --color-danger-bg: #fee2e2;
+  --color-danger-text: #991b1b;
+  --color-danger-border: #fecaca;
+
+  /* Skeleton & Backdrop */
+  --color-skeleton-base: rgba(17, 27, 33, 0.08);
+  --color-skeleton-shine: rgba(17, 27, 33, 0.14);
+  --color-backdrop: rgba(17, 27, 33, 0.54);
+
+  /* Radii & Shadows */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+  --shadow-xs: 0 1px 2px rgba(11, 20, 26, 0.07);
+  --shadow-sm: 0 4px 12px rgba(11, 20, 26, 0.1);
+  --shadow-lg: 0 14px 34px rgba(11, 20, 26, 0.18);
+
+  /* Workspace Layout Metrics */
+  --left-rail-width: clamp(21.5rem, 30vw, 27.5rem);
+  --right-panel-width: clamp(19rem, 24vw, 23rem);
+  --sidebar-width: var(--left-rail-width);
+  --header-height: 3.85rem;
+  --mobile-nav-height: 3.75rem;
+  --content-max-width: 66rem;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Dark Mode Surfaces — High-Contrast WhatsApp Dark Palette */
+  --color-bg-shell-backdrop: #090e11;
+  --color-bg-canvas: #0b141a;
+  --color-bg-surface: #111b21;
+  --color-bg-subtle: #182229;
+  --color-bg-sidebar: #111b21;
+  --color-bg-header: #202c33;
+  --color-bg-hover: #2a3942;
+  --color-bg-active-row: #2a3942;
+  --color-bg-elevated: #182229;
+  --color-bg-suggestion: #1a242b;
+  --color-bg-scope-bar: rgba(17, 27, 33, 0.94);
+  --color-bg-balance-strip: rgba(24, 34, 41, 0.94);
+
+  /* Ink & Typography */
+  --color-text-primary: #e9edef;
+  --color-text-secondary: #c5ced4;
+  --color-text-muted: #8b9aa3;
+  --color-text-inverse: #0b141a;
+
+  /* Borders */
+  --color-border: rgba(134, 150, 160, 0.2);
+  --color-border-strong: rgba(134, 150, 160, 0.34);
+
+  /* Brand & Collaboration Accent (Luminous Emerald for AA contrast on Dark) */
+  --color-accent: #00a884;
+  --color-accent-hover: #06cf9c;
+  --color-accent-soft: rgba(0, 168, 132, 0.16);
+  --color-accent-bubble: #005c4b;
+  --color-accent-border: rgba(0, 168, 132, 0.45);
+
+  /* Semantic Status Surfaces (High Contrast on Dark) */
+  --color-bubble-system: #182229;
+  --color-info-bg: rgba(56, 189, 248, 0.16);
+  --color-info-text: #7dd3fc;
+  --color-info-border: rgba(56, 189, 248, 0.35);
+  --color-warning-bg: rgba(251, 191, 36, 0.16);
+  --color-warning-text: #fcd34d;
+  --color-warning-border: rgba(251, 191, 36, 0.35);
+  --color-success-bg: rgba(34, 197, 94, 0.16);
+  --color-success-text: #86efac;
+  --color-success-border: rgba(34, 197, 94, 0.35);
+  --color-danger-bg: rgba(248, 113, 113, 0.16);
+  --color-danger-text: #fca5a5;
+  --color-danger-border: rgba(248, 113, 113, 0.35);
+
+  /* Skeleton & Backdrop */
+  --color-skeleton-base: rgba(233, 237, 239, 0.08);
+  --color-skeleton-shine: rgba(233, 237, 239, 0.15);
+  --color-backdrop: rgba(0, 0, 0, 0.7);
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 6px 16px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 16px 38px rgba(0, 0, 0, 0.5);
+}

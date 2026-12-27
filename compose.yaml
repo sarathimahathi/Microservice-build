@@ -248,9 +248,218 @@ services:
     volumes:
       - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./backend/api-gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+  member2-db:
+    profiles: ["member2"]
+    image: postgres:16-alpine
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: {PGPASSWORD: local-postgres}
+    volumes: ["./infra/postgres/init-databases.sql:/init-databases.sql:ro"]
+    command: psql -h postgres -U postgres -v ON_ERROR_STOP=1 -f /init-databases.sql
+  member2-topics:
+    profiles: ["member2"]
+    image: apache/kafka:3.9.1
+    restart: "no"
+    depends_on:
+      kafka: {condition: service_started}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          if /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1; then
+            break
+          fi
+          sleep 2
+        done
+        for topic in \
+          circleup.expense.events.v1 \
+          circleup.settlement.events.v1 \
+          circleup.media.lifecycle.v1 \
+          circleup.admin.enforcement.v1; do
+          /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server kafka:9092 \
+            --create \
+            --if-not-exists \
+            --topic "$$topic" \
+            --partitions 1 \
+            --replication-factor 1
+        done
+  minio:
+    profiles: ["member2"]
+    image: pgsty/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-local-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-local-minio-password}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  clamav:
+    profiles: ["member2"]
+    image: clamav/clamav:1.5-debian
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_StreamMaxLength: ${CLAMAV_STREAM_MAX_LENGTH:-15M}
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      CLAMD_STARTUP_TIMEOUT: ${CLAMAV_STARTUP_TIMEOUT:-300}
+    volumes:
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 360s
+  expense-service:
+    profiles: ["member2"]
+    build:
+      context: ./expense-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://postgres:5432/expense_db
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-local-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_EXPENSE_EVENTS_TOPIC: circleup.expense.events.v1
+      KAFKA_SETTLEMENT_EVENTS_TOPIC: circleup.settlement.events.v1
+      OUTBOX_PUBLISHER_ENABLED: "true"
+      GROUP_SERVICE_ENABLED: "true"
+      GROUP_SERVICE_BASE_URL: http://groups:8082
+      GROUP_SERVICE_MEMBERSHIP_PATH: /api/groups/{groupId}
+      JWT_ISSUER_URI: http://localhost:8180/realms/circle
+      JWT_JWK_SET_URI: http://keycloak:8080/realms/circle/protocol/openid-connect/certs
+      JWT_EXPECTED_ISSUER: http://localhost:8180/realms/circle
+      JWT_EXPECTED_AUDIENCE: circle-api
+      JWT_ROLES_CLAIM: roles
+      JWT_ROLE_PREFIX: ROLE_
+      EXPENSE_GRPC_ENABLED: "true"
+      EXPENSE_GRPC_PORT: 9091
+      EXPENSE_GRPC_EXPECTED_CALLER: admin-service
+      GRPC_INTERNAL_SHARED_SECRET: ${GRPC_INTERNAL_SHARED_SECRET:-}
+      OPENAPI_PUBLIC_ACCESS: "false"
+      SECURITY_PERMIT_SWAGGER: "false"
+    depends_on:
+      postgres: {condition: service_healthy}
+      member2-db: {condition: service_completed_successfully}
+      member2-topics: {condition: service_completed_successfully}
+      groups: {condition: service_started}
+      keycloak: {condition: service_started}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+  media-service:
+    profiles: ["member2"]
+    build:
+      context: ./media-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8082
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: media_db
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-local-postgres}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: http://localhost:9080
+      MINIO_REGION: us-east-1
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-local-minio}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-local-minio-password}
+      MINIO_BUCKET: circleup-media
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MEDIA_OUTBOX_PUBLISHER_ENABLED: "true"
+      MEDIA_OUTBOX_PUBLISHER_TOPIC: circleup.media.lifecycle.v1
+      MEDIA_MODERATION_CONSUMER_ENABLED: "true"
+      MEDIA_MODERATION_CONSUMER_TOPIC: circleup.admin.enforcement.v1
+      JWT_ISSUER_URI: http://localhost:8180/realms/circle
+      JWT_JWK_SET_URI: http://keycloak:8080/realms/circle/protocol/openid-connect/certs
+      JWT_EXPECTED_ISSUER: http://localhost:8180/realms/circle
+      JWT_EXPECTED_AUDIENCE: circle-api
+      JWT_AUDIENCE: circle-api
+      JWT_ROLES_CLAIM: roles
+      JWT_ROLE_PREFIX: ROLE_
+      GROUP_SERVICE_AUTHZ_ENABLED: "true"
+      GROUP_SERVICE_AUTHZ_CONTRACT_VERIFIED: "true"
+      GROUP_SERVICE_BASE_URL: http://groups:8082
+      MEDIA_GRPC_ENABLED: "true"
+      MEDIA_GRPC_PORT: 9095
+      MEDIA_GRPC_EXPECTED_CALLER: admin-service
+      GRPC_INTERNAL_SHARED_SECRET: ${GRPC_INTERNAL_SHARED_SECRET:-}
+      OPENAPI_PUBLIC_ACCESS: "false"
+    depends_on:
+      postgres: {condition: service_healthy}
+      member2-db: {condition: service_completed_successfully}
+      member2-topics: {condition: service_completed_successfully}
+      minio: {condition: service_healthy}
+      clamav: {condition: service_healthy}
+      groups: {condition: service_started}
+      keycloak: {condition: service_started}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+  admin-service:
+    profiles: ["member2"]
+    build:
+      context: ./admin-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8083
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: admin_db
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-local-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ADMIN_OUTBOX_PUBLISHER_ENABLED: "true"
+      ADMIN_OUTBOX_PUBLISHER_TOPIC: circleup.admin.enforcement.v1
+      JWT_ISSUER_URI: http://localhost:8180/realms/circle
+      JWT_JWK_SET_URI: http://keycloak:8080/realms/circle/protocol/openid-connect/certs
+      JWT_EXPECTED_ISSUER: http://localhost:8180/realms/circle
+      JWT_EXPECTED_AUDIENCE: circle-api
+      JWT_USER_ID_CLAIM: sub
+      JWT_ROLES_CLAIM: roles
+      JWT_ROLE_PREFIX: ROLE_
+      ADMIN_GRPC_ENFORCEMENT_ENABLED: "true"
+      ADMIN_GRPC_CALLER_SERVICE_NAME: admin-service
+      EXPENSE_GRPC_HOST: expense-service
+      EXPENSE_GRPC_PORT: 9091
+      MEDIA_GRPC_HOST: media-service
+      MEDIA_GRPC_PORT: 9095
+      GRPC_INTERNAL_SHARED_SECRET: ${GRPC_INTERNAL_SHARED_SECRET:-}
+      OPENAPI_PUBLIC_ACCESS: "false"
+    depends_on:
+      postgres: {condition: service_healthy}
+      member2-db: {condition: service_completed_successfully}
+      member2-topics: {condition: service_completed_successfully}
+      keycloak: {condition: service_started}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/actuator/health/readiness | grep -q '\"status\":\"UP\"' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
 volumes:
   calls-data:
   events-data:
   notifications-data:
   db:
   events:
+  minio_data:
+  clamav_db:
