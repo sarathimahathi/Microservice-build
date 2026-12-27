@@ -1,0 +1,163 @@
+# Declarative Apache APISIX standalone configuration for CircleUp local integration.
+# Reloaded automatically by APISIX when modified; must end with #END.
+
+upstreams:
+  - id: expense-service
+    name: expense-service
+    type: roundrobin
+    nodes:
+      "expense-service:8081": 1
+    timeout:
+      connect: 5
+      send: 15
+      read: 15
+
+  - id: media-service
+    name: media-service
+    type: roundrobin
+    nodes:
+      "media-service:8082": 1
+    timeout:
+      connect: 5
+      send: 60
+      read: 60
+
+  - id: admin-service
+    name: admin-service
+    type: roundrobin
+    nodes:
+      "admin-service:8083": 1
+    timeout:
+      connect: 5
+      send: 15
+      read: 15
+
+global_rules:
+  - id: circleup-gateway-defaults
+    plugins:
+      cors:
+        allow_origins: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+        max_age: 3600
+        allow_credential: false
+      request-id:
+        header_name: "X-Correlation-Id"
+        include_in_response: true
+        algorithm: "uuid"
+      proxy-rewrite:
+        headers:
+          remove:
+            - "X-User-Id"
+            - "X-User-Roles"
+            - "X-User-Role"
+            - "X-Actor-Id"
+            - "X-Forwarded-User"
+
+routes:
+  # ---------------------------------------------------------------------------
+  # Gateway Readiness Probe
+  # ---------------------------------------------------------------------------
+  - id: gateway-health
+    name: gateway-health
+    uri: /gateway/health
+    methods: ["GET"]
+    plugins:
+      mocking:
+        response_status: 200
+        content_type: "application/json"
+        response_example: '{"status":"UP","gateway":"apisix"}'
+        with_mock_header: false
+
+  # ---------------------------------------------------------------------------
+  # Expense Service (expense-service:8081)
+  # ---------------------------------------------------------------------------
+  - id: expense-group-expenses
+    name: expense-group-expenses
+    uri: /api/v1/groups/*/expenses
+    methods: ["GET", "POST"]
+    upstream_id: expense-service
+
+  - id: expense-item-operations
+    name: expense-item-operations
+    uri: /api/v1/expenses/*
+    methods: ["GET", "POST"]
+    upstream_id: expense-service
+
+  - id: expense-group-settlements
+    name: expense-group-settlements
+    uri: /api/v1/groups/*/settlements
+    methods: ["GET", "POST"]
+    upstream_id: expense-service
+
+  - id: expense-settlement-operations
+    name: expense-settlement-operations
+    uri: /api/v1/settlements/*
+    methods: ["POST"]
+    upstream_id: expense-service
+
+  - id: expense-group-balances
+    name: expense-group-balances
+    uri: /api/v1/groups/*/balances
+    methods: ["GET"]
+    upstream_id: expense-service
+
+  - id: expense-group-settlement-suggestions
+    name: expense-group-settlement-suggestions
+    uri: /api/v1/groups/*/settlement-suggestions
+    methods: ["GET"]
+    upstream_id: expense-service
+
+  # ---------------------------------------------------------------------------
+  # Media Service (media-service:8082)
+  # ---------------------------------------------------------------------------
+  - id: media-group-media
+    name: media-group-media
+    uris:
+      - /api/v1/groups/*/media
+      - /api/v1/groups/*/media/*
+    methods: ["GET", "POST"]
+    upstream_id: media-service
+
+  - id: media-item-operations
+    name: media-item-operations
+    uri: /api/v1/media/*
+    methods: ["GET", "POST", "PATCH", "DELETE"]
+    upstream_id: media-service
+
+  - id: media-group-albums
+    name: media-group-albums
+    uris:
+      - /api/v1/groups/*/albums
+      - /api/v1/groups/*/albums/*
+    methods: ["GET", "POST"]
+    upstream_id: media-service
+
+  - id: media-album-operations
+    name: media-album-operations
+    uri: /api/v1/albums/*
+    methods: ["GET", "POST", "DELETE"]
+    upstream_id: media-service
+
+  - id: media-group-storage-usage
+    name: media-group-storage-usage
+    uri: /api/v1/groups/*/storage-usage
+    methods: ["GET"]
+    upstream_id: media-service
+
+  # ---------------------------------------------------------------------------
+  # Admin Service (admin-service:8083)
+  # ---------------------------------------------------------------------------
+  - id: admin-reports-submit
+    name: admin-reports-submit
+    uri: /api/v1/reports
+    methods: ["POST"]
+    upstream_id: admin-service
+
+  - id: admin-console-operations
+    name: admin-console-operations
+    uri: /api/v1/admin/*
+    methods: ["GET", "POST", "PATCH"]
+    upstream_id: admin-service
+#END
