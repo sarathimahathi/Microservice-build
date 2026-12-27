@@ -1,9 +1,10 @@
 """
 DEVELOPMENT-ONLY Mock Group Service for local CircleUp E2E integration testing.
 
-NOT FOR PRODUCTION USE. Implements only the temporary endpoints needed by:
-  - Media Service: GET /api/groups/{groupId}
-  - Expense Service: POST /internal/groups/{groupId}/members/validate
+NOT FOR PRODUCTION USE. Mirrors the real Group Service endpoints:
+  - GET /api/groups -> plain JSON list of caller's groups (428 if profile unregistered)
+  - GET /api/groups/authorize -> gateway forward-auth check (401/428/403/200)
+  - GET /api/groups/{group_id} -> group details + members + rules (401/428/404/403/200)
 """
 
 from __future__ import annotations
@@ -19,30 +20,23 @@ from uuid import UUID
 import jwt
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
-from fastapi import FastAPI, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, Header, HTTPException, Query, Response, status
 
-from fixtures import get_fixture_group, get_fixture_member_uids, list_fixture_groups_for_user
+from fixtures import (
+    USER_UNREGISTERED,
+    get_fixture_group,
+    get_fixture_member_uids,
+    list_fixture_groups_for_user,
+)
 
 logger = logging.getLogger("mock-group-service")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s : %(message)s")
 
+DEFAULT_AUDIENCE = "circle-api"
 CANONICAL_UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     re.IGNORECASE,
 )
-
-
-class ExpenseMembershipValidationRequest(BaseModel):
-    groupId: str = Field(..., min_length=1, max_length=100)
-    actorUserId: str = Field(..., min_length=1, max_length=100)
-    memberUserIds: list[str] = Field(default_factory=list)
-
-
-class ExpenseMembershipValidationResponse(BaseModel):
-    groupExists: bool
-    actorAuthorized: bool
-    allMembersValid: bool
 
 
 def load_rsa_public_key(public_key_path: str) -> RSAPublicKey:
@@ -124,6 +118,14 @@ def extract_verified_subject(
     return subject.strip()
 
 
+def require_registered_profile(caller_sub: str) -> None:
+    if caller_sub == USER_UNREGISTERED:
+        raise HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
+            detail="Profile is not registered",
+        )
+
+
 def create_app(
     *,
     public_key_path: str | None = None,
@@ -136,15 +138,15 @@ def create_app(
         or os.environ.get("MOCK_GROUP_JWT_PUBLIC_KEY_LOCATION", "/app/keys/jwt-public.pem")
     )
     resolved_issuer = (
-        expected_issuer
+        (expected_issuer.strip() or None)
         if expected_issuer is not None
         else (os.environ.get("MOCK_GROUP_JWT_ISSUER", "").strip() or None)
     )
-    resolved_audience = (
-        expected_audience
-        if expected_audience is not None
-        else (os.environ.get("MOCK_GROUP_JWT_AUDIENCE", "").strip() or None)
-    )
+    if expected_audience is not None:
+        resolved_audience = expected_audience.strip() or None
+    else:
+        env_audience = os.environ.get("MOCK_GROUP_JWT_AUDIENCE")
+        resolved_audience = (env_audience.strip() or None) if env_audience is not None else DEFAULT_AUDIENCE
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -155,8 +157,8 @@ def create_app(
 
     application = FastAPI(
         title="CircleUp Development Mock Group Service",
-        description="Temporary local testing substitute for Media and Expense group authorization.",
-        version="0.1.0-dev-mock",
+        description="Temporary local testing substitute matching real Group Service contracts.",
+        version="0.2.0-dev-mock",
         lifespan=lifespan,
     )
 
@@ -167,14 +169,50 @@ def create_app(
     @application.get("/api/groups")
     def list_groups(
         authorization: str | None = Header(default=None),
-    ) -> dict[str, list[dict[str, Any]]]:
+    ) -> list[dict[str, Any]]:
         caller_sub = extract_verified_subject(
             authorization,
             resolved_key,
             expected_issuer=resolved_issuer,
             expected_audience=resolved_audience,
         )
-        return {"groups": list_fixture_groups_for_user(caller_sub)}
+        require_registered_profile(caller_sub)
+        return list_fixture_groups_for_user(caller_sub)
+
+    @application.get("/api/groups/authorize")
+    def authorize_request(
+        response: Response,
+        authorization: str | None = Header(default=None),
+        x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
+        x_group_id: str | None = Header(default=None, alias="X-Group-Id"),
+        group_id: str | None = Query(default=None, alias="groupId"),
+    ) -> dict[str, str]:
+        caller_sub = extract_verified_subject(
+            authorization,
+            resolved_key,
+            expected_issuer=resolved_issuer,
+            expected_audience=resolved_audience,
+        )
+        require_registered_profile(caller_sub)
+
+        target_group = group_id or x_group_id
+        if target_group:
+            canonical_group_id = parse_canonical_uuid(target_group)
+            group = get_fixture_group(canonical_group_id)
+            if group is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Group not found",
+                )
+            if caller_sub not in get_fixture_member_uids(group):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Actor is not a member of this group",
+                )
+
+        if x_request_id and x_request_id.strip():
+            response.headers["X-Request-Id"] = x_request_id.strip()
+        return {"status": "AUTHORIZED", "sub": caller_sub}
 
     @application.get("/api/groups/{group_id}")
     def get_group(
@@ -187,6 +225,7 @@ def create_app(
             expected_issuer=resolved_issuer,
             expected_audience=resolved_audience,
         )
+        require_registered_profile(caller_sub)
         canonical_group_id = parse_canonical_uuid(group_id)
 
         group = get_fixture_group(canonical_group_id)
@@ -204,46 +243,6 @@ def create_app(
             )
 
         return group
-
-    @application.post(
-        "/internal/groups/{group_id}/members/validate",
-        response_model=ExpenseMembershipValidationResponse,
-    )
-    def validate_group_members(
-        group_id: str,
-        payload: ExpenseMembershipValidationRequest,
-    ) -> ExpenseMembershipValidationResponse:
-        normalized_path_id = group_id.strip()
-        normalized_body_id = payload.groupId.strip()
-        if not normalized_path_id or normalized_path_id != normalized_body_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Path groupId must match body groupId",
-            )
-
-        group = get_fixture_group(normalized_path_id)
-        if group is None:
-            return ExpenseMembershipValidationResponse(
-                groupExists=False,
-                actorAuthorized=False,
-                allMembersValid=False,
-            )
-
-        member_uids = get_fixture_member_uids(group)
-        expenses_enabled = bool(group.get("rules", {}).get("expenses", True))
-        actor_uid = payload.actorUserId.strip()
-        actor_authorized = expenses_enabled and bool(actor_uid) and actor_uid in member_uids
-
-        all_members_valid = all(
-            bool(member_id and member_id.strip()) and member_id.strip() in member_uids
-            for member_id in payload.memberUserIds
-        )
-
-        return ExpenseMembershipValidationResponse(
-            groupExists=True,
-            actorAuthorized=actor_authorized,
-            allMembersValid=all_members_valid,
-        )
 
     return application
 
