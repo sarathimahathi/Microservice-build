@@ -6,7 +6,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -101,10 +100,15 @@ public class JwtRoleConverter implements Converter<Jwt, AbstractAuthenticationTo
         }
 
         String prefix = jwtProperties.getRolePrefix();
-        return rawRoles.stream()
-                .map(role -> normalizeAuthority(role, prefix))
-                .map(SimpleGrantedAuthority::new)
-                .collect(Collectors.toUnmodifiableSet());
+        Set<GrantedAuthority> authorities = new LinkedHashSet<>();
+        for (String role : rawRoles) {
+            String normalized = normalizeAuthority(role, prefix);
+            authorities.add(new SimpleGrantedAuthority(normalized));
+            if ("CIRCLE-ADMIN".equalsIgnoreCase(role) || "ROLE_CIRCLE-ADMIN".equalsIgnoreCase(normalized)) {
+                authorities.add(new SimpleGrantedAuthority(AdminRoles.ROLE_ADMIN));
+            }
+        }
+        return Set.copyOf(authorities);
     }
 
     private static String normalizeAuthority(String rawRole, String prefix) {
