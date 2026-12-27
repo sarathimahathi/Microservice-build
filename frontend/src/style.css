@@ -1,6 +1,22 @@
 * {
   box-sizing: border-box;
 }
+.circlePreview {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 16px;
+  background: linear-gradient(120deg, #063f35b5, #0c392ead), url(/hands.png) center/cover;
+}
+.circlePreview > div {
+  width: min(100%,480px);
+  text-align: center;
+  padding: 44px 36px;
+  background: white;
+  border-radius: 34px;
+  box-shadow: 0 18px 70px #03291f50;
+}
+.circlePreview p { color: #44655e; line-height: 1.55; }
 :root {
   font:
     15px "Segoe UI",

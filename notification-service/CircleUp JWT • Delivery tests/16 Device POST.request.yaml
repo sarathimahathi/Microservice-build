@@ -1,0 +1,15 @@
+$kind: http-request
+url: http://127.0.0.1:8084/api/notifications/devices
+method: POST
+headers:
+  Authorization: "{{jwtHeader}}"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "token": "{{deviceToken}}"
+    }
+auth:
+  type: noauth
+order: 16000

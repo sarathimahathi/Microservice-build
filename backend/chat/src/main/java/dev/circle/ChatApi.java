@@ -42,6 +42,15 @@ public class ChatApi {
         return store.unread(store.user(jwt));
     }
 
+    record RoomAccess(String uid, boolean direct, List<String> members) {}
+
+    @GetMapping("/{room}/access")
+    public RoomAccess access(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room) {
+        String uid=store.user(jwt);
+        var members=store.audience(room,uid).stream().map(ChatStore.Person::uid).toList();
+        return new RoomAccess(uid,store.isDirect(room),members);
+    }
+
     @GetMapping("/direct")
     public List<ChatStore.Direct> direct(@AuthenticationPrincipal Jwt jwt) { return store.directs(store.user(jwt)); }
 

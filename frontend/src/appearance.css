@@ -1,0 +1,246 @@
+.app nav .themeToggle {
+  margin-top: auto;
+}
+.app nav .themeToggle + a {
+  margin-top: 0;
+}
+.app article > header > .chatPhoto:hover {
+  box-shadow: 0 0 0 3px #18af7650;
+}
+.app article > header .title:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+:root[data-appearance="dark"] {
+  color-scheme: dark;
+  --panel: #191b1c;
+  --raised: #252829;
+  --field: #2e3132;
+  --text: #f1f4f3;
+  --secondary: #b0bab9;
+  --accent: #58df9a;
+  --soft: #202324;
+  --line: #353a3b;
+  --green: #139466;
+  color: var(--text);
+  background: var(--panel);
+  scrollbar-color: #515859 transparent;
+
+  .app {
+    --soft: #202324;
+    --line: #353a3b;
+    --green: #139466;
+    background: var(--panel);
+    color: var(--text);
+  }
+  .app aside,
+  .app aside > header,
+  .app article > header,
+  .app > main,
+  .app .tools,
+  main:not(.manager) > section {
+    background: var(--panel);
+  }
+  .app article > header {
+    border-bottom: 1px solid var(--line);
+  }
+  .app nav,
+  .app .title small,
+  .app aside > .row small,
+  .app aside > .row > svg,
+  .app .search,
+  .app .filters button,
+  .app small,
+  .app .day,
+  .app .deletedText,
+  .app .intro,
+  .app time,
+  .app .bubble p,
+  .app .keyPanel,
+  .app .encryptionPanel p {
+    color: var(--secondary);
+  }
+  .app nav hr,
+  .app .filters button,
+  .app .callDropdown,
+  .app .callDropdown hr,
+  .app .callChoices label,
+  .app .featureBackdrop section > div:not(.callTracks) {
+    border-color: var(--line);
+  }
+  .app .wordmark img {
+    filter: none;
+  }
+  .app .themeToggle,
+  .app .callMessage a,
+  .app .encryptionPanel summary,
+  .app .encryptionPanel h3,
+  .app .pendingMessage button,
+  .app .keyPanel svg {
+    color: var(--accent);
+  }
+  .app :is(.row div, .title, .row strong, .title strong, .active),
+  .app nav button:first-of-type {
+    color: var(--text);
+  }
+  .app nav button:first-of-type,
+  .app aside > .row.active,
+  .app .search,
+  .app :is(footer, footer form, footer input),
+  .app .callLauncher > button[aria-expanded="true"],
+  .app .callSetup .kindSwitch button[aria-pressed="false"] {
+    background: var(--field);
+    color: var(--text);
+  }
+  .app
+    :is(nav, aside, article > header, .options, .attachMenu, .overlay)
+    button:not(.primary, .createChat, .dismiss, .title, .chatPhoto):hover,
+  .app nav a:hover,
+  .app footer button:not(.sendChat, .dismiss):hover {
+    background: #ffffff14;
+  }
+  .app :is(input, textarea)::placeholder,
+  .manager input::placeholder {
+    color: #a7b2b0;
+  }
+  .app .filters button[aria-pressed="true"],
+  .app aside .privacyNotice,
+  .app .securitySummary,
+  .app .encryptionPanel section > button,
+  .app .groupInfo [role="status"],
+  .app .deleteDialog button:last-child,
+  .manager .adminStatus {
+    background: #103c31;
+    color: #83edbf;
+    border-color: #25604c;
+  }
+  .app .violet.avatar {
+    background: #30294d;
+    color: #b9a9ff;
+  }
+  .app .rose.avatar {
+    background: #412133;
+    color: #ff88b2;
+  }
+  .app .mint.avatar {
+    background: #123b35;
+    color: #74e6bf;
+  }
+  .app .blue.avatar {
+    background: #123346;
+    color: #68cafb;
+  }
+  .app .peach.avatar,
+  .app .self {
+    background: #40291e;
+    color: #ffab7e;
+  }
+
+  .app article {
+    background: #131616;
+  }
+  .app article .wallpaper {
+    color: #292d2c;
+  }
+  .app article[data-theme="Mint"] {
+    background: #101e1a;
+  }
+  .app article[data-theme="Mint"] .wallpaper {
+    color: #203930;
+  }
+  .app article[data-theme="Sky"] {
+    background: #111d27;
+  }
+  .app article[data-theme="Sky"] .wallpaper {
+    color: #223647;
+  }
+  .app article[data-theme="Lavender"] {
+    background: #201a29;
+  }
+  .app article[data-theme="Lavender"] .wallpaper {
+    color: #392e49;
+  }
+  .app .history .bubble {
+    --bubble: #272b2c;
+    background: var(--bubble);
+    color: var(--text);
+  }
+  .app .history .bubble.mine {
+    --bubble: #075644;
+  }
+  .app .history .bubble::before {
+    border-top-color: var(--bubble);
+  }
+  .app .history .bubble b {
+    color: #65d2f8;
+  }
+  .app .history .bubble.mine time {
+    color: #bdd6ce;
+  }
+  .app .receipt {
+    color: #b7d3cc;
+  }
+  .app .receipt.seen {
+    color: #65d6ff;
+  }
+  .app .history .bubble:focus-visible {
+    outline-color: var(--accent);
+  }
+  .app .day,
+  .app .intro,
+  .app .chatFile,
+  .app footer .threadNotice,
+  .app .threadNotice button {
+    background: var(--raised);
+    color: #c3d5ce;
+  }
+  .app
+    :is(
+      .options,
+      .attachMenu,
+      .callDropdown,
+      .overlay section,
+      .overlay section header,
+      .deleteDialog,
+      .encryptionPanel
+    ),
+  .app .featureBackdrop:not(.callBackdrop) section,
+  .eventPopup,
+  .manager .adminCard {
+    background: var(--raised);
+    color: var(--text);
+    border-color: var(--line);
+  }
+  .app .overlay :is(input:not([type="checkbox"]), textarea),
+  .manager section input:not([type="checkbox"]),
+  .app select,
+  .manager select,
+  .eventPopup :is(input, textarea, select) {
+    background: var(--field);
+    border-color: #4b5554;
+    color: var(--text);
+  }
+  .eventPopup {
+    --evLine: #46514f;
+    --evGreen: #087456;
+  }
+  .eventPopup :is(.evMeta, label, p, .evLine, .evItem small),
+  .manager .adminCard p {
+    color: var(--secondary);
+  }
+  .eventPopup button.evItem {
+    color: var(--text);
+  }
+  .app .deleteDialog button:not(:last-child),
+  .app .overlay [role="alert"],
+  .manager [role="alert"],
+  .manager .line label:has(input:checked),
+  .eventPopup button.evDanger,
+  .eventPopup [role="alert"] {
+    color: #ff969d;
+  }
+  .manager h3 {
+    color: var(--accent);
+  }
+}

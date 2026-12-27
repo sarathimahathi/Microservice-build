@@ -1,0 +1,26 @@
+$kind: http-request
+description: Retry for about 11 seconds while Kafka delivers. Save noticeId.
+url: http://localhost:9080/api/notifications?limit=50&offset=0
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+      setTimeout(()=>{},1500);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 06.04", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        const hit=data.find(n=>n.category==="EVENT" && n.body.includes(pm.variables.get("runTag")));
+      const n=Number(pm.variables.get("tries")||0);
+      if(!hit && n<6){pm.variables.set("tries",n+1);pm.execution.setNextRequest(pm.info.requestName);}
+      else pm.test("Received this event",()=>{pm.expect(hit).to.be.an("object");pm.variables.set("noticeId",hit.id);});
+      }
+    language: text/javascript
+order: 4000

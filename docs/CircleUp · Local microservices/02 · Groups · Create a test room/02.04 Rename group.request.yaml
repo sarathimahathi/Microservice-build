@@ -1,0 +1,29 @@
+$kind: http-request
+description: Name changes on this test group only.
+url: http://localhost:9080/api/groups/{{gid}}
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "PM {{runTag}} QA"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 02.04", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("name matches",()=>pm.expect(data.name).to.eql("PM "+pm.variables.get("runTag")+" QA"));
+      }
+    language: text/javascript
+order: 4000

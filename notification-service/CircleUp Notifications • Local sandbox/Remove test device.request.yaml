@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{base}}/api/notifications/devices"
+method: DELETE
+headers:
+  X-User-Id: "{{user}}"
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "token": "demo-{{user}}"
+    }
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 204",()=>pm.response.to.have.status(204));
+    language: text/javascript
+order: 15000

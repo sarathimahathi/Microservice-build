@@ -572,3 +572,39 @@ article > header .avatar {
 .recoveryCode {display:block;overflow-wrap:anywhere;user-select:all;padding:12px;background:#eef6f4}
 .pendingMessage small {display:block;margin-top:5px;font-size:12px;color:#305b50}
 .app .pendingMessage button {display:block;width:auto;height:auto;padding:5px 0;color:#075349;font-size:12px;text-decoration:underline}
+
+.app .deleteGroup, .app .overlay form [role="alert"] { color: #aa2128; }
+.app .deleteGroup:hover { background: #fff0ef; }
+.app .overlay form button:disabled { opacity: .65; cursor: wait; }
+.app aside > header > .createChat { position: relative; z-index: 5; }
+
+.memberPicker {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.memberPicker legend { font-weight: 600; padding: 0 4px; }
+.memberPicker input[type="search"], .memberPicker textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  font: inherit;
+  background: var(--soft);
+  border: 0;
+  border-radius: 10px;
+  resize: vertical;
+}
+.memberPicker small { display: block; margin-top: 6px; color: #526268; }
+.memberChoices { max-height: 22vh; overflow: auto; margin: 6px 0 12px; }
+.memberChoices label:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.memberChoices input { width: 18px; height: 18px; flex: none; accent-color: var(--green); }

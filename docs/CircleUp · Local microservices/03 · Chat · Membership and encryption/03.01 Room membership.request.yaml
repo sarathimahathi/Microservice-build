@@ -1,0 +1,23 @@
+$kind: http-request
+description: Wait briefly for Kafka to propagate membership.
+url: http://localhost:9080/api/chat/{{gid}}/access
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+      setTimeout(()=>{},2200);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 03.01", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("direct matches",()=>pm.expect(data.direct).to.eql(false));pm.test("Both members",()=>pm.expect(data.members).to.have.length(2));
+      }
+    language: text/javascript
+order: 1000

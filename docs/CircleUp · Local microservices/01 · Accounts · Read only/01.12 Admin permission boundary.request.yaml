@@ -1,0 +1,13 @@
+$kind: http-request
+description: Use an ordinary member, not an administrator.
+url: http://localhost:9080/api/groups/manage
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 403 · 01.12", () => pm.response.to.have.status(403));
+    language: text/javascript
+order: 12000

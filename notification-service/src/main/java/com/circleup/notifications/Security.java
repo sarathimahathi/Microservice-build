@@ -20,7 +20,7 @@ import static org.springframework.security.config.Customizer.withDefaults;
 @Configuration
 class Security {
     @Bean
-    SecurityFilterChain chain(HttpSecurity http, @Value("${app.auth}") String mode,
+    SecurityFilterChain chain(HttpSecurity http, SocketTickets tickets, @Value("${app.auth}") String mode,
         @Value("${server.address}") String address,
         @Value("${spring.security.oauth2.resourceserver.jwt.audiences:}") String audience) throws Exception {
         http.csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -41,6 +41,17 @@ class Security {
                 }
             },AnonymousAuthenticationFilter.class);
         } else if ("jwt".equals(mode) && !audience.isBlank()) {
+            http.addFilterBefore(new OncePerRequestFilter() {
+                protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)
+                        throws IOException,ServletException {
+                    if ("/ws/notifications".equals(req.getRequestURI()) &&
+                            "websocket".equalsIgnoreCase(req.getHeader("Upgrade"))) {
+                        var user=tickets.take(req.getParameter("ticket"));
+                        if(user!=null) SecurityContextHolder.getContext().setAuthentication(user);
+                    }
+                    chain.doFilter(req,res);
+                }
+            },AnonymousAuthenticationFilter.class);
             http.oauth2ResourceServer(o->o.jwt(withDefaults()));
         } else throw new IllegalStateException("Configure JWT issuer and audience or use local mode on 127.0.0.1");
         return http.build();

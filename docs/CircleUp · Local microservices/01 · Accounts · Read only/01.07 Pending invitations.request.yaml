@@ -1,0 +1,18 @@
+$kind: http-request
+description: An empty list is valid.
+url: http://localhost:9080/api/groups/inbox
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 01.07", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("List",()=>pm.expect(data).to.be.an("array"));
+      }
+    language: text/javascript
+order: 7000

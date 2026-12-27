@@ -1,0 +1,3 @@
+$kind: collection
+description: Admin token only. These change policy and user data. Never use real accounts. Use a disposable scope and restore old settings afterward.
+order: 11000

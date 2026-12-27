@@ -16,6 +16,7 @@ enum EventKind {
     CHAT_MESSAGE(Category.CHAT,"New message"),
     EXPENSE_ADDED(Category.EXPENSE,"Expense added"),
     MEDIA_SHARED(Category.MEDIA,"Media shared"),
+    EVENT_CHANGED(Category.EVENT,"Group event"),
     EVENT_REMINDER(Category.EVENT,"Event reminder"),
     CALL_RINGING, CALL_ANSWERED, CALL_CANCELLED, CALL_REJECTED, CALL_ENDED, CALL_MISSED;
     final Category category;

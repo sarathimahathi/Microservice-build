@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{base}}/api/groups/temple-trip/events/{{id}}"
+method: GET
+headers:
+  X-User-Id: visitor
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 403", () => pm.response.to.have.status(403));
+    language: text/javascript
+order: 6000

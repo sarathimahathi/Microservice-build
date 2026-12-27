@@ -1,0 +1,16 @@
+$kind: http-request
+description: Marks every notification of B as read. Use a dedicated test account.
+url: http://localhost:9080/api/notifications/read-all
+method: PATCH
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "09.06") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 09.06", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 6000

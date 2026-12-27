@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 
 @RestController
-@RequestMapping("/api/groups/{group}/events")
+@RequestMapping({"/api/groups/{group}/events","/api/events/{group}"})
 public class EventController {
     private final Access access;
     private final EventService service;
@@ -19,8 +19,34 @@ public class EventController {
     enum Answer { GOING, MAYBE, NOT_GOING, WAITLISTED }
     record Rsvp(@NotNull Answer response) {}
 
+    @org.springframework.beans.factory.annotation.Value("${CHAT_URL:}")
+    private String chat;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private jakarta.servlet.http.HttpServletRequest request;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate db;
+
+    private Event announce(Event event,String action) {
+        var access=(RoomAccess)request.getAttribute("roomAccess");
+        if(access!=null) for(String uid:access.members()) {
+            if(!uid.equals(access.uid())) db.update("INSERT INTO calendar_updates(recipient,body) VALUES (?,?)",
+                uid,action+" "+event.title());
+        }
+        return event;
+    }
+
     @ModelAttribute("member")
-    String member(@PathVariable String group, @RequestHeader(value="X-User-Id", required=false) String user) {
+    String member(@PathVariable String group, @RequestHeader(value="X-User-Id", required=false) String user,
+                  @RequestHeader(value="Authorization",required=false) String token) {
+        if (!chat.isBlank()) {
+            UUID room=UUID.fromString(group);
+            if (!room.toString().equals(group)) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST);
+            var access=RoomAccess.require(chat,room,token);
+            if (access.direct()) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN);
+            request.setAttribute("roomAccess",access);
+            return access.uid();
+        }
         return access.member(group,user);
     }
 
@@ -40,15 +66,17 @@ public class EventController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    Event create(@PathVariable String group, @ModelAttribute("member") String user,
+    @org.springframework.transaction.annotation.Transactional
+    public Event create(@PathVariable String group, @ModelAttribute("member") String user,
                  @Valid @RequestBody EventRequest body) {
-        return service.save(group,user,null,body);
+        return announce(service.save(group,user,null,body),"Created");
     }
 
     @PutMapping("/{id}")
-    Event update(@PathVariable String group, @PathVariable UUID id, @ModelAttribute("member") String user,
+    @org.springframework.transaction.annotation.Transactional
+    public Event update(@PathVariable String group, @PathVariable UUID id, @ModelAttribute("member") String user,
                  @Valid @RequestBody EventRequest body) {
-        return service.save(group,user,id,body);
+        return announce(service.save(group,user,id,body),"Updated");
     }
 
     record Cancellation(@jakarta.validation.constraints.Size(max=500) String reason) {}
@@ -64,9 +92,10 @@ public class EventController {
     }
 
     @PostMapping("/{id}/cancel")
-    Event cancel(@PathVariable String group, @PathVariable UUID id, @ModelAttribute("member") String user,
+    @org.springframework.transaction.annotation.Transactional
+    public Event cancel(@PathVariable String group, @PathVariable UUID id, @ModelAttribute("member") String user,
                  @Valid @RequestBody(required=false) Cancellation body) {
-        return service.cancel(group,id,user,body==null?null:body.reason());
+        return announce(service.cancel(group,id,user,body==null?null:body.reason()),"Cancelled");
     }
 
     @PutMapping("/{id}/rsvp")

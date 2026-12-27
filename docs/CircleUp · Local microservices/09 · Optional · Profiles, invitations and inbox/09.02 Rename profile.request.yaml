@@ -1,0 +1,24 @@
+$kind: http-request
+description: Changes A’s display name. Save the previous name to restore it.
+url: http://localhost:9080/api/groups/profile
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Postman Tester"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "09.02") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 09.02", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 2000

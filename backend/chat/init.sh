@@ -2,7 +2,7 @@
 set -eu
 export PGHOST=${PGHOST:-postgres} PGUSER=postgres PGDATABASE=groups
 for i in $(seq 1 120); do
-  if [ "$(psql -Atc "select to_regclass('public.group_messages') is not null")" = t ]; then
+  if [ "$(psql -Atc "select to_regclass('public.circles') is not null and exists(select from information_schema.columns where table_schema='public' and table_name='circles' and column_name='restricted')")" = t ]; then
     break
   fi
   sleep 2
@@ -16,6 +16,6 @@ CREATE SCHEMA IF NOT EXISTS chat AUTHORIZATION circle_chat;
 GRANT USAGE ON SCHEMA public TO circle_chat;
 GRANT SELECT (uid,name,blocked) ON public.profiles TO circle_chat;
 GRANT SELECT (gid,uid) ON public.members TO circle_chat;
-GRANT SELECT (id,disabled) ON public.circles TO circle_chat;
+GRANT SELECT (id,disabled,owner,restricted) ON public.circles TO circle_chat;
 GRANT SELECT ON public.group_messages TO circle_chat;
 SQL

@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{base}}/api/notifications"
+method: POST
+headers:
+  X-User-Id: "{{user}}"
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "eventId": "{{eventId}}",
+      "recipient": "{{user}}",
+      "category": "CALL",
+      "title": "Incoming call",
+      "body": "Sarathi is calling you"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200",()=>pm.response.to.have.status(200));
+      pm.test("DUPLICATE",()=>pm.expect(pm.response.json().status).to.eql("DUPLICATE"));
+    language: text/javascript
+order: 4000

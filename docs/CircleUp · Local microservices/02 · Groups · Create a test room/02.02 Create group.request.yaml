@@ -1,0 +1,31 @@
+$kind: http-request
+description: Save gid and invite for this run only.
+url: http://localhost:9080/api/groups
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "PM {{runTag}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("ownerUid") || !pm.variables.get("memberUid") || pm.variables.get("ownerUid") === pm.variables.get("memberUid")) { pm.execution.skipRequest(); }
+      pm.variables.set("runTag",pm.variables.replaceIn("{{$guid}}").slice(0,12));
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 02.02", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Fresh group and invite",()=>{pm.expect(data.owner).to.equal(pm.variables.get("ownerUid"));pm.expect(data.name).to.equal("PM "+pm.variables.get("runTag"));pm.expect(data.invite).to.be.a("string");pm.expect(data.id).to.be.a("string");pm.variables.set("gid",data.id);pm.variables.set("testGroup",data.id);pm.variables.set("invite",data.invite);});
+      }
+    language: text/javascript
+order: 2000

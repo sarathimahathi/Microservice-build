@@ -1,5 +1,7 @@
 # CircleUp · Identity, Groups, Chat and Location
 
+[CircleUp sign-in and social provider setup](docs/OAuth.md)
+
 See [database and Redis failover](docs/HighAvailability.md) for the separate HA deployment and migration requirements.
 
 See [Chat setup and usage](docs/Chat.md) for group and private messages, file sharing, receipts and the PostgreSQL chat schema.

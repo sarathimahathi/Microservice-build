@@ -1,0 +1,16 @@
+# Use this workspace to collaborate
+workspace:
+  id: 93ba8a61-bb40-4fee-8dc3-f0ee56eb69a5
+
+localResources:
+  specs:
+    - ../call-service/src/main/proto/call_status.proto
+    - ../event-service/src/main/proto/events.proto
+    - ../notification-service/src/main/proto/notifications.proto
+  collections:
+    - ../docs/CircleUp – First API tests
+    - ../docs/CircleUp · Local microservices
+    - ../event-service/CircleUp Events • Local
+    - ../event-service/CircleUp • ReminderDue
+    - ../notification-service/CircleUp Notifications • Local sandbox
+    - ../notification-service/CircleUp JWT • Delivery tests

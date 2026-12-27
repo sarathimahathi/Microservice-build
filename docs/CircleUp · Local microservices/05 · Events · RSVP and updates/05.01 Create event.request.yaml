@@ -1,0 +1,43 @@
+$kind: http-request
+description: Host occupies one seat. Save eventId.
+url: http://localhost:9080/api/events/{{gid}}
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "PM {{runTag}} event",
+      "description": "Calendar test",
+      "venue": "Test room",
+      "startsAt": "{{starts}}",
+      "endsAt": "{{ends}}",
+      "deadline": "{{deadline}}",
+      "reminders": [
+        60,
+        15
+      ],
+      "timeZone": "UTC",
+      "capacity": 4
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+      const now=Date.now();
+      for(const [key,hours] of Object.entries({starts:24,ends:25,deadline:22}))pm.variables.set(key,new Date(now+hours*3600000).toISOString());
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 201 · 05.01", () => pm.response.to.have.status(201));
+      if (pm.response.code === 201) {
+        const data = pm.response.json();
+        pm.test("Saves eventId",()=>{pm.expect(data.id).to.be.a("string").and.not.empty;pm.variables.set("eventId",data.id);});pm.test("going matches",()=>pm.expect(data.going).to.eql(1));
+      }
+    language: text/javascript
+order: 1000

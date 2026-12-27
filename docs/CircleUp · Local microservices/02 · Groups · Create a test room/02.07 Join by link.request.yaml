@@ -1,0 +1,21 @@
+$kind: http-request
+description: B becomes the second member.
+url: http://localhost:9080/api/groups/join/{{invite}}
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 02.07", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Two members",()=>pm.expect(data.members).to.have.length(2));
+      }
+    language: text/javascript
+order: 7000

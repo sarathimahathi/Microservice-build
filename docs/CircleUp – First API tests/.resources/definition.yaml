@@ -1,0 +1,2 @@
+$kind: collection
+description: Read-only checks for the local CircleUp gateway. Start with 01 and 02. For 03 and 04 put a short-lived CircleUp access token in Postman Vault as circleup-token.

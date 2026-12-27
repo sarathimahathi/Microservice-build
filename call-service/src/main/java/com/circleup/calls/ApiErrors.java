@@ -9,6 +9,6 @@ import org.springframework.web.server.ResponseStatusException;
 public class ApiErrors {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String,String>> error(ResponseStatusException e) {
-        return ResponseEntity.status(e.getStatusCode()).body(Map.of("message",e.getReason()));
+        return ResponseEntity.status(e.getStatusCode()).body(Map.of("message",e.getReason()==null ? e.getStatusCode().toString() : e.getReason()));
     }
 }

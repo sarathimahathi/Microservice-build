@@ -1,0 +1,1210 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CircleUp · Postman testing guide</title>
+<style>
+[hidden]{display:none!important}*{box-sizing:border-box}body{font:15px/1.6 "Segoe UI",system-ui,sans-serif;color:#173831;margin:0;background:#f5f8f6}main{max-width:1390px;margin:auto;display:grid;grid-template-columns:274px minmax(0,1fr);gap:28px;padding:28px}aside{position:sticky;top:20px;align-self:start;max-height:95vh;overflow:auto;padding:6px}a{color:#00664f;text-underline-offset:3px}nav a{display:block;text-decoration:none;font-size:13px;border-radius:8px;padding:7px 9px}nav a:hover{background:#d5efe6}section,header{border-radius:18px;background:white;padding:clamp(16px,2vw,32px);border:1px solid #dce7e3;margin-bottom:18px;scroll-margin-top:20px;overflow-wrap:anywhere}header{background:#074e42;color:white;border:none}header a{color:#aef7d7}header p{max-width:74ch}h1,h2{line-height:1.23;letter-spacing:-.03em;margin:0 0 16px}h1{font-size:clamp(27px,3vw,38px)}h2{font-size:23px}li{margin-bottom:9px}ol,ul{padding-left:22px}code{font:13px/1.5 Consolas,monospace;color:#005b46;overflow-wrap:anywhere}pre{background:#eef6f2;padding:14px;border-radius:10px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}th{background:#edf6f2;color:#245c51;font-size:12px}th,td{padding:12px 8px;border-bottom:1px solid #deebe6;vertical-align:top}th:first-child{width:25%}th:nth-child(3){width:30%}tr:has(:checked){background:#eafff4}input{accent-color:#087457}label{cursor:pointer}b{color:#007559}.status{padding:3px 6px;background:#e6f0ec;border-radius:6px;font-weight:600}aside strong{display:block;font-size:21px;margin-bottom:10px}#filter,button{font:inherit;padding:9px;border:1px solid #b5cdc4;border-radius:9px;background:white;color:inherit}#filter{width:100%}button{cursor:pointer;font-size:13px}#progress{font-size:13px;display:block;margin:8px 0 10px}nav{margin-top:12px}small{font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#ace5d6;display:block;margin-bottom:12px}
+@media(max-width:900px){main{display:block;padding:12px}aside{position:static;max-height:none}nav{max-height:145px;overflow:auto;margin-bottom:14px}table,tbody,tr,td{display:block}thead{display:none}td{padding:3px;border:0}tr{border-bottom:1px solid #dce7e3;padding:10px 0}td[data-title]:before{content:attr(data-title)" ";font-size:12px;color:#476d65;font-weight:bold}}
+@media print{aside{display:none}main{display:block;padding:0}header{background:white;color:black}section{border:none;padding:0}tr{break-inside:avoid}}
+</style></head><body><main>
+<aside><strong>CircleUp / API tests</strong><input type="search" id="filter" aria-label="Search endpoints" placeholder="Find a request or path"><span id="progress" aria-live="polite"></span><button id="clear">Reset checklist</button><nav><a href="#s0">Start with one request</a><a href="#s1">Sign in with two disposable accounts</a><a href="#s2">Run the complete automated workflow</a><a href="#s3">Optional requests and manual setup</a><a href="#s4">00 · Start here · Gateway and JWT</a><a href="#s5">01 · Accounts · Read only</a><a href="#s6">02 · Groups · Create a test room</a><a href="#s7">03 · Chat · Membership and encryption</a><a href="#s8">04 · Location · Synthetic coordinates</a><a href="#s9">05 · Events · RSVP and updates</a><a href="#s10">06 · Notifications · Delivery</a><a href="#s11">07 · Calls · Voice, video and links</a><a href="#s12">08 · Groups · Ownership and cleanup</a><a href="#s13">09 · Optional · Profiles, invitations and inbox</a><a href="#s14">10 · Optional · Administration</a><a href="#s15">11 · Optional · Encrypted chat</a><a href="#s16">Encrypted chat and real-time checks</a><a href="#s17">Scope and troubleshooting</a><a href="#s18">Local validation</a></nav></aside>
+<div><header><small>Local Docker · APISIX · Postman</small><h1>Test CircleUp step by step</h1><p>Start with seven public checks. Use two disposable accounts for the full run. Check off requests as you go. This guide stores only the checklist in this browser and never runs API requests.</p><a href="CircleUp.postman_collection.json" download>Download collection JSON</a></header><section id="s0"><h2>Start with one request</h2><ol>
+<li>Open Docker Desktop. From the folder containing CircleUp’s root compose.yaml, run the commands below. If the frontend is already on port 5173, skip the last two lines.</li>
+</ol>
+<pre><code class="language-powershell">docker compose up -d
+docker compose ps
+Set-Location frontend
+npm.cmd run dev
+</code></pre>
+<ol start="2">
+<li>Open <a href="https://www.postman.com/downloads/">Postman Desktop</a> in a private workspace. Click <strong>Import</strong>, select <strong>CircleUp.postman_collection.json</strong>, and open <strong>CircleUp · Local microservices</strong>. Use the desktop app because the APIs are on your own laptop. <a href="https://learning.postman.com/docs/getting-started/importing-and-exporting/importing-data/">Postman import guide</a>.</li>
+<li>Select <strong>00.01 Discover Keycloak → Send</strong>. Look for <strong>200 OK</strong> and the issuer ending in <code>/realms/circle</code>. Open <strong>Test Results</strong> to see the assertions.</li>
+<li>Send <strong>00.02 Anonymous groups</strong>. A green test with <strong>401 Unauthorized</strong> means a stranger was correctly refused. Run the rest of folder 00 the same way. No login is needed.</li>
+<li>For each request, inspect <strong>Authorization</strong> to see who is calling, <strong>Params</strong> for filters, <strong>Body</strong> for data being sent, and <strong>Scripts → Post-response</strong> for the checks. GET reads, POST sends an action or creates, PUT sets or updates, PATCH changes part of a record and DELETE removes.</li>
+</ol>
+</section><section id="s1"><h2>Sign in with two disposable accounts</h2><ol>
+<li>In Chrome or Edge, open <a href="http://localhost:5173">local CircleUp</a> in a normal window for A and a separate private window for B. Create two new test accounts with different email addresses. Finish profile registration and wait for chat encryption to be ready. Do not use personal accounts, existing contacts or a production server. Keep the two windows open.</li>
+<li>In A’s window press F12, select <strong>Network → Fetch/XHR</strong>, reload and select a successful <strong>GET /api/groups</strong>. Under <strong>Headers → Request Headers → Authorization</strong>, copy just the characters after <code>Bearer </code>. This is the short-lived CircleUp access token. Do not use a password, ID token, Google client secret or refresh token.</li>
+<li>Open Postman <strong>Vault</strong>, create a local secret called <strong>circleup-owner</strong>, and paste A’s token. Repeat for B using <strong>circleup-member</strong>. If you configure allowed domains for these secrets, allow only localhost. Keep tokens, invite URLs and sensitive responses private. Do not paste them in chat, shared collection variables or source code. <a href="https://learning.postman.com/docs/use/postman-vault/use-vault-secrets/">Postman Vault references</a>.</li>
+<li>Send 01.01 and 01.02 to check A. In the Runner, 01.02 and 01.03 compare the two user IDs. If an authenticated request returns 401, reload the website and update the appropriate Vault entry. Admin credentials are not needed for folders 00–08.</li>
+</ol>
+</section><section id="s2"><h2>Run the complete automated workflow</h2><ol>
+<li>In <strong>Collections</strong>, select the collection itself and open <strong>Variables</strong>. Change the local value of <code>runWorkflow</code> from <code>NO</code> to <code>YES</code> in capital letters. Leave <code>manualStep</code> empty. Save. Do not select an unrelated environment. Use fresh tokens for both accounts.</li>
+<li>Choose <strong>Run collection → Run manually</strong>. Select folders <strong>00 through 08</strong> in their original order. Set <strong>1 iteration</strong> and <strong>0 ms delay</strong>. Use the local desktop runner. Do not save response bodies or persist variable changes. Run all nine folders together. <a href="https://learning.postman.com/docs/collections/running-collections/intro-to-collection-runs/">Postman runner instructions</a>.</li>
+<li>IDs, invitation codes, event dates and test markers are held only during the run with <code>pm.variables</code>. Sending 02–08 one at a time or running one of those folders alone will skip dependent steps. The collection guards the generated group and will not use a manually entered gid for the automated workflow.</li>
+<li>Expect <strong>110 requests</strong> with a possible repeat of 06.04 while waiting for Kafka. Some 400, 401, 403, 404 and 409 responses are intentional. Compare each with the expected column. A green status check means the service returned the specified response.</li>
+<li>Verify <strong>08.05</strong> returns <strong>204</strong>, then set <code>runWorkflow</code> back to <code>NO</code>. If interrupted, check A and B for the group named <strong>PM</strong> followed by this run’s unique tag shown in 02.02. End any test calls, cancel any remaining test event, then have the current owner delete only that generated group via Group info. Test accounts, direct chat, call history and some alerts remain. Do not erase your database to clean up.</li>
+<li>To test reminders separately, create another test event in the browser at least five minutes ahead, set the reminder to one minute, and have B choose Going. Keep notifications enabled. Leave the event open until the reminder is due and check the bell and 01.10 for A. The Runner cancels its test event before the reminder time.</li>
+</ol>
+</section><section id="s3"><h2>Optional requests and manual setup</h2><p>Folders <strong>09–11</strong> are excluded from the normal run. For one of these tests, leave <code>runWorkflow</code> at <code>NO</code>, set <code>manualStep</code> to that request’s exact number, for example <code>09.07</code>, save, and click <strong>Send</strong> on that request. Clear <code>manualStep</code> when finished. Never run the entire collection with a manual step enabled.</p>
+<ul>
+<li>Create a separate disposable group as A. Set the collection variable <code>gid</code> to its id from 01.05. For contact invitations leave B outside the group. Set <code>contact</code> to B’s verified email or registered phone, then send <strong>09.03 → 09.07 → 09.04</strong>. If B has no verified contact, use the normal join link from the website. The invite ticket differs from the group join code.</li>
+<li>Set <code>memberUid</code> to B’s uid from 01.03. To test administration use a separate authorized test administrator and the Vault secret <code>circleup-admin</code>. Do not give yourself administrative permission to make a test pass. If no test administrator is available, skip 10. Set <code>reportId</code> from the reports array in 10.01.</li>
+<li>For chat, use a test group containing only A and B. Send a harmless message and a small test attachment in the actual web app. Read message IDs from the response to GET <code>/api/chat/&lt;gid&gt;/messages</code> in the browser Network tab. Set <code>messageId</code> and <code>mediaId</code> to the respective numeric IDs. Use a browser-generated device ID or backup hash only for the matching test account.</li>
+<li>Keep the original request bodies unchanged for rejection tests. The manual encrypted message templates deliberately contain placeholders. Successful encryption depends on the application. See the browser steps after the tables.</li>
+</ul>
+</section><section id="s4"><h2>00 · Start here · Gateway and JWT</h2><p>No login needed. A 401 is a passing result on protected routes. All requests use the local APISIX gateway.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="00.01"> <b>00.01</b> Discover Keycloak</label></td>
+  <td>—</td>
+  <td><code>GET /realms/circle/.well-known/openid-configuration</code></td>
+  <td><span class="status">200</span></td>
+  <td>Check issuer and authorization endpoints.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="00.02"> <b>00.02</b> Anonymous groups</label></td>
+  <td>—</td>
+  <td><code>GET /api/groups</code></td>
+  <td><span class="status">401</span></td>
+  <td>Missing bearer token is refused.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="00.03"> <b>00.03</b> Anonymous chat</label></td>
+  <td>—</td>
+  <td><code>GET /api/chat/unread</code></td>
+  <td><span class="status">401</span></td>
+  <td>Missing bearer token is refused.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="00.04"> <b>00.04</b> Anonymous location</label></td>
+  <td>—</td>
+  <td><code>GET /api/location/00000000-0000-0000-0000-000000000000</code></td>
+  <td><span class="status">401</span></td>
+  <td>Missing bearer token is refused.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="00.05"> <b>00.05</b> Anonymous events</label></td>
+  <td>—</td>
+  <td><code>GET /api/events/00000000-0000-0000-0000-000000000000</code></td>
+  <td><span class="status">401</span></td>
+  <td>Missing bearer token is refused.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="00.06"> <b>00.06</b> Anonymous calls</label></td>
+  <td>—</td>
+  <td><code>GET /api/calls/rooms/00000000-0000-0000-0000-000000000000</code></td>
+  <td><span class="status">401</span></td>
+  <td>Missing bearer token is refused.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="00.07"> <b>00.07</b> Anonymous notifications</label></td>
+  <td>—</td>
+  <td><code>GET /api/notifications</code></td>
+  <td><span class="status">401</span></td>
+  <td>Missing bearer token is refused.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s5"><h2>01 · Accounts · Read only</h2><p>Use separate, fully registered test accounts A and B. Run these before the write steps in the same iteration.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="01.01"> <b>01.01</b> Check bearer access</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/authorize</code></td>
+  <td><span class="status">200</span></td>
+  <td>Member or administrator role required.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.02"> <b>01.02</b> Identify owner</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/profile</code></td>
+  <td><span class="status">200</span></td>
+  <td>Save ownerUid from the authenticated profile.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.03"> <b>01.03</b> Identify member</label></td>
+  <td>B</td>
+  <td><code>GET /api/groups/profile</code></td>
+  <td><span class="status">200</span></td>
+  <td>Save memberUid from the authenticated profile.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.04"> <b>01.04</b> My rules</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/rules</code></td>
+  <td><span class="status">200</span></td>
+  <td>Check membership limits and enabled features.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.05"> <b>01.05</b> My groups</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups</code></td>
+  <td><span class="status">200</span></td>
+  <td>An empty list is valid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.06"> <b>01.06</b> Archived groups</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/archived</code></td>
+  <td><span class="status">200</span></td>
+  <td>An empty list is valid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.07"> <b>01.07</b> Pending invitations</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/inbox</code></td>
+  <td><span class="status">200</span></td>
+  <td>An empty list is valid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.08"> <b>01.08</b> Direct chats</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/direct</code></td>
+  <td><span class="status">200</span></td>
+  <td>An empty list is valid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.09"> <b>01.09</b> Unread chats</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/unread</code></td>
+  <td><span class="status">200</span></td>
+  <td>An empty list is valid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.10"> <b>01.10</b> My notifications</label></td>
+  <td>A</td>
+  <td><code>GET /api/notifications?limit=20&amp;offset=0</code></td>
+  <td><span class="status">200</span></td>
+  <td>An empty list is valid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.11"> <b>01.11</b> Incoming calls</label></td>
+  <td>A</td>
+  <td><code>GET /api/notifications/rings</code></td>
+  <td><span class="status">200</span></td>
+  <td>An empty list is valid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="01.12"> <b>01.12</b> Admin permission boundary</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/manage</code></td>
+  <td><span class="status">403</span></td>
+  <td>Use an ordinary member, not an administrator.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s6"><h2>02 · Groups · Create a test room</h2><p>Begin the disposable workflow. Use a single Runner iteration. A creates a uniquely named group, then B joins using its invite.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="02.01"> <b>02.01</b> Reject an empty group name</label></td>
+  <td>A</td>
+  <td><code>POST /api/groups</code></td>
+  <td><span class="status">400</span></td>
+  <td>Invalid input should be rejected.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.02"> <b>02.02</b> Create group</label></td>
+  <td>A</td>
+  <td><code>POST /api/groups</code></td>
+  <td><span class="status">200</span></td>
+  <td>Save gid and invite for this run only.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.03"> <b>02.03</b> Read group</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Owner sees the invite.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.04"> <b>02.04</b> Rename group</label></td>
+  <td>A</td>
+  <td><code>PUT /api/groups/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Name changes on this test group only.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.05"> <b>02.05</b> Deny outsider calendar</label></td>
+  <td>B</td>
+  <td><code>GET /api/events/{{gid}}</code></td>
+  <td><span class="status">403</span></td>
+  <td>B is still outside this group.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.06"> <b>02.06</b> Deny outsider calls</label></td>
+  <td>B</td>
+  <td><code>GET /api/calls/rooms/{{gid}}</code></td>
+  <td><span class="status">403</span></td>
+  <td>B cannot read call history yet.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.07"> <b>02.07</b> Join by link</label></td>
+  <td>B</td>
+  <td><code>POST /api/groups/join/{{invite}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>B becomes the second member.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.08"> <b>02.08</b> Reject non-owner rename</label></td>
+  <td>B</td>
+  <td><code>PUT /api/groups/{{gid}}</code></td>
+  <td><span class="status">403</span></td>
+  <td>Group permissions prevent a member renaming it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.09"> <b>02.09</b> Archive</label></td>
+  <td>B</td>
+  <td><code>PUT /api/groups/{{gid}}/archive/true</code></td>
+  <td><span class="status">200</span></td>
+  <td>Hide this group for B.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.10"> <b>02.10</b> Verify archive</label></td>
+  <td>B</td>
+  <td><code>GET /api/groups/archived</code></td>
+  <td><span class="status">200</span></td>
+  <td>Find the test group in B’s archive.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="02.11"> <b>02.11</b> Restore</label></td>
+  <td>B</td>
+  <td><code>PUT /api/groups/{{gid}}/archive/false</code></td>
+  <td><span class="status">200</span></td>
+  <td>Return the group to B’s chat list.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s7"><h2>03 · Chat · Membership and encryption</h2><p>Chat membership updates asynchronously after a group join. No private keys or plaintext messages are uploaded. The two legacy routes should redirect without following the redirect.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="03.01"> <b>03.01</b> Room membership</label></td>
+  <td>B</td>
+  <td><code>GET /api/chat/{{gid}}/access</code></td>
+  <td><span class="status">200</span></td>
+  <td>Wait briefly for Kafka to propagate membership.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.02"> <b>03.02</b> Start direct chat</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/direct/{{memberUid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Creates or reuses a direct room between A and B.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.03"> <b>03.03</b> Block direct-chat events</label></td>
+  <td>A</td>
+  <td><code>GET /api/events/{{directId}}</code></td>
+  <td><span class="status">403</span></td>
+  <td>Events are limited to groups.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.04"> <b>03.04</b> Chat socket ticket</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/ticket</code></td>
+  <td><span class="status">200</span></td>
+  <td>A one-use WebSocket ticket, not a JWT.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.05"> <b>03.05</b> Pending delivery</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/pending?after=0</code></td>
+  <td><span class="status">200</span></td>
+  <td>Pending encrypted messages since cursor 0.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.06"> <b>03.06</b> Message deletions</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/deletions</code></td>
+  <td><span class="status">200</span></td>
+  <td>Deletion markers for A.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.07"> <b>03.07</b> Group history</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/{{gid}}/messages?after=0</code></td>
+  <td><span class="status">200</span></td>
+  <td>Messages may be empty.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.08"> <b>03.08</b> Request lookup</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/{{gid}}/sent/{{$guid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>New request ID should have no result.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.09"> <b>03.09</b> Group public keys</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/{{gid}}/keys</code></td>
+  <td><span class="status">200</span></td>
+  <td>Both test users must finish chat setup.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.10"> <b>03.10</b> Restore credentials</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/restore-passkeys</code></td>
+  <td><span class="status">200</span></td>
+  <td>Private test account only. Do not share responses.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.11"> <b>03.11</b> Get my identity</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/identity</code></td>
+  <td><span class="status">200</span></td>
+  <td>Contains a protected key envelope. Never export this response.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.12"> <b>03.12</b> Look up author</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/{{gid}}/author/{{memberUid}}</code></td>
+  <td><span class="status">404</span></td>
+  <td>B has not sent a message in this new group yet.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.13"> <b>03.13</b> Check an unused device</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/devices/{{$guid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>A new device ID has zero available keys.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.14"> <b>03.14</b> Legacy redirect GET</label></td>
+  <td>A</td>
+  <td><code>GET /api/groups/{{gid}}/messages</code></td>
+  <td><span class="status">307</span></td>
+  <td>Redirect to the encrypted chat route. Auto-follow is disabled.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.15"> <b>03.15</b> Legacy redirect POST</label></td>
+  <td>A</td>
+  <td><code>POST /api/groups/{{gid}}/messages</code></td>
+  <td><span class="status">307</span></td>
+  <td>Redirect to the encrypted chat route. Auto-follow is disabled.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.16"> <b>03.16</b> Reject plaintext</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/{{gid}}/messages</code></td>
+  <td><span class="status">400</span></td>
+  <td>Deliberately invalid payload. A passing test rejects it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.17"> <b>03.17</b> Reject empty receipts</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/{{gid}}/receipts</code></td>
+  <td><span class="status">400</span></td>
+  <td>Deliberately invalid payload. A passing test rejects it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.18"> <b>03.18</b> Reject invalid identity</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/identity</code></td>
+  <td><span class="status">400</span></td>
+  <td>Deliberately invalid payload. A passing test rejects it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.19"> <b>03.19</b> Reject invalid key upload</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/devices/{{$guid}}</code></td>
+  <td><span class="status">400</span></td>
+  <td>Deliberately invalid payload. A passing test rejects it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.20"> <b>03.20</b> Reject invalid passkey</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/restore-passkeys</code></td>
+  <td><span class="status">400</span></td>
+  <td>Deliberately invalid payload. A passing test rejects it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.21"> <b>03.21</b> Reject invalid backup</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/backups</code></td>
+  <td><span class="status">400</span></td>
+  <td>Deliberately invalid payload. A passing test rejects it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.22"> <b>03.22</b> Missing history backup</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/backups/0000000000000000000000000000000000000000000000000000000000000000</code></td>
+  <td><span class="status">200</span></td>
+  <td>No backup exists for this test hash.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.23"> <b>03.23</b> Reject missing file</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/{{gid}}/media</code></td>
+  <td><span class="status">400</span></td>
+  <td>Tests missing multipart file validation.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.24"> <b>03.24</b> Issue outbox token</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/outbox-ticket</code></td>
+  <td><span class="status">200</span></td>
+  <td>Temporary outbox credential. Revoke immediately in the next step.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="03.25"> <b>03.25</b> Revoke outbox token</label></td>
+  <td>Outbox</td>
+  <td><code>POST /api/chat/background?action=revoke</code></td>
+  <td><span class="status">200</span></td>
+  <td>Uses only X-Circle-Outbox. No bearer token.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s8"><h2>04 · Location · Synthetic coordinates</h2><p>Uses fictional test coordinates, never your GPS. Locations expire after five minutes. Both are removed here.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="04.01"> <b>04.01</b> Reject invalid latitude</label></td>
+  <td>A</td>
+  <td><code>PUT /api/location/{{gid}}</code></td>
+  <td><span class="status">400</span></td>
+  <td>Latitude must be between -90 and 90.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="04.02"> <b>04.02</b> Share location</label></td>
+  <td>A</td>
+  <td><code>PUT /api/location/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Use epoch milliseconds for until.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="04.03"> <b>04.03</b> Read shared positions</label></td>
+  <td>B</td>
+  <td><code>GET /api/location/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>B sees A’s sample coordinates.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="04.04"> <b>04.04</b> Location socket ticket</label></td>
+  <td>A</td>
+  <td><code>POST /api/location/{{gid}}/ticket</code></td>
+  <td><span class="status">200</span></td>
+  <td>Use within 20 seconds for a live connection.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="04.05"> <b>04.05</b> Drop test pin</label></td>
+  <td>A</td>
+  <td><code>POST /api/location/{{gid}}/pins</code></td>
+  <td><span class="status">200</span></td>
+  <td>Save a temporary pin.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="04.06"> <b>04.06</b> Remove test pin</label></td>
+  <td>A</td>
+  <td><code>DELETE /api/location/{{gid}}/pins</code></td>
+  <td><span class="status">200</span></td>
+  <td>Clear A’s test pin.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="04.07"> <b>04.07</b> Stop sharing</label></td>
+  <td>A</td>
+  <td><code>DELETE /api/location/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Clear A’s live share.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s9"><h2>05 · Events · RSVP and updates</h2><p>An event starts tomorrow in UTC. B joins, checks the roster and attempts a forbidden edit. A then edits and cancels the event.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="05.01"> <b>05.01</b> Create event</label></td>
+  <td>A</td>
+  <td><code>POST /api/events/{{gid}}</code></td>
+  <td><span class="status">201</span></td>
+  <td>Host occupies one seat. Save eventId.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.02"> <b>05.02</b> Group calendar</label></td>
+  <td>B</td>
+  <td><code>GET /api/events/{{gid}}?status=UPCOMING&amp;page=0</code></td>
+  <td><span class="status">200</span></td>
+  <td>B can see upcoming events.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.03"> <b>05.03</b> My hosted events</label></td>
+  <td>A</td>
+  <td><code>GET /api/events/{{gid}}/mine/created</code></td>
+  <td><span class="status">200</span></td>
+  <td>A’s calendar should include the new event.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.04"> <b>05.04</b> Read event</label></td>
+  <td>B</td>
+  <td><code>GET /api/events/{{gid}}/{{eventId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Check title and time zone.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.05"> <b>05.05</b> RSVP going</label></td>
+  <td>B</td>
+  <td><code>PUT /api/events/{{gid}}/{{eventId}}/rsvp</code></td>
+  <td><span class="status">200</span></td>
+  <td>Other options are MAYBE, NOT_GOING or WAITLISTED when full.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.06"> <b>05.06</b> My attended events</label></td>
+  <td>B</td>
+  <td><code>GET /api/events/{{gid}}/mine/attending</code></td>
+  <td><span class="status">200</span></td>
+  <td>B’s attending list.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.07"> <b>05.07</b> Participants</label></td>
+  <td>A</td>
+  <td><code>GET /api/events/{{gid}}/{{eventId}}/participants</code></td>
+  <td><span class="status">200</span></td>
+  <td>Two Going responses.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.08"> <b>05.08</b> Reminder schedule</label></td>
+  <td>A</td>
+  <td><code>GET /api/events/{{gid}}/{{eventId}}/reminders</code></td>
+  <td><span class="status">200</span></td>
+  <td>Scheduled times do not prove delivery.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.09"> <b>05.09</b> Member cannot edit</label></td>
+  <td>B</td>
+  <td><code>PUT /api/events/{{gid}}/{{eventId}}</code></td>
+  <td><span class="status">403</span></td>
+  <td>Only A may edit.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.10"> <b>05.10</b> Edit event</label></td>
+  <td>A</td>
+  <td><code>PUT /api/events/{{gid}}/{{eventId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Change venue to Library.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.11"> <b>05.11</b> Change history</label></td>
+  <td>A</td>
+  <td><code>GET /api/events/{{gid}}/{{eventId}}/history</code></td>
+  <td><span class="status">200</span></td>
+  <td>Check creation and edit entries.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.12"> <b>05.12</b> Cancel event</label></td>
+  <td>A</td>
+  <td><code>POST /api/events/{{gid}}/{{eventId}}/cancel</code></td>
+  <td><span class="status">200</span></td>
+  <td>Only cancel this run’s event.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="05.13"> <b>05.13</b> Closed RSVP</label></td>
+  <td>B</td>
+  <td><code>PUT /api/events/{{gid}}/{{eventId}}/rsvp</code></td>
+  <td><span class="status">409</span></td>
+  <td>Cancelled events reject further RSVP changes.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s10"><h2>06 · Notifications · Delivery</h2><p>Wait for the asynchronous event notification. Only a notice whose body contains this run’s unique tag is marked read or deleted. Use a fresh B with notifications enabled.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="06.01"> <b>06.01</b> Get event preferences</label></td>
+  <td>B</td>
+  <td><code>GET /api/notifications/preferences/EVENT</code></td>
+  <td><span class="status">200</span></td>
+  <td>Save the existing setting for the next request.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.02"> <b>06.02</b> Round-trip preferences</label></td>
+  <td>B</td>
+  <td><code>PUT /api/notifications/preferences/EVENT</code></td>
+  <td><span class="status">200</span></td>
+  <td>Write the same values back to B.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.03"> <b>06.03</b> Socket ticket</label></td>
+  <td>B</td>
+  <td><code>POST /api/notifications/ticket</code></td>
+  <td><span class="status">200</span></td>
+  <td>Request a fresh notification ticket.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.04"> <b>06.04</b> Find event notice</label></td>
+  <td>B</td>
+  <td><code>GET /api/notifications?limit=50&amp;offset=0</code></td>
+  <td><span class="status">200</span></td>
+  <td>Retry for about 11 seconds while Kafka delivers. Save noticeId.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.05"> <b>06.05</b> Notification privacy</label></td>
+  <td>A</td>
+  <td><code>GET /api/notifications/{{noticeId}}</code></td>
+  <td><span class="status">404</span></td>
+  <td>A cannot read B’s notification.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.06"> <b>06.06</b> Read notice</label></td>
+  <td>B</td>
+  <td><code>GET /api/notifications/{{noticeId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>B sees its own event notification.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.07"> <b>06.07</b> Mark one read</label></td>
+  <td>B</td>
+  <td><code>PATCH /api/notifications/{{noticeId}}/read</code></td>
+  <td><span class="status">200</span></td>
+  <td>Only this test alert changes.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.08"> <b>06.08</b> Unread count</label></td>
+  <td>B</td>
+  <td><code>GET /api/notifications/unread-count</code></td>
+  <td><span class="status">200</span></td>
+  <td>Count may include other event changes.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.09"> <b>06.09</b> Delete test alert</label></td>
+  <td>B</td>
+  <td><code>DELETE /api/notifications/{{noticeId}}</code></td>
+  <td><span class="status">204</span></td>
+  <td>Remove only the matched alert.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.10"> <b>06.10</b> Register mock device</label></td>
+  <td>B</td>
+  <td><code>POST /api/notifications/devices</code></td>
+  <td><span class="status">204</span></td>
+  <td>Temporary test ID. This does not exercise push delivery.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.11"> <b>06.11</b> Remove mock device</label></td>
+  <td>B</td>
+  <td><code>DELETE /api/notifications/devices</code></td>
+  <td><span class="status">204</span></td>
+  <td>Temporary test ID. This does not exercise push delivery.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.12"> <b>06.12</b> Block member notice creation</label></td>
+  <td>A</td>
+  <td><code>POST /api/notifications</code></td>
+  <td><span class="status">403</span></td>
+  <td>Publishing requires a service identity.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="06.13"> <b>06.13</b> Block member event publishing</label></td>
+  <td>A</td>
+  <td><code>POST /api/notifications/events</code></td>
+  <td><span class="status">403</span></td>
+  <td>Publishing requires a service identity.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s11"><h2>07 · Calls · Voice, video and links</h2><p>Requires LiveKit and two test accounts. Run continuously so calls do not expire. These requests may ring B. No microphone or camera is turned on.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="07.01"> <b>07.01</b> Start group voice</label></td>
+  <td>A</td>
+  <td><code>POST /api/calls/rooms/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Save the callId.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.02"> <b>07.02</b> Call details</label></td>
+  <td>A</td>
+  <td><code>GET /api/calls/{{callId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Check participant map and group.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.03"> <b>07.03</b> Reject token before joining</label></td>
+  <td>B</td>
+  <td><code>POST /api/calls/{{callId}}/token</code></td>
+  <td><span class="status">403</span></td>
+  <td>Invitation alone does not grant media access.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.04"> <b>07.04</b> Heartbeat</label></td>
+  <td>A</td>
+  <td><code>POST /api/calls/{{callId}}/heartbeat</code></td>
+  <td><span class="status">200</span></td>
+  <td>A is still connected.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.05"> <b>07.05</b> Join voice</label></td>
+  <td>B</td>
+  <td><code>POST /api/calls/{{callId}}/join</code></td>
+  <td><span class="status">200</span></td>
+  <td>B answers the call.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.06"> <b>07.06</b> Get LiveKit access</label></td>
+  <td>B</td>
+  <td><code>POST /api/calls/{{callId}}/token</code></td>
+  <td><span class="status">200</span></td>
+  <td>Returns sensitive media credentials. Do not share.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.07"> <b>07.07</b> Mute participant</label></td>
+  <td>B</td>
+  <td><code>PATCH /api/calls/{{callId}}/mute</code></td>
+  <td><span class="status">200</span></td>
+  <td>B changes its own mute state.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.08"> <b>07.08</b> Member cannot end for everyone</label></td>
+  <td>B</td>
+  <td><code>POST /api/calls/{{callId}}/end</code></td>
+  <td><span class="status">403</span></td>
+  <td>Host-only permission check.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.09"> <b>07.09</b> Member leaves</label></td>
+  <td>B</td>
+  <td><code>POST /api/calls/{{callId}}/leave</code></td>
+  <td><span class="status">200</span></td>
+  <td>A remains.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.10"> <b>07.10</b> End voice</label></td>
+  <td>A</td>
+  <td><code>POST /api/calls/{{callId}}/end</code></td>
+  <td><span class="status">200</span></td>
+  <td>A ends the group call.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.11"> <b>07.11</b> Call history</label></td>
+  <td>A</td>
+  <td><code>GET /api/calls/rooms/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Group call is recorded.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.12"> <b>07.12</b> Start direct video</label></td>
+  <td>A</td>
+  <td><code>POST /api/calls/rooms/{{directId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>B may hear a video ringtone.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.13"> <b>07.13</b> Decline direct video</label></td>
+  <td>B</td>
+  <td><code>POST /api/calls/{{callId}}/decline</code></td>
+  <td><span class="status">200</span></td>
+  <td>Only a direct recipient can decline.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.14"> <b>07.14</b> Create video link</label></td>
+  <td>A</td>
+  <td><code>POST /api/calls/rooms/{{gid}}/links</code></td>
+  <td><span class="status">200</span></td>
+  <td>Omit startsAt for an instant link. Do not share the link.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.15"> <b>07.15</b> Preview link</label></td>
+  <td>B</td>
+  <td><code>GET /api/calls/links/{{linkId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>B can inspect the group link.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.16"> <b>07.16</b> Start link meeting</label></td>
+  <td>A</td>
+  <td><code>POST /api/calls/links/{{linkId}}/join</code></td>
+  <td><span class="status">200</span></td>
+  <td>First entrant becomes the host.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="07.17"> <b>07.17</b> End link meeting</label></td>
+  <td>A</td>
+  <td><code>POST /api/calls/{{callId}}/end</code></td>
+  <td><span class="status">200</span></td>
+  <td>Close the meeting opened by A.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s12"><h2>08 · Groups · Ownership and cleanup</h2><p>This is the default final folder. It will act only on the generated group. Test profiles, direct chat, call history and other notifications can remain.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="08.01"> <b>08.01</b> Transfer to B</label></td>
+  <td>A</td>
+  <td><code>PUT /api/groups/{{gid}}/owner/{{memberUid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Assign B as owner.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="08.02"> <b>08.02</b> Return ownership</label></td>
+  <td>B</td>
+  <td><code>PUT /api/groups/{{gid}}/owner/{{ownerUid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>B transfers ownership back to A.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="08.03"> <b>08.03</b> Remove B</label></td>
+  <td>A</td>
+  <td><code>DELETE /api/groups/{{gid}}/members/{{memberUid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>A removes the test member.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="08.04"> <b>08.04</b> Verify revoked access</label></td>
+  <td>B</td>
+  <td><code>GET /api/groups/{{gid}}</code></td>
+  <td><span class="status">403</span></td>
+  <td>B no longer has group access.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="08.05"> <b>08.05</b> Delete disposable group</label></td>
+  <td>A</td>
+  <td><code>DELETE /api/groups/{{gid}}</code></td>
+  <td><span class="status">204</span></td>
+  <td>A deletes the generated group only.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s13"><h2>09 · Optional · Profiles, invitations and inbox</h2><p>Manual only. Use a separate disposable group and set gid yourself. Enter exactly one step number in manualStep before clicking Send. Clear manualStep afterward.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="09.01"> <b>09.01</b> Complete profile</label></td>
+  <td>A</td>
+  <td><code>POST /api/groups/profile</code></td>
+  <td><span class="status">200</span></td>
+  <td>Only for a new test user requiring onboarding. Sample date for a fictional adult.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="09.02"> <b>09.02</b> Rename profile</label></td>
+  <td>A</td>
+  <td><code>PUT /api/groups/profile</code></td>
+  <td><span class="status">200</span></td>
+  <td>Changes A’s display name. Save the previous name to restore it.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="09.03"> <b>09.03</b> Invite by contact</label></td>
+  <td>A</td>
+  <td><code>POST /api/groups/{{gid}}/invite</code></td>
+  <td><span class="status">200</span></td>
+  <td>Use B’s verified email or registered phone before B joins. HTTP 200 does not confirm a match.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="09.04"> <b>09.04</b> Answer invite</label></td>
+  <td>B</td>
+  <td><code>POST /api/groups/inbox/{{inviteTicket}}/true</code></td>
+  <td><span class="status">200</span></td>
+  <td>Set inviteTicket from the matching inbox ID in B’s 09.07 response. Change true to false to decline.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="09.05"> <b>09.05</b> Report test group</label></td>
+  <td>B</td>
+  <td><code>POST /api/groups/{{gid}}/report</code></td>
+  <td><span class="status">200</span></td>
+  <td>B must be a member. Creates a moderation report.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="09.06"> <b>09.06</b> Read all notifications</label></td>
+  <td>B</td>
+  <td><code>PATCH /api/notifications/read-all</code></td>
+  <td><span class="status">200</span></td>
+  <td>Marks every notification of B as read. Use a dedicated test account.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="09.07"> <b>09.07</b> Read my invite inbox as B</label></td>
+  <td>B</td>
+  <td><code>GET /api/groups/inbox</code></td>
+  <td><span class="status">200</span></td>
+  <td>Run after 09.03 and before 09.04. Copy the invitation ID, not the group ID.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s14"><h2>10 · Optional · Administration</h2><p>Admin token only. These change policy and user data. Never use real accounts. Use a disposable scope and restore old settings afterward.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="10.01"> <b>10.01</b> Dashboard</label></td>
+  <td>Admin</td>
+  <td><code>GET /api/groups/manage</code></td>
+  <td><span class="status">200</span></td>
+  <td>View people, groups and reports. Keep response private.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="10.02"> <b>10.02</b> Read scoped rules</label></td>
+  <td>Admin</td>
+  <td><code>GET /api/groups/rules?scope=postmanQA</code></td>
+  <td><span class="status">200</span></td>
+  <td>Inspect policy first. The default can be returned for a new scope.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="10.03"> <b>10.03</b> Save test policy</label></td>
+  <td>Admin</td>
+  <td><code>PUT /api/groups/rules?scope=postmanQA</code></td>
+  <td><span class="status">200</span></td>
+  <td>Writes only the postmanQA scope.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="10.04"> <b>10.04</b> Assign test profile</label></td>
+  <td>Admin</td>
+  <td><code>PUT /api/groups/manage/users/{{memberUid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Set memberUid to B’s UID. This example clears the phone field.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="10.05"> <b>10.05</b> Assign test group</label></td>
+  <td>Admin</td>
+  <td><code>PUT /api/groups/manage/groups/{{gid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Changes the test group scope and enables the group.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="10.06"> <b>10.06</b> Resolve report</label></td>
+  <td>Admin</td>
+  <td><code>PUT /api/groups/manage/reports/{{reportId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Set reportId to the numeric ID of the test report from 10.01.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s15"><h2>11 · Optional · Encrypted chat</h2><p>Run on an isolated test room only. Check the guide below before any writes. Never paste private keys, JWTs, passkey data or real chat history into collection variables.</p>
+<table>
+<thead>
+<tr>
+  <th>Step</th>
+  <th>Account</th>
+  <th>Request</th>
+  <th>Expect</th>
+  <th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><label><input type="checkbox" data-id="11.01"> <b>11.01</b> Reserve device keys</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/{{gid}}/claim</code></td>
+  <td><span class="status">200</span></td>
+  <td>Consumes one-time keys. Every member needs an active browser device. A missing device can return 428.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.02"> <b>11.02</b> Send sealed text</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/{{gid}}/messages</code></td>
+  <td><span class="status">200</span></td>
+  <td>Use fresh app-generated encrypted test content. Expect 400 for this placeholder.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.03"> <b>11.03</b> Acknowledge a message</label></td>
+  <td>B</td>
+  <td><code>POST /api/chat/{{gid}}/receipts</code></td>
+  <td><span class="status">200</span></td>
+  <td>B acknowledges a test message sent by A. Use its numeric messageId.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.04"> <b>11.04</b> Upload encrypted media</label></td>
+  <td>A</td>
+  <td><code>POST /api/chat/{{gid}}/media</code></td>
+  <td><span class="status">200</span></td>
+  <td>Attach app-encrypted bytes and matching fresh envelope. An ordinary image is invalid.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.05"> <b>11.05</b> Download encrypted media</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/{{gid}}/media/{{mediaId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Use the media message ID. Expect binary ciphertext.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.06"> <b>11.06</b> Message author</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/{{gid}}/author/{{memberUid}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>B must have sent a message in this room.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.07"> <b>11.07</b> Delete test message</label></td>
+  <td>A</td>
+  <td><code>DELETE /api/chat/{{gid}}/messages/{{messageId}}?scope=me</code></td>
+  <td><span class="status">200</span></td>
+  <td>Hides the message for A. Only the sender can use scope=everyone.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.08"> <b>11.08</b> Check device stock</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/devices/{{deviceId}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Use A’s browser device UUID to see its remaining key count.</td>
+</tr>
+<tr>
+  <td><label><input type="checkbox" data-id="11.09"> <b>11.09</b> Read backup</label></td>
+  <td>A</td>
+  <td><code>GET /api/chat/backups/{{backupHash}}</code></td>
+  <td><span class="status">200</span></td>
+  <td>Use a test history hash of 64 lowercase hex characters. Missing entries return an empty object.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s16"><h2>Encrypted chat and real-time checks</h2><ol>
+<li>To check real delivery, sign in as A and B on separate browser profiles with DevTools Network open. Open the same disposable room. Send a message and a file. Expect readable content in B’s window, encrypted content in the network request and no plaintext in the API history. Refresh both browsers and check that delivery and read indicators survive.</li>
+<li>The client creates its own identity, registers devices, publishes signed keys and claims one-time keys before sending. A real encrypted send needs an unused claim for the current room and matching device roster. Previously sent payloads cannot be reused as new messages. Use the browser for valid message, media, identity, device, backup and passkey writes. In Postman, 03.16–03.23 test rejection and missing data. Manual steps 11.02 and 11.04 describe the transport shape, not an encryption implementation.</li>
+<li>For those browser-only successes, check <strong>POST /api/chat/identity</strong> on first registration, <strong>POST /api/chat/devices/{device}</strong> during key publication, and <strong>POST /api/chat/{room}/claim</strong> before sending. Expect 200 for successful writes. Missing device setup may return 428. Where a supported test passkey is configured, inspect <strong>POST /api/chat/restore-passkeys</strong> when enabling recovery and <strong>POST /api/chat/backups</strong> after sending. Never export the response bodies or send private key material through Postman.</li>
+<li>The background worker uses a separate token instead of the account bearer. 03.24 and 03.25 issue then revoke a test token. For prepare/send success queue an offline message in the browser and reconnect. Check the worker’s <strong>POST /api/chat/background</strong> actions and verify exactly one message reaches B.</li>
+<li>For WebSockets, use the browser <strong>Network → WS</strong> view alongside Postman. An open connection should show HTTP 101. Chat uses <code>/ws/chat</code> and location uses <code>/ws/location</code>, each with a fresh ticket in the <code>circle</code> subprotocol negotiation. Notifications use <code>/ws/notifications?ticket=…</code>. Tickets are single-use and short-lived. The HTTP collection checks their issuance, not the socket stream.</li>
+<li>To watch notifications in Postman Desktop, set the B Vault token, send a separate POST to <code>http://localhost:9080/api/notifications/ticket</code> with Bearer <code>{{vault:circleup-member}}</code>, then immediately open <strong>New → WebSocket</strong> and connect to <code>ws://localhost:9080/ws/notifications?ticket=PASTE_FRESH_TICKET</code>. Have A create an event in B’s group. Confirm the EVENT frame and B’s bell, disconnect and discard the URL. If the client rejects the handshake, use the browser’s authenticated connection and check its origin.</li>
+<li>For calls, use A and B in separate browser profiles with camera and microphone permission. Start voice, answer, mute and hang up. Repeat for video, checking both live previews and audio. The API test verifies signaling, permissions and LiveKit token issuance. It cannot verify a real microphone or camera.</li>
+</ol>
+</section><section id="s17"><h2>Scope and troubleshooting</h2><p>The inventory covers the integrated controllers exposed through APISIX. Keycloak discovery is public. The web app handles OAuth login with PKCE. Direct password grants are disabled. Do not use the production Vercel URL for this local practice collection.</p>
+<p>The gateway exposes the group and location API specifications at <code>/docs/groups</code> and <code>/docs/location</code>. The integrated website uses <code>/api/events/{group}</code> and <code>/api/calls</code>. The separate demo routes under <code>/api/local</code>, <code>/api/v1</code>, the older events alias, LiveKit webhooks, private gRPC services, Kafka topics, databases and health probes are outside the browser REST contract. No new ports or privileged service credentials are required.</p>
+<table>
+<thead>
+<tr>
+  <th>Symptom</th>
+  <th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Connection refused</td>
+  <td>Check Docker Desktop and <code>docker compose ps</code>. Use port 9080 for Postman.</td>
+</tr>
+<tr>
+  <td>Skipped steps</td>
+  <td>Check runWorkflow, the two distinct profile responses, 02.02 and the selected folders. Leave manualStep blank except during a single optional test.</td>
+</tr>
+<tr>
+  <td>Unexpected 401 or 403</td>
+  <td>Refresh the correct Vault token. Check the user role, current group membership and the step order.</td>
+</tr>
+<tr>
+  <td><span class="status">428</span></td>
+  <td>Complete the profile or initialize encrypted chat for both accounts.</td>
+</tr>
+<tr>
+  <td>307 followed by a 200</td>
+  <td>Disable automatic redirects for the two legacy requests 03.14 and 03.15.</td>
+</tr>
+<tr>
+  <td>409 during calls</td>
+  <td>End any active test call, allow stale calls to expire, then retry with fresh tokens.</td>
+</tr>
+<tr>
+  <td>Event missing</td>
+  <td>Verify EVENT notifications are enabled for B. Inspect Kafka, event-service and notification-service logs locally.</td>
+</tr>
+<tr>
+  <td>429 or 502</td>
+  <td>Wait for rate limits or service startup. Avoid tight retry loops.</td>
+</tr>
+<tr>
+  <td>No matching notification</td>
+  <td>Only alerts containing this run’s tag are selected. Never replace the ID with a personal notification.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="s18"><h2>Local validation</h2><p>The last Newman run used two newly registered disposable accounts and supplied their short-lived tokens in memory in place of Desktop Vault references. It completed 110 requests and 173 passing assertions with no failures, including the final 204 group deletion. The optional examples, desktop Vault setup, live hardware and production deployment were not exercised in that run.</p>
+</section></div></main>
+<script>
+const boxes=[...document.querySelectorAll('[data-id]')],rows=boxes.map(box=>box.closest('tr')),counter=document.querySelector('#progress'),search=document.querySelector('#filter');
+function update(){
+const done=boxes.filter(b=>b.checked).map(b=>b.dataset.id);
+counter.textContent=done.length+' of '+boxes.length+' checked · '+rows.filter(r=>!r.hidden).length+' shown';
+try{localStorage.setItem('circleup-postman-steps',JSON.stringify(done))}catch{}
+}
+let done=[];try{done=JSON.parse(localStorage.getItem('circleup-postman-steps')||'[]')}catch{}
+for(const b of boxes){b.checked=done.includes(b.dataset.id);b.onchange=update}
+for(const row of rows)[...row.cells].forEach((cell,i)=>{if(i>0)cell.dataset.title=['','Account','Request','Expect','Check'][i]});
+search.oninput=()=>{const q=search.value.toLowerCase().trim();for(const row of rows){row.hidden=!(row.textContent+row.closest('section').querySelector('h2').textContent).toLowerCase().includes(q)}
+for(const section of document.querySelectorAll('section'))section.hidden=!!q&&!section.querySelector('tr:not([hidden]) input');
+for(const link of document.querySelectorAll('nav a'))link.hidden=document.querySelector(link.hash).hidden;
+update()};
+document.querySelector('#clear').onclick=()=>{boxes.forEach(b=>b.checked=false);search.value='';search.oninput()};update();
+</script></body></html>

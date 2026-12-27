@@ -1,0 +1,25 @@
+$kind: http-request
+url: http://127.0.0.1:8084/api/notifications/events
+method: POST
+headers:
+  Authorization: "{{jwtHeader}}"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "eventId": "{{$guid}}",
+      "recipient": "{{subjectId}}",
+      "type": "CALL_RINGING",
+      "callId": "{{ringCallId}}",
+      "expiresAt": "{{deadline}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      pm.environment.set('ringCallId',pm.variables.replaceIn('{{$guid}}'));
+      pm.environment.set('deadline',new Date(Date.now()+45000).toISOString());
+    language: text/javascript
+order: 7000

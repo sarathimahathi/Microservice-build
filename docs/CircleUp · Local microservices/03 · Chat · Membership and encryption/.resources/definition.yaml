@@ -1,0 +1,3 @@
+$kind: collection
+description: Chat membership updates asynchronously after a group join. No private keys or plaintext messages are uploaded. The two legacy routes should redirect without following the redirect.
+order: 4000

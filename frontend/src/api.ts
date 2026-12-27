@@ -1,3 +1,4 @@
+import { backend, identity } from "./endpoints";
 import Keycloak from "keycloak-js";
 
 export type Rules = {
@@ -9,8 +10,9 @@ export type Rules = {
   joinMin?: number;
   joinMax?: number;
 };
-export type Member = { uid: string; name: string };
+export type Member = { tag?:string; uid: string; name: string };
 export type Group = {
+  icon?:string|null; restricted?:boolean;
   direct?: boolean;
   id: string;
   name: string;
@@ -23,10 +25,9 @@ export const me = { uid: "me", name: "You" };
 let auth: Keycloak;
 export async function login() {
   auth = new Keycloak({
-  url:
-    location.protocol === "https:" ? location.origin : "http://localhost:8180",
-  realm: "circle",
-  clientId: "circle-web",
+    url: identity,
+    realm: "circle",
+    clientId: "circle-web",
   });
   if (
     !(await auth.init({
@@ -67,7 +68,7 @@ export async function api<T>(
   body?: unknown,
 ): Promise<T> {
   await auth.updateToken(30);
-  const response = await fetch("/api/" + path, {
+  const response = await fetch(backend + "/api/" + path, {
     method,
     headers: {
       Authorization: "Bearer " + auth.token,
@@ -79,6 +80,13 @@ export async function api<T>(
   });
   if (response.status === 428 && path.endsWith("/claim"))
     throw new DeviceKeysPending();
+  if (!response.ok && /^(calls|notifications|events)\//.test(path)) {
+    const message = response.status === 409 ? "Busy or already ended. Check the latest activity." :
+      response.status === 403 ? "You no longer have access." :
+      response.status === 400 ? "Check the details and try again." :
+      "Service request failed (" + response.status + ")";
+    throw Object.assign(new Error(message), { status: response.status });
+  }
   if (!response.ok)
     throw Error(
       (
@@ -100,7 +108,7 @@ export async function api<T>(
 
 export async function attachment(path: string, signal: AbortSignal) {
   await auth.updateToken(30);
-  const response = await fetch("/api/" + path, {
+  const response = await fetch(backend + "/api/" + path, {
     headers: { Authorization: "Bearer " + auth.token },
     signal,
   });

@@ -1,0 +1,29 @@
+$kind: http-request
+description: Other options are MAYBE, NOT_GOING or WAITLISTED when full.
+url: http://localhost:9080/api/events/{{gid}}/{{eventId}}/rsvp
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "response": "GOING"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 05.05", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("going matches",()=>pm.expect(data.going).to.eql(2));
+      }
+    language: text/javascript
+order: 5000

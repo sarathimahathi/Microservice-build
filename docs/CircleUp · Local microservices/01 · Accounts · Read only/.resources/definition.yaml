@@ -1,0 +1,3 @@
+$kind: collection
+description: Use separate, fully registered test accounts A and B. Run these before the write steps in the same iteration.
+order: 2000

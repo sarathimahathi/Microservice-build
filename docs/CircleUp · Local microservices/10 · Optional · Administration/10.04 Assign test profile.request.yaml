@@ -1,0 +1,26 @@
+$kind: http-request
+description: Set memberUid to B’s UID. This example clears the phone field.
+url: http://localhost:9080/api/groups/manage/users/{{memberUid}}
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "scope": "postmanQA",
+      "blocked": false,
+      "phone": ""
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-admin}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "10.04") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 10.04", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 4000

@@ -1,0 +1,40 @@
+$kind: http-request
+description: Change venue to Library.
+url: http://localhost:9080/api/events/{{gid}}/{{eventId}}
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "PM {{runTag}} event",
+      "description": "Calendar test",
+      "venue": "Library",
+      "startsAt": "{{starts}}",
+      "endsAt": "{{ends}}",
+      "deadline": "{{deadline}}",
+      "reminders": [
+        60,
+        15
+      ],
+      "timeZone": "UTC",
+      "capacity": 4
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 05.10", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("venue matches",()=>pm.expect(data.venue).to.eql("Library"));
+      }
+    language: text/javascript
+order: 10000

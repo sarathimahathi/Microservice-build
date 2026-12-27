@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{base}}/api/groups/temple-trip/events/{{id}}"
+method: PUT
+headers:
+  X-User-Id: sasmitha
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "title": "Weekend Temple Visit",
+      "description": "Meet by the main gate",
+      "venue": "Chennai Central",
+      "startsAt": "{{start}}",
+      "endsAt": "{{end}}",
+      "capacity": 2,
+      "reminderMinutes": 60
+    }
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 200", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 5000

@@ -1,0 +1,16 @@
+$kind: http-request
+description: Close the meeting opened by A.
+url: http://localhost:9080/api/calls/{{callId}}/end
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 07.17", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 17000

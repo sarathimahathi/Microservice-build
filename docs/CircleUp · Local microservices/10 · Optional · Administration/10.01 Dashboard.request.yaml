@@ -1,0 +1,16 @@
+$kind: http-request
+description: View people, groups and reports. Keep response private.
+url: http://localhost:9080/api/groups/manage
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-admin}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "10.01") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 10.01", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 1000

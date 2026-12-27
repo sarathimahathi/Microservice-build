@@ -7,6 +7,7 @@ async function login(page, name, path = "/") {
     if (msg.text().includes("reload")) console.log("Vite reload");
   });
   await page.goto(path);
+  await page.getByRole("link", {name:"Sign in",exact:true}).click();
   await page.locator("#username").fill(name);
   await page.locator("#password").fill("CircleDemo47!");
   await page.locator("#kc-login").click();

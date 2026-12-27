@@ -285,6 +285,7 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   await expect(later.locator(".receipt")).toHaveCSS("color", "rgb(0, 115, 199)");
   const fresh = await browser.newPage();
   await fresh.goto("/");
+  await fresh.getByRole("link", {name:"Sign in",exact:true}).click();
   await fresh.locator("#username").fill(b.name);
   await fresh.locator("#password").fill(b.password);
   await fresh.locator("#kc-login").click();
@@ -355,6 +356,7 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   });
   await fresh.context().clearCookies();
   await fresh.goto("/");
+  await fresh.getByRole("link", {name:"Sign in",exact:true}).click();
   await fresh.locator("#username").fill(b.name);
   await fresh.locator("#password").fill(b.password);
   await fresh.locator("#kc-login").click();

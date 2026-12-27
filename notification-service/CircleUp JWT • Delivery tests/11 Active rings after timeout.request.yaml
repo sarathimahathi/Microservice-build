@@ -1,0 +1,8 @@
+$kind: http-request
+url: http://127.0.0.1:8084/api/notifications/rings
+method: GET
+headers:
+  Authorization: "{{jwtHeader}}"
+auth:
+  type: noauth
+order: 11000

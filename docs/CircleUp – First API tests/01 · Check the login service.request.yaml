@@ -1,0 +1,12 @@
+$kind: http-request
+url: http://localhost:9080/realms/circle/.well-known/openid-configuration
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Expected HTTP 200", () => pm.response.to.have.status(200));
+      pm.test("Circle realm", () => pm.expect(pm.response.json().issuer).to.equal("http://localhost:8180/realms/circle"));
+    language: text/javascript
+order: 1000

@@ -1,0 +1,13 @@
+$kind: http-request
+description: Member or administrator role required.
+url: http://localhost:9080/api/groups/authorize
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 01.01", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 1000

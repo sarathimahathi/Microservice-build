@@ -1,0 +1,16 @@
+$kind: http-request
+description: Set reportId to the numeric ID of the test report from 10.01.
+url: http://localhost:9080/api/groups/manage/reports/{{reportId}}
+method: PUT
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-admin}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "10.06") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 10.06", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 6000

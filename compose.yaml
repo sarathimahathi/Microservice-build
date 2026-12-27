@@ -31,6 +31,17 @@ services:
     ports: ["127.0.0.1:8180:8080"]
     volumes:
       - ./backend/identity/circle.json:/opt/keycloak/data/import/circle.json:ro
+      - ./backend/identity/circleup:/opt/keycloak/themes/circleup:ro
+  oauth:
+    image: quay.io/keycloak/keycloak:26.2.5
+    depends_on: [keycloak]
+    volumes: ["./backend/identity/oauth.sh:/oauth.sh:ro"]
+    entrypoint: ["/bin/bash", "/oauth.sh"]
+    environment:
+      ADMIN_USER: localadmin
+      ADMIN_PASSWORD: localadmin
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   roles:
     image: quay.io/keycloak/keycloak:26.2.5
     depends_on: [keycloak]
@@ -125,6 +136,104 @@ services:
       chat-db: {condition: service_completed_successfully}
       redis: {condition: service_started}
   chat2: *chat
+  livekit:
+    image: livekit/livekit-server:v1.9.2
+    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "127.0.0.1"]
+    ports: ["127.0.0.1:7880:7880", "127.0.0.1:7881:7881", "127.0.0.1:7882:7882/udp"]
+  calls-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: circleup_calls
+      POSTGRES_PASSWORD: ${CALLS_PASSWORD:-local-calls}
+    volumes: ["calls-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "circleup_calls"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  call-service:
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8081"]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 30
+    build:
+      context: ./call-service
+      dockerfile: ../backend/Feature.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      calls-db: {condition: service_healthy}
+      kafka: {condition: service_started}
+    environment:
+      DB_URL: jdbc:postgresql://calls-db:5432/circleup_calls
+      DB_PASSWORD: ${CALLS_PASSWORD:-local-calls}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8081"
+      CHAT_URL: http://chat:8086
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://127.0.0.1:7880}
+      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-http://livekit:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+  events-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: circleup_events
+      POSTGRES_PASSWORD: ${EVENTS_PASSWORD:-local-events}
+    volumes: ["events-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "circleup_events"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  event-service:
+    build:
+      context: ./event-service
+      dockerfile: ../backend/Feature.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      events-db: {condition: service_healthy}
+      kafka: {condition: service_started}
+    environment:
+      DB_URL: jdbc:postgresql://events-db:5432/circleup_events
+      DB_PASSWORD: ${EVENTS_PASSWORD:-local-events}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8083"
+      CHAT_URL: http://chat:8086
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  notifications-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: circleup_notifications
+      POSTGRES_PASSWORD: ${NOTIFICATIONS_PASSWORD:-local-notifications}
+    volumes: ["notifications-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "circleup_notifications"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  notification-service:
+    build:
+      context: ./notification-service
+      dockerfile: ../backend/Feature.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      notifications-db: {condition: service_healthy}
+      kafka: {condition: service_started}
+    environment:
+      DB_URL: jdbc:postgresql://notifications-db:5432/circleup_notifications
+      DB_PASSWORD: ${NOTIFICATIONS_PASSWORD:-local-notifications}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8083"
+      KAFKA_ENABLED: "true"
+      KAFKA_SERVERS: kafka:9092
+      JWT_AUDIENCE: circle-api
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI: http://keycloak:8080/realms/circle/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:8180/realms/circle
   gateway:
     image: apache/apisix:3.12.0-debian
     depends_on:
@@ -132,10 +241,16 @@ services:
       location: {condition: service_started}
       chat: {condition: service_healthy}
       chat2: {condition: service_healthy}
+      call-service: {condition: service_healthy}
+      event-service: {condition: service_started}
+      notification-service: {condition: service_started}
     ports: ["127.0.0.1:9080:9080"]
     volumes:
       - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./backend/api-gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
 volumes:
+  calls-data:
+  events-data:
+  notifications-data:
   db:
   events:

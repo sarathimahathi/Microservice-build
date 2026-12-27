@@ -1,0 +1,3 @@
+$kind: collection
+description: Begin the disposable workflow. Use a single Runner iteration. A creates a uniquely named group, then B joins using its invite.
+order: 3000

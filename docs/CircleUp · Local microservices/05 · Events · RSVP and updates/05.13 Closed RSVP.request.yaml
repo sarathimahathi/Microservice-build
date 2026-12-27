@@ -1,0 +1,24 @@
+$kind: http-request
+description: Cancelled events reject further RSVP changes.
+url: http://localhost:9080/api/events/{{gid}}/{{eventId}}/rsvp
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "response": "MAYBE"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 409 · 05.13", () => pm.response.to.have.status(409));
+    language: text/javascript
+order: 13000

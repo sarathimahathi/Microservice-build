@@ -1,0 +1,3 @@
+$kind: collection
+description: This is the default final folder. It will act only on the generated group. Test profiles, direct chat, call history and other notifications can remain.
+order: 9000

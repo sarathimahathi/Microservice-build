@@ -5,6 +5,7 @@ const base = "http://localhost:9080";
 async function signIn(browser, username) {
   const page = await browser.newPage();
   await page.goto("/");
+  await page.getByRole("link", {name:"Sign in",exact:true}).click();
   await page.locator("#username").fill(username);
   await page.locator("#password").fill("CircleDemo47!");
   const loaded = page.waitForRequest((r) => r.url().endsWith("/api/groups"));

@@ -1,0 +1,3 @@
+$kind: collection
+description: Requires LiveKit and two test accounts. Run continuously so calls do not expire. These requests may ring B. No microphone or camera is turned on.
+order: 8000

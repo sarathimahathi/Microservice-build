@@ -40,6 +40,10 @@ class ChatStore {
         return people;
     }
 
+    boolean isDirect(UUID room) {
+        return db.sql("SELECT EXISTS(SELECT FROM directs WHERE id=?)").param(room).query(Boolean.class).single();
+    }
+
     List<Direct> directs(String uid) {
         return db.sql("""
             SELECT d.id,p.uid,p.name FROM directs d
@@ -133,6 +137,9 @@ class ChatStore {
             var existing=sent(room,uid,request);
             if(!existing.isEmpty()) return new Dispatch(existing.getFirst(),List.of());
         }
+        if (db.sql("select exists(select 1 from public.circles where id=? and restricted and owner<>?)")
+                .params(room,uid).query(Boolean.class).single())
+            throw new ResponseStatusException(FORBIDDEN);
         String roster=String.join(",",people.stream().map(Person::uid).sorted().toList());
         if (text==null || text.length()>131072 || !text.startsWith("cu2:"+roster+":")
                 || !text.stripTrailing().endsWith("-----END PGP MESSAGE-----"))

@@ -1,0 +1,21 @@
+$kind: http-request
+description: Publishing requires a service identity.
+url: http://localhost:9080/api/notifications
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: "{}"
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 403 · 06.12", () => pm.response.to.have.status(403));
+    language: text/javascript
+order: 12000

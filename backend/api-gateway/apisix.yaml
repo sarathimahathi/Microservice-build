@@ -116,9 +116,13 @@ routes:
   # Only this exact operation accepts the short-lived outbox credential.
   - id: 22
     uri: /api/chat/background
-    methods: ["POST"]
+    methods: ["POST","OPTIONS"]
     priority: 100
     plugins:
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "POST,OPTIONS"
+        allow_headers: "Content-Type,X-Circle-Outbox"
       limit-count:
         count: 120
         time_window: 60
@@ -133,6 +137,10 @@ routes:
   - id: 20
     uri: "/api/chat/*"
     plugins:
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Request-Id"
       limit-count:
         count: 900
         time_window: 60
@@ -163,4 +171,97 @@ routes:
       nodes:
         "chat:8086": 1
         "chat2:8086": 1
+  - id: 30
+    uris: ["/api/calls", "/api/calls/*"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Request-Id"
+        expose_headers: "X-Request-Id"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "call-service:8081": 1
+  - id: 31
+    uris: ["/api/events", "/api/events/*"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Request-Id"
+        expose_headers: "X-Request-Id"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "event-service:8083": 1
+  - id: 32
+    uris: ["/api/notifications", "/api/notifications/*"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Request-Id"
+        expose_headers: "X-Request-Id"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "notification-service:8083": 1
+  - id: 33
+    uri: /ws/notifications
+    enable_websocket: true
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Request-Id"
+        expose_headers: "X-Request-Id"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "notification-service:8083": 1
 #END

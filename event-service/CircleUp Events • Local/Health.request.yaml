@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{base}}/actuator/health"
+method: GET
+headers:
+  X-User-Id: sasmitha
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 200", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 1000

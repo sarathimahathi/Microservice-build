@@ -1,0 +1,18 @@
+$kind: http-request
+description: Save memberUid from the authenticated profile.
+url: http://localhost:9080/api/groups/profile
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 01.03", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Saves memberUid",()=>{pm.expect(data.uid).to.be.a("string").and.not.empty;pm.variables.set("memberUid",data.uid);});pm.test("Different accounts",()=>pm.expect(data.uid).not.to.eql(pm.variables.get("ownerUid")));
+      }
+    language: text/javascript
+order: 3000

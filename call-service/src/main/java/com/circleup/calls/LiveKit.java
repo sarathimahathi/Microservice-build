@@ -17,6 +17,8 @@ import static org.springframework.http.HttpStatus.*;
 public class LiveKit {
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private final ObjectMapper json;
+    @Value("${LIVEKIT_INTERNAL_URL:}")
+    private String internalUrl = "";
     private final String url, key, secret;
 
     LiveKit(ObjectMapper json, @Value("${livekit.url}") String url,
@@ -43,9 +45,9 @@ public class LiveKit {
 
     Connection ticket(Call call, long user) {
         // AUDIO is the initial mode. Camera capture still requires an explicit local action.
-        var sources = List.of("microphone","camera");
+        var sources = List.of("microphone","camera","screen_share");
         String token = sign(Long.toString(user), Map.of("room", room(call.id()), "roomJoin", true,
-                "canSubscribe", true, "canPublish", true, "canPublishData", false, "canPublishSources", sources));
+                "canSubscribe", true, "canPublish", true, "canPublishData", true, "canPublishSources", sources));
         return new Connection(url, token);
     }
 
@@ -68,7 +70,7 @@ public class LiveKit {
 
     private void invoke(String action, Map<String,?> body, Map<String,Object> grant) {
         String auth = sign("circleup-server",grant);
-        String endpoint = url.replaceFirst("^ws", "http") + "/twirp/livekit.RoomService/" + action;
+        String endpoint = (internalUrl.isBlank() ? url : internalUrl).replaceFirst("^ws", "http") + "/twirp/livekit.RoomService/" + action;
         try {
             var req = HttpRequest.newBuilder(URI.create(endpoint)).timeout(Duration.ofSeconds(15))
                     .header("Authorization", "Bearer " + auth).header("Content-Type","application/json")

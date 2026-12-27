@@ -1,0 +1,3 @@
+$kind: collection
+description: Run on an isolated test room only. Check the guide below before any writes. Never paste private keys, JWTs, passkey data or real chat history into collection variables.
+order: 12000

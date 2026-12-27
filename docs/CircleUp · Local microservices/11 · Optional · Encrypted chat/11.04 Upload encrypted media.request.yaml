@@ -1,0 +1,29 @@
+$kind: http-request
+description: Attach app-encrypted bytes and matching fresh envelope. An ordinary image is invalid.
+url: http://localhost:9080/api/chat/{{gid}}/media
+method: POST
+body:
+  type: formdata
+  content:
+    - type: file
+      key: file
+      src: []
+      contentType: application/octet-stream
+    - type: text
+      key: body
+      value: REPLACE_WITH_FRESH_APP_ENVELOPE
+    - type: text
+      key: request
+      value: "{{$guid}}"
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.04") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.04", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 4000

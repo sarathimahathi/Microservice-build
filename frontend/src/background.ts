@@ -1,3 +1,4 @@
+import { backend } from "./endpoints";
 import { api, me, onLogout, nativeMessage } from "./api";
 import { saveCredential, credential } from "./deviceKeys";
 import { deliveryIdentity } from "./secure";
@@ -94,7 +95,7 @@ export function startBackgroundDelivery() {
       await saveCredential(ticketKey, "");
       if (saved) {
         const { token } = JSON.parse(saved);
-        void fetch("/api/chat/background", {
+        void fetch(backend + "/api/chat/background", {
           method: "POST",
           headers: { "X-Circle-Outbox": token },
           body: new URLSearchParams({ action: "revoke" }),

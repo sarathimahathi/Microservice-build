@@ -1,0 +1,16 @@
+$kind: http-request
+description: Use a test history hash of 64 lowercase hex characters. Missing entries return an empty object.
+url: http://localhost:9080/api/chat/backups/{{backupHash}}
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.09") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.09", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 9000

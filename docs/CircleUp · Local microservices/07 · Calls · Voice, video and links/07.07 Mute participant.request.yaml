@@ -1,0 +1,24 @@
+$kind: http-request
+description: B changes its own mute state.
+url: http://localhost:9080/api/calls/{{callId}}/mute
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "muted": true
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 07.07", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 7000

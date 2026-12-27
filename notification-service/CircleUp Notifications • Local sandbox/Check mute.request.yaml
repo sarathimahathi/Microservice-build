@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{base}}/api/notifications"
+method: POST
+headers:
+  X-User-Id: "{{user}}"
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "eventId": "{{$guid}}",
+      "recipient": "{{user}}",
+      "category": "CALL",
+      "title": "Incoming call",
+      "body": "Sarathi is calling you"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200",()=>pm.response.to.have.status(200));
+      pm.test("MUTED",()=>pm.expect(pm.response.json().status).to.eql("MUTED"));
+    language: text/javascript
+order: 12000

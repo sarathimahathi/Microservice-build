@@ -1,0 +1,11 @@
+$kind: http-request
+description: Missing bearer token is refused.
+url: http://localhost:9080/api/location/00000000-0000-0000-0000-000000000000
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 401 · 00.04", () => pm.response.to.have.status(401));
+    language: text/javascript
+order: 4000

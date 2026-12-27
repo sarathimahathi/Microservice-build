@@ -34,6 +34,17 @@ services:
       postgres: {condition: service_healthy}
     volumes:
       - ./generated/circle-realm.json:/opt/keycloak/data/import/circle-realm.json:ro
+      - ../backend/identity/circleup:/opt/keycloak/themes/circleup:ro
+  oauth:
+    image: quay.io/keycloak/keycloak:26.2.5
+    depends_on: [keycloak]
+    volumes: ["../backend/identity/oauth.sh:/oauth.sh:ro"]
+    entrypoint: ["/bin/bash", "/oauth.sh"]
+    environment:
+      ADMIN_USER: bootstrap
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -77,7 +88,7 @@ services:
       args: {SERVICE: location}
     environment:
       DB_PASSWORD: ${LOCATION_PASSWORD:?}
-      WEB_ORIGINS: https://${DOMAIN:?}
+      WEB_ORIGINS: https://${DOMAIN:?}${FRONTEND_ORIGIN:+,${FRONTEND_ORIGIN}}
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: https://${DOMAIN:?}/realms/circle
     depends_on:
       postgres: {condition: service_healthy}
@@ -111,12 +122,107 @@ services:
     restart: unless-stopped
     environment:
       DB_PASSWORD: ${CHAT_PASSWORD:?}
-      WEB_ORIGINS: https://${DOMAIN:?}
+      WEB_ORIGINS: https://${DOMAIN:?}${FRONTEND_ORIGIN:+,${FRONTEND_ORIGIN}}
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: https://${DOMAIN:?}/realms/circle
     depends_on:
       chat-db: {condition: service_completed_successfully}
       redis: {condition: service_started}
   chat2: *chat
+  calls-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: circleup_calls
+      POSTGRES_PASSWORD: ${CALLS_PASSWORD:?}
+    volumes: ["calls-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "circleup_calls"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  call-service:
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8081"]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 30
+    build:
+      context: ../call-service
+      dockerfile: ../backend/Feature.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      calls-db: {condition: service_healthy}
+      kafka: {condition: service_started}
+    environment:
+      DB_URL: jdbc:postgresql://calls-db:5432/circleup_calls
+      DB_PASSWORD: ${CALLS_PASSWORD:?}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8081"
+      CHAT_URL: http://chat:8086
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      LIVEKIT_URL: ${LIVEKIT_URL:?Configure public wss URL}
+      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?}
+  events-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: circleup_events
+      POSTGRES_PASSWORD: ${EVENTS_PASSWORD:?}
+    volumes: ["events-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "circleup_events"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  event-service:
+    build:
+      context: ../event-service
+      dockerfile: ../backend/Feature.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      events-db: {condition: service_healthy}
+      kafka: {condition: service_started}
+    environment:
+      DB_URL: jdbc:postgresql://events-db:5432/circleup_events
+      DB_PASSWORD: ${EVENTS_PASSWORD:?}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8083"
+      CHAT_URL: http://chat:8086
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  notifications-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: circleup_notifications
+      POSTGRES_PASSWORD: ${NOTIFICATIONS_PASSWORD:?}
+    volumes: ["notifications-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "circleup_notifications"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  notification-service:
+    build:
+      context: ../notification-service
+      dockerfile: ../backend/Feature.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      notifications-db: {condition: service_healthy}
+      kafka: {condition: service_started}
+    environment:
+      DB_URL: jdbc:postgresql://notifications-db:5432/circleup_notifications
+      DB_PASSWORD: ${NOTIFICATIONS_PASSWORD:?}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8083"
+      KAFKA_ENABLED: "true"
+      KAFKA_SERVERS: kafka:9092
+      WEB_ORIGINS: https://${DOMAIN:?}${FRONTEND_ORIGIN:+,${FRONTEND_ORIGIN}}
+      JWT_AUDIENCE: circle-api
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI: http://keycloak:8080/realms/circle/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: https://${DOMAIN:?}/realms/circle
   gateway:
     image: apache/apisix:3.12.0-debian
     restart: unless-stopped
@@ -125,6 +231,9 @@ services:
       location: {condition: service_started}
       chat: {condition: service_healthy}
       chat2: {condition: service_healthy}
+      call-service: {condition: service_healthy}
+      event-service: {condition: service_started}
+      notification-service: {condition: service_started}
     volumes:
       - ../backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./generated/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
@@ -140,6 +249,9 @@ services:
       - ./generated/assetlinks.json:/srv/.well-known/assetlinks.json:ro
       - certificates:/data
 volumes:
+  calls-data:
+  events-data:
+  notifications-data:
   db:
   events:
   certificates:

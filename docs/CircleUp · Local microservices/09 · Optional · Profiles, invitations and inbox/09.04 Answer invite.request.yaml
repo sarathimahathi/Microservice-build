@@ -1,0 +1,16 @@
+$kind: http-request
+description: Set inviteTicket from the matching inbox ID in B’s 09.07 response. Change true to false to decline.
+url: http://localhost:9080/api/groups/inbox/{{inviteTicket}}/true
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "09.04") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 09.04", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 4000

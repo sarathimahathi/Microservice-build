@@ -1,0 +1,21 @@
+$kind: http-request
+description: Check creation and edit entries.
+url: http://localhost:9080/api/events/{{gid}}/{{eventId}}/history
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 05.11", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Edited",()=>pm.expect(data.some(c=>c.action==="Edited")).to.equal(true));
+      }
+    language: text/javascript
+order: 11000

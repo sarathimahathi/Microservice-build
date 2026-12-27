@@ -60,9 +60,10 @@ function laptopConnectivity(server) {
 }
 
 // Emit one self-contained worker at the origin root in both dev and production.
-export async function bundleWorker() {
+export async function bundleWorker(mode = 'production') {
   const result = await build({
     configFile: false,
+    mode,
     publicDir: false,
     logLevel: "error",
     build: {
@@ -80,10 +81,23 @@ export async function bundleWorker() {
   ).code;
 }
 
+let workerMode;
 export default defineConfig({
   plugins: [
     {
+      name: "circle-backend-origin",
+      configResolved(config) {
+        const value = config.env.VITE_BACKEND_ORIGIN?.trim().replace(/\/$/, "");
+        if (value && (!value.startsWith("https://") || new URL(value).origin !== value)) {
+          throw Error("VITE_BACKEND_ORIGIN must be a public HTTPS origin without a path.");
+        }
+      },
+    },
+    {
       name: "circle-background-delivery",
+      configResolved(config) {
+        workerMode = config.mode;
+      },
       configureServer(server) {
         laptopConnectivity(server);
         let cached;
@@ -92,7 +106,7 @@ export default defineConfig({
         });
         server.middlewares.use("/outbox-worker.js", async (_req, res, next) => {
           try {
-            cached ??= bundleWorker();
+            cached ??= bundleWorker(workerMode);
             const code = await cached;
             res.setHeader("Content-Type", "application/javascript");
             res.setHeader("Cache-Control", "no-cache");
@@ -107,7 +121,7 @@ export default defineConfig({
         this.emitFile({
           type: "asset",
           fileName: "outbox-worker.js",
-          source: await bundleWorker(),
+          source: await bundleWorker(workerMode),
         });
       },
     },

@@ -1,0 +1,25 @@
+$kind: http-request
+description: Changes the test group scope and enables the group.
+url: http://localhost:9080/api/groups/manage/groups/{{gid}}
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "scope": "postmanQA",
+      "blocked": false
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-admin}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "10.05") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 10.05", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 5000

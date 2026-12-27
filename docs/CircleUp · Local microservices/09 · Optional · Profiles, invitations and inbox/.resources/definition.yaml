@@ -1,0 +1,3 @@
+$kind: collection
+description: Manual only. Use a separate disposable group and set gid yourself. Enter exactly one step number in manualStep before clicking Send. Clear manualStep afterward.
+order: 10000

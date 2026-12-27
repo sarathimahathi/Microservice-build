@@ -15,3 +15,5 @@ deploy/generated/
 *.jks
 *.p12
 *.keystore
+.vercel/
+.env*.local

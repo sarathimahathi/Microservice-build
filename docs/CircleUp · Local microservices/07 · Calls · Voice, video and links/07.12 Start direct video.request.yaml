@@ -1,0 +1,29 @@
+$kind: http-request
+description: B may hear a video ringtone.
+url: http://localhost:9080/api/calls/rooms/{{directId}}
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "type": "VIDEO"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 07.12", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Saves callId",()=>{pm.expect(data.id).to.be.a("string").and.not.empty;pm.variables.set("callId",data.id);});pm.test("type matches",()=>pm.expect(data.type).to.eql("VIDEO"));
+      }
+    language: text/javascript
+order: 12000

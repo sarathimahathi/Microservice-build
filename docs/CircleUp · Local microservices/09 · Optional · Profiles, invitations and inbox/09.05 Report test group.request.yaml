@@ -1,0 +1,24 @@
+$kind: http-request
+description: B must be a member. Creates a moderation report.
+url: http://localhost:9080/api/groups/{{gid}}/report
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "reason": "QA test report"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "09.05") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 09.05", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 5000

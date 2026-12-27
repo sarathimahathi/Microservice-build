@@ -1,0 +1,25 @@
+$kind: http-request
+description: Deliberately invalid payload. A passing test rejects it.
+url: http://localhost:9080/api/chat/{{gid}}/messages
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "body": "plain text",
+      "request": "{{$guid}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 400 · 03.16", () => pm.response.to.have.status(400));
+    language: text/javascript
+order: 16000

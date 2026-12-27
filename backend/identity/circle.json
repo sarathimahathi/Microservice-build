@@ -1,5 +1,6 @@
 {
   "realm": "circle",
+  "loginTheme": "circleup",
   "enabled": true,
   "registrationAllowed": true,
   "roles": {

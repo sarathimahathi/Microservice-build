@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{base}}/api/groups/temple-trip/events/{{id}}/cancel"
+method: POST
+headers:
+  X-User-Id: sarathi
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 403", () => pm.response.to.have.status(403));
+    language: text/javascript
+order: 13000

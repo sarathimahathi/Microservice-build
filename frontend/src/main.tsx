@@ -1,19 +1,25 @@
+import { previewOnly } from "./endpoints";
+import { CallMenu } from "./CallMenu";
+import { useFeatures } from "./Features";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowLeft,
+  CalendarDays,
   LockKeyhole,
   EllipsisVertical,
   Archive,
   Phone,
-  Video,
+  Moon,
+  Sun,
+
   CircleDashed,
   Images,
   MessagesSquare,
   Star,
   ChevronDown,
   LogOut,
-  MessageCircle,
+
   MessageSquarePlus,
   Search,
   Settings,
@@ -22,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { api, login, logout, me, nativeMessage, type Group } from "./api";
-import { Management, Registration, Actions, Inbox } from "./Management";
+import { Management, Registration, Inbox, MemberPicker } from "./Management";
 import { Wallpaper } from "./Wallpaper";
 import { connect, subscribe } from "./realtime";
 import { startOutbox } from "./outbox";
@@ -38,6 +44,42 @@ import { startEncryption, hasRestorePasskey } from "./secure";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import "./messenger.css";
+import "./group.css";
+import "./appearance.css";
+import {GroupInfo,type Preferences} from "./GroupInfo";
+
+const themeKey = "circleup-appearance";
+const savedTheme = localStorage.getItem(themeKey);
+const initialDark = savedTheme === null
+  ? window.matchMedia("(prefers-color-scheme: dark)").matches
+  : savedTheme === "dark";
+
+function applyTheme(dark: boolean) {
+  document.documentElement.dataset.appearance = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute(
+    "content", dark ? "#1d2021" : "#05645b",
+  );
+}
+applyTheme(initialDark);
+
+function ThemeButton() {
+  const [dark, setDark] = useState(initialDark);
+  const label = dark ? "Switch to light mode" : "Switch to dark mode";
+  return (
+    <button
+      className="themeToggle"
+      title={label}
+      aria-label={label}
+      onClick={() => {
+        applyTheme(!dark);
+        setDark(!dark);
+        localStorage.setItem(themeKey, dark ? "light" : "dark");
+      }}
+    >
+      {dark ? <Sun /> : <Moon />}
+    </button>
+  );
+}
 
 const invite = new URLSearchParams(location.search).get("join");
 function Avatar({ g }: { g: Group }) {
@@ -48,7 +90,7 @@ function Avatar({ g }: { g: Group }) {
         "avatar " + colors[parseInt(g.id.slice(0, 4), 16) % colors.length]
       }
     >
-      {g.direct ? <UserRound size={23} /> : <Users size={23} />}
+      {g.icon ? <img src={g.icon} alt=""/> : g.direct ? <UserRound size={23} /> : <Users size={23} />}
     </span>
   );
 }
@@ -276,12 +318,23 @@ function App() {
   const [mobile, focus] = useState(false);
   const current = useRef("");
   const g = groups.find((item) => item.id === id);
+  const prefKey="circle-preferences-"+me.uid;
+  const [prefs,setPrefs]=useState<Record<string,Preferences>>(()=>JSON.parse(localStorage.getItem(prefKey)||"{}"));
+  const pref=prefs[id]||{};
+  function change(patch:Preferences){
+    const next={...prefs,[id]:{...pref,...patch}};
+    localStorage.setItem(prefKey,JSON.stringify(next));
+    setPrefs(next);
+    if(patch.list!==undefined)filterBy("All");
+  }
+  const lists=[...new Set(rooms.map(r=>prefs[r.id]?.list).filter(Boolean))];
+  const features = useFeatures(registered, groups, g, show, choose,prefs);
   const visible = groups.filter(
     (item) =>
       (filter === "All" ||
         (filter === "Unread"
           ? unread[item.id] > 0
-          : stars.includes(item.id))) &&
+          : filter==="Favourites"?stars.includes(item.id): filter==="list:"+prefs[item.id]?.list)) &&
       item.name.toLowerCase().includes(query.toLowerCase()),
   );
   function choose(next: string) {
@@ -300,6 +353,10 @@ function App() {
       !directIds.current.has(current.current) &&
       !list.some((item) => item.id === current.current)
     ) {
+      if (current.current) {
+        open(old => old === "Group info" ? "" : old);
+        focus(false);
+      }
       current.current = list[0]?.id || "";
       select(current.current);
     }
@@ -329,20 +386,78 @@ function App() {
       window.removeEventListener("online", refreshGroups);
     };
   }, []);
+  const [savingGroup, setSavingGroup] = useState(false);
+  const [groupError, setGroupError] = useState("");
+  function newGroup() {
+    more(false);
+    setGroupError("");
+    open("New group");
+  }
+  async function deleteGroup(group: Group) {
+    if (savingGroup || !confirm(
+      'Delete "' + group.name + '" for everyone? All members will lose access and invite links will stop working. This cannot be undone.',
+    )) return;
+    setSavingGroup(true);
+    try {
+      await api("groups/" + group.id, "DELETE");
+      setGroups(old => old.filter(item => item.id !== group.id));
+      if (stars.includes(group.id)) toggleStar(group.id);
+      current.current = "";
+      select("");
+      focus(false);
+      open("");
+      show("Group deleted");
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      setSavingGroup(false);
+    }
+  }
   async function submit(form: FormData) {
-    const group = await api<Group>(
-      panel === "New group"
-        ? "groups"
-        : "groups/join/" + encodeURIComponent(invite!),
-      "POST",
-      { name: String(form.get("body") || "").trim() },
-    );
-    history.replaceState({}, "", "/");
-    await load();
-    choose(group.id);
+    if (savingGroup) return;
+    const name = String(form.get("body") || "").trim();
+    if (panel === "New group" && !name) {
+      setGroupError("Enter a group name.");
+      return;
+    }
+    const invitees = form.getAll("invitees").map(String);
+    const contacts = [...new Set(String(form.get("contacts") || "")
+      .split(/[,;\n]/)
+      .map(value => value.trim().toLowerCase())
+      .filter(Boolean))];
+    if (contacts.some(value => value.length > 254 || !/^(?:[+]\d{7,15}|[^@\s,;]+@[^@\s,;]+[.][^@\s,;]+)$/.test(value))) {
+      setGroupError("Use an email or a phone number with country code, such as +919876543210.");
+      return;
+    }
+    setGroupError("");
+    setSavingGroup(true);
+    try {
+      const group = await api<Group>(
+        panel === "New group"
+          ? "groups"
+          : "groups/join/" + encodeURIComponent(invite!),
+        "POST",
+        panel === "New group" ? { name, invitees, contacts } : { name },
+      );
+      history.replaceState({}, "", "/");
+      // Use the committed response immediately, even if the next list refresh fails.
+      setGroups(old => [group, ...old.filter(item => item.id !== group.id)]);
+      search("");
+      choose(group.id);
+      show(invitees.length || contacts.length
+        ? "Group created. Matching members will receive invitations."
+        : panel === "New group" ? "Group created" : "Group joined");
+    } catch (e) {
+      setGroupError((e as Error).message);
+    } finally {
+      setSavingGroup(false);
+    }
   }
   function manage(action: string, method: string) {
-    if (!confirm("Confirm this membership change?")) return;
+    const uid=action.split("/")[1];
+    const member=g?.members.find(m=>m.uid===uid)?.name;
+    const question=method==="PUT"?"Transfer ownership to "+member+"? You will lose owner controls.":uid===me.uid?"Leave this group?":"Remove "+member+" from this group?";
+    if (!confirm(question)) return;
     api("groups/" + id + "/" + action, method)
       .then(load)
       .then(() => open(""))
@@ -361,10 +476,8 @@ function App() {
     );
   return (
     <div className={"app " + (mobile && g ? "focused" : "")}>
-      <div className="brand">
-        <MessageCircle size={21} />
-        CircleUp
-      </div>
+      {features.overlay}
+
       <nav>
         <button
           title="Chats"
@@ -377,7 +490,7 @@ function App() {
         >
           <MessagesSquare />
         </button>
-        <button title="Calls" onClick={() => pending("Calls")}>
+        <button title="Calls" onClick={features.history}>
           <Phone />
         </button>
         <button title="Status" onClick={() => pending("Status")}>
@@ -386,6 +499,8 @@ function App() {
         <button
           title="Groups"
           onClick={() => {
+            more(false);
+            open("Groups");
             focus(false);
             filterBy("All");
             search("");
@@ -397,6 +512,7 @@ function App() {
         <button title="Archived" onClick={archived}>
           <Archive />
         </button>
+        <ThemeButton />
         <a title="Admin" href="/admin.html">
           <Settings />
         </a>
@@ -424,9 +540,13 @@ function App() {
         </button>
       </nav>
       <aside>
-        <Inbox reload={load} />
+
         <header>
-          <h1>Chats</h1>
+          <h1 className="wordmark">
+            <img src="/circleup-wordmark.png" width="800" height="136" alt="" />
+            <span>CircleUp</span>
+          </h1>
+          {features.bell}
           <button
             title="New private chat"
             onClick={() => open("New private chat")}
@@ -448,6 +568,10 @@ function App() {
                 onClick={() => more(false)}
               />
               <div className="options">
+                <button onClick={newGroup}>
+                  <MessageSquarePlus />
+                  New group
+                </button>
                 <button onClick={archived}>
                   <Archive />
                   Archived
@@ -462,7 +586,7 @@ function App() {
           <button
             className="createChat"
             title="New group"
-            onClick={() => open("New group")}
+            onClick={newGroup}
           >
             <MessageSquarePlus />
           </button>
@@ -488,6 +612,7 @@ function App() {
                 ? "Encryption unavailable · Retry"
                 : "Preparing end-to-end encryption…"}
         </button>
+        <Inbox reload={load} />
         <div className="search">
           <Search size={18} />
           <input
@@ -520,6 +645,8 @@ function App() {
             <ChevronDown size={16} />
           </button>
         </div>
+        {!!lists.length&&<select aria-label="Custom chat list" value={filter.startsWith("list:")?filter:"All"} onChange={e=>filterBy(e.target.value)}>
+        <option value="All">All lists</option>{lists.map(l=><option key={l} value={"list:"+l}>{l}</option>)}</select>}
         {archives && (
           <div className="overlay">
             <section>
@@ -560,13 +687,13 @@ function App() {
               <div>
                 <strong>{item.name}</strong>
                 <small>
-                  {previews[item.id]?.text ||
+                  {(previews[item.id]?.id>(prefs[item.id]?.cleared||0)&&previews[item.id]?.text) ||
                     item.members
                       .map((m) => (m.uid === me.uid ? "You" : m.name))
                       .join(", ")}
                 </small>
               </div>
-              {!!unread[item.id] && (
+              {!prefs[item.id]?.quiet && !!unread[item.id] && (
                 <span className="chatCount">{unread[item.id]}</span>
               )}
               {stars.includes(item.id) && (
@@ -576,19 +703,25 @@ function App() {
           );
         })}
         {!groups.length && (
-          <button className="primary" onClick={() => open("New group")}>
+          <button className="primary" onClick={newGroup}>
             Create your first group
           </button>
         )}
       </aside>
       {g ? (
-        <article>
+        <article data-theme={pref.theme}>
           <Wallpaper />
           <header>
             <button className="back" onClick={() => focus(false)}>
               <ArrowLeft />
             </button>
-            <Avatar g={g} />
+            <button
+              className="chatPhoto"
+              aria-label={g.direct ? "Open private chat details" : "Open group info from photo"}
+              onClick={() => open(g.direct ? "Private chat" : "Group info")}
+            >
+              <Avatar g={g} />
+            </button>
             <button
               className="title"
               onClick={() => open(g.direct ? "Private chat" : "Group info")}
@@ -600,12 +733,12 @@ function App() {
                   : g.members.map((m) => m.name).join(", ")}
               </small>
             </button>
-            <button title="Video call" onClick={() => pending("Video calling")}>
-              <Video />
-            </button>
-            <button title="Voice call" onClick={() => pending("Voice calling")}>
-              <Phone />
-            </button>
+            {!g.direct && (
+              <button title="Group events" onClick={() => features.calendar()}>
+                <CalendarDays size={21} />
+              </button>
+            )}
+            <CallMenu key={g.id} group={g} start={features.start} ready={ready} show={show}/>
             <button
               title={g.direct ? "Private chat info" : "Group info"}
               onClick={() => open(g.direct ? "Private chat" : "Group info")}
@@ -630,9 +763,11 @@ function App() {
             </>
           ) : (
             <Chat
+              cleared={pref.cleared||0}
+              visit={features.visit}
               key={g.id}
               g={g}
-              pending={pending}
+              pending={(name) => name === "Event" ? features.calendar(true) : pending(name)}
               onPreview={(id, text) =>
                 preview((old) =>
                   old[g.id]?.id === id && old[g.id]?.text === text
@@ -646,7 +781,7 @@ function App() {
       ) : (
         <main>Select or create a group</main>
       )}
-      {panel && (
+      {panel==="Group info"&&g&&!g.direct ? <GroupInfo key={id} g={g} close={()=>open("")} load={load} manage={manage} direct={startDirect} archive={()=>archive(id,true)} remove={()=>deleteGroup(g)} starred={stars.includes(id)} star={()=>toggleStar(id)} pref={pref} change={change} ready={ready}/> : panel && (
         <div
           className={
             panel === "Chat encryption" ? "overlay encryptionPanel" : "overlay"
@@ -657,6 +792,7 @@ function App() {
               <h2>{panel}</h2>
               <button
                 aria-label="Close panel"
+                disabled={savingGroup}
                 onClick={() => {
                   open("");
                   if (invite) history.replaceState({}, "", "/");
@@ -665,7 +801,19 @@ function App() {
                 <X />
               </button>
             </header>
-            {panel === "Chat encryption" ? (
+            {panel === "Groups" ? (
+              <>
+                <button className="primary" onClick={newGroup}>
+                  <MessageSquarePlus /> New group
+                </button>
+                {rooms.map(group => (
+                  <button key={group.id} className="row" onClick={() => choose(group.id)}>
+                    <Avatar g={group} />
+                    {group.name}
+                  </button>
+                ))}
+              </>
+            ) : panel === "Chat encryption" ? (
               <EncryptionInfo
                 linked={passkey}
                 onLinked={() => setPasskey(true)}
@@ -698,103 +846,31 @@ function App() {
                     : "Add to favourites"}
                 </button>
               </>
-            ) : panel === "Group info" && g ? (
-              <>
-                <Fingerprints room={g.id} />
-                {g.owner === me.uid && (
-                  <button
-                    onClick={async () => {
-                      const name = prompt("Group name", g.name)?.trim();
-                      if (!name) return;
-                      try {
-                        await api("groups/" + g.id, "PUT", { name });
-                        await load();
-                      } catch (e) {
-                        warn((e as Error).message);
-                      }
-                    }}
-                  >
-                    Rename group
-                  </button>
-                )}
-                <button onClick={() => toggleStar(g.id)}>
-                  <Star />
-                  {stars.includes(g.id)
-                    ? "Remove from favourites"
-                    : "Add to favourites"}
-                </button>
-                <button onClick={() => archive(g.id, true)}>
-                  Archive group
-                </button>
-                <Actions id={g.id} owner={g.owner} />
-                {g.invite && (
-                  <>
-                    <input
-                      aria-label="Invitation"
-                      readOnly
-                      value={location.origin + "/?join=" + g.invite}
-                    />
-                    <button
-                      onClick={() =>
-                        navigator.clipboard
-                          .writeText(location.origin + "/?join=" + g.invite)
-                          .then(() => warn("Invite link copied"))
-                          .catch((e) => warn(e.message))
-                      }
-                    >
-                      Copy invite link
-                    </button>
-                  </>
-                )}
-                {g.members.map((m) => (
-                  <p key={m.uid}>
-                    {m.name} {m.uid === g.owner ? "· Owner" : ""}
-                    {m.uid !== me.uid && (
-                      <button onClick={() => startDirect(m.uid)}>
-                        Message privately
-                      </button>
-                    )}
-                    {m.uid !== g.owner && g.owner === me.uid && (
-                      <>
-                        <button onClick={() => manage("owner/" + m.uid, "PUT")}>
-                          Make owner
-                        </button>
-                        <button
-                          onClick={() => manage("members/" + m.uid, "DELETE")}
-                        >
-                          Remove
-                        </button>
-                      </>
-                    )}
-                    {m.uid === me.uid && g.owner !== me.uid && (
-                      <button
-                        onClick={() => manage("members/" + m.uid, "DELETE")}
-                      >
-                        Leave
-                      </button>
-                    )}
-                  </p>
-                ))}
-              </>
             ) : (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  submit(new FormData(e.currentTarget)).catch((e) =>
-                    warn(e.message),
-                  );
+                  void submit(new FormData(e.currentTarget));
                 }}
               >
                 {panel !== "Join group" && (
                   <input
-                    required
-                    pattern=".*\S.*"
+                    autoFocus
+                    aria-label="Group name"
+                    disabled={savingGroup}
+                    onChange={() => setGroupError("")}
                     name="body"
                     placeholder={panel === "New group" ? "Group name" : "Title"}
                     maxLength={60}
                   />
                 )}
-                <button className="primary">{panel}</button>
+                {panel === "New group" && (
+                  <MemberPicker people={contacts} disabled={savingGroup} />
+                )}
+                {groupError && <div role="alert">{groupError}</div>}
+                <button className="primary" type="submit" disabled={savingGroup}>
+                  {savingGroup ? "Saving…" : panel === "New group" ? "Create group" : panel}
+                </button>
               </form>
             )}
           </section>
@@ -820,7 +896,17 @@ if (location.origin === "http://127.0.0.1:5173") {
   location.replace(url.href);
 } else {
   const root = createRoot(document.getElementById("root")!);
-  login()
+  if (previewOnly) {
+    root.render(
+      <div className="circlePreview">
+        <div>
+          <img src="/circle.svg" width="62" height="62" alt="" />
+          <h1>Welcome to CircleUp</h1>
+          <p>This preview is waiting for the CircleUp server. Sign-in and notifications are unavailable.</p>
+        </div>
+      </div>,
+    );
+  } else login()
     .then(() =>
       root.render(
         location.pathname === "/admin.html" ? <Management /> : <App />,

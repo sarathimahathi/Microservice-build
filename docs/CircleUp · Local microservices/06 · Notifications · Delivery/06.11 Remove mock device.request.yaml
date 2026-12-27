@@ -1,0 +1,24 @@
+$kind: http-request
+description: Temporary test ID. This does not exercise push delivery.
+url: http://localhost:9080/api/notifications/devices
+method: DELETE
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "token": "pm-{{runTag}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 204 · 06.11", () => pm.response.to.have.status(204));
+    language: text/javascript
+order: 11000

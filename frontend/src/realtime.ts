@@ -1,3 +1,4 @@
+import { socketOrigin } from "./endpoints";
 import { api, me } from "./api";
 import { reveal } from "./secure";
 import { forgetHistory } from "./deviceKeys";
@@ -135,8 +136,7 @@ export function connect() {
       const { ticket } = await api<{ ticket: string }>("chat/ticket", "POST");
       if (stopped || attempt !== generation || !isConnected()) return;
       const ws = new WebSocket(
-        (location.protocol === "https:" ? "wss://" : "ws://") +
-          location.host +
+        socketOrigin +
           "/ws/chat",
         ["circle", ticket],
       );

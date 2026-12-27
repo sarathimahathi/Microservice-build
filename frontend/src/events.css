@@ -1,0 +1,187 @@
+.eventPopup {
+  width: min(566px, calc(100vw - 28px));
+  max-width: none;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 28px;
+  border: 0;
+  border-radius: 19px;
+  background: white;
+  color: #183a35;
+  box-shadow: 0 16px 56px #0d352526;
+  font:
+    14px/1.45 "Segoe UI",
+    system-ui,
+    sans-serif;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  --evLine: #d8e4e0;
+  --evGreen: #116152;
+}
+.eventPopup::backdrop {
+  background: rgba(16, 48, 45, 0.46);
+  backdrop-filter: blur(4px);
+}
+.eventPopup h2 {
+  font-size: 24px;
+  line-height: 1.25;
+  margin: 7px 0 17px;
+  letter-spacing: -0.6px;
+  outline: 0;
+}
+.eventPopup h3 {
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 12px;
+}
+.evMeta {
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  font-weight: 650;
+  color: #516f68;
+  padding-top: 6px;
+  padding-right: 40px;
+}
+.eventPopup button {
+  min-height: 41px;
+  padding: 9px 12px;
+  border: 1px solid var(--evLine);
+  border-radius: 10px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.eventPopup button.evClose {
+  float: right;
+  min-height: 32px;
+  width: 32px;
+  padding: 5px;
+}
+.eventPopup button.evPrimary,
+.eventPopup button[aria-pressed="true"] {
+  color: white;
+  background: var(--evGreen);
+  border-color: var(--evGreen);
+}
+.eventPopup button.evPrimary:hover {
+  background: #074c41;
+}
+.eventPopup button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.eventPopup button.evDanger,
+.eventPopup [role="alert"] {
+  color: #a12b24;
+}
+.eventPopup p {
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: #4c635e;
+  margin: 13px 0;
+}
+.eventPopup form {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 14px;
+  padding: 0;
+}
+.eventPopup label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 13px;
+  color: #304e48;
+  grid-template-columns: minmax(0, 1fr);
+}
+.eventPopup :is(input, textarea, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--evLine);
+  border-radius: 10px;
+  font:
+    14px/1.45 "Segoe UI",
+    system-ui,
+    sans-serif;
+  background: white;
+  color: inherit;
+  min-height: 41px;
+}
+.eventPopup textarea {
+  resize: vertical;
+}
+.eventPopup :is(button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid #13826c;
+  outline-offset: 1px;
+}
+.evPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.evActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.eventPopup form .evActions {
+  margin: 10px 0 0;
+}
+.evLine,
+.eventPopup button.evItem {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  padding: 12px 0;
+  color: #415b55;
+  font-size: 13px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.eventPopup button.evItem {
+  padding: 14px 8px;
+  font-size: 15px;
+  color: #1b3e36;
+}
+.evItem small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  color: #526a63;
+  margin-top: 5px;
+}
+.eventPopup details {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  font-size: 13px;
+}
+.eventPopup summary {
+  cursor: pointer;
+}
+@media (max-width: 560px) {
+  .eventPopup {
+    padding: 20px;
+    max-height: 94dvh;
+  }
+  .evPair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eventPopup :is(input, textarea, select) {
+    font-size: 16px;
+  }
+  .eventPopup button {
+    padding: 8px 10px;
+  }
+}

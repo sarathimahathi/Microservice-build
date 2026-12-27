@@ -1,0 +1,21 @@
+$kind: http-request
+description: Temporary outbox credential. Revoke immediately in the next step.
+url: http://localhost:9080/api/chat/outbox-ticket
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 03.24", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Saves outboxToken",()=>{pm.expect(data.token).to.be.a("string").and.not.empty;pm.variables.set("outboxToken",data.token);});
+      }
+    language: text/javascript
+order: 24000

@@ -29,7 +29,7 @@ async function signup() {
   const name = "member" + randomUUID().slice(0, 8);
   const password = randomUUID();
   await page.goto(origin);
-  await page.getByRole("link", { name: "Register" }).click();
+  await page.getByRole("link", { name: "Create account" }).click();
   for (const [id, value] of Object.entries({
     username: name,
     email: name + "@example.test",

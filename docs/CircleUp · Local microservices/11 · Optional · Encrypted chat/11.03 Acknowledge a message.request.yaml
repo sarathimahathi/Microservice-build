@@ -1,0 +1,27 @@
+$kind: http-request
+description: B acknowledges a test message sent by A. Use its numeric messageId.
+url: http://localhost:9080/api/chat/{{gid}}/receipts
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "ids": [
+        {{messageId}}
+      ],
+      "read": true
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.03") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.03", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 3000

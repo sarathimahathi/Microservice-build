@@ -1,0 +1,18 @@
+$kind: http-request
+description: Check membership limits and enabled features.
+url: http://localhost:9080/api/groups/rules
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 01.04", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Capacity",()=>pm.expect(data.capacity).to.be.above(0));
+      }
+    language: text/javascript
+order: 4000

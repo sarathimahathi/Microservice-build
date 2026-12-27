@@ -1,0 +1,21 @@
+$kind: http-request
+description: Consumes one-time keys. Every member needs an active browser device. A missing device can return 428.
+url: http://localhost:9080/api/chat/{{gid}}/claim
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.01") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 11.01", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("List",()=>pm.expect(data).to.be.an("array"));
+      }
+    language: text/javascript
+order: 1000

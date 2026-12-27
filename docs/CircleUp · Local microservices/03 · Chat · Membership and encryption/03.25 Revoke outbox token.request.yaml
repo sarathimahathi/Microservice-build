@@ -1,0 +1,16 @@
+$kind: http-request
+description: Uses only X-Circle-Outbox. No bearer token.
+url: http://localhost:9080/api/chat/background?action=revoke
+method: POST
+headers:
+  X-Circle-Outbox: "{{outboxToken}}"
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 03.25", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 25000

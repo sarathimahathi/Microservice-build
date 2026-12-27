@@ -1,0 +1,21 @@
+$kind: http-request
+description: Owner sees the invite.
+url: http://localhost:9080/api/groups/{{gid}}
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 02.03", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("id matches",()=>pm.expect(data.id).to.eql(pm.variables.get("gid")));
+      }
+    language: text/javascript
+order: 3000

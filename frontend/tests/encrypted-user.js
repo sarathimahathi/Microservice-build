@@ -14,7 +14,7 @@ export async function signup(page, { profileOnly = false } = {}) {
         timeout: 60000,
       });
   await page.goto("/");
-  await page.getByRole("link", { name: "Register" }).click();
+  await page.getByRole("link", { name: "Create account" }).click();
   for (const [id, value] of Object.entries({
     username: name,
     email: name + "@example.test",

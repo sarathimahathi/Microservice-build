@@ -1,0 +1,16 @@
+$kind: http-request
+description: B must have sent a message in this room.
+url: http://localhost:9080/api/chat/{{gid}}/author/{{memberUid}}
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.06") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.06", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 6000

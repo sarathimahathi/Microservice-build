@@ -1,0 +1,16 @@
+$kind: http-request
+description: B has not sent a message in this new group yet.
+url: http://localhost:9080/api/chat/{{gid}}/author/{{memberUid}}
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 404 · 03.12", () => pm.response.to.have.status(404));
+    language: text/javascript
+order: 12000

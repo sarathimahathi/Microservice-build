@@ -1,0 +1,38 @@
+$kind: http-request
+description: Writes only the postmanQA scope.
+url: http://localhost:9080/api/groups/rules?scope=postmanQA
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "capacity": 10,
+      "expenses": true,
+      "events": true,
+      "pins": true,
+      "minimum": 1,
+      "registerMin": 18,
+      "registerMax": 100,
+      "joinMin": 18,
+      "joinMax": 100,
+      "photos": true,
+      "calls": true,
+      "imageMb": 5,
+      "storageMb": 100,
+      "participants": 8,
+      "minutes": 30
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-admin}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "10.03") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 10.03", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 3000

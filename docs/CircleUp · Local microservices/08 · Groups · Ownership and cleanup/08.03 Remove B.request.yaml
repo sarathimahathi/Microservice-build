@@ -1,0 +1,16 @@
+$kind: http-request
+description: A removes the test member.
+url: http://localhost:9080/api/groups/{{gid}}/members/{{memberUid}}
+method: DELETE
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 08.03", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 3000

@@ -8,6 +8,33 @@ Check **Chat backup → Verify passkey restore** using a synced provider support
 
 This setup runs one shared installation on a Linux host with Docker Compose, Python 3 and a DNS name. The Windows and Android clients need internet access. No user installs PostgreSQL. A single host is a single point of failure. Plan for recovery and measure capacity before inviting a large audience.
 
+## Calls, events and notifications
+
+The root Compose stack uses a local development LiveKit server on loopback. Both test browsers must run on that machine. Grant microphone and camera access to localhost. Open the camera dropdown in a conversation to start a voice or video call. Select people limits a group call to the chosen members. Calls lists recent calls and lets members rejoin active sessions.
+
+**Invitation links** require sign-in and current conversation membership. The link contains a random ID, and the backend issues media credentials only after checking access. Send call link queues an encrypted chat message or copies a link. The first join starts the call and rings the conversation. An unused link expires after 24 hours. A scheduled link accepts joins for one hour from the selected time. Scheduled group calls also create calendar events. Direct calls use a scheduled chat invitation. Once a linked call ends, its link cannot start a new session. In-call links refer to the current call only. Keep the public frontend origin consistent for everyone receiving links.
+
+Open Attach → Event in a group for the calendar. The bell opens recent notifications.
+
+For **deploy/compose.yaml**, including a rehearsal, run `prepare.py` with the deployment domain and then add these values to `deploy/.env` before validating Compose.
+
+- `LIVEKIT_URL` is the public `wss://` origin without a path. It must be reachable from every browser.
+- `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` must match that server. Keep them on the backend.
+- Optional `LIVEKIT_INTERNAL_URL` overrides the RoomService HTTP(S) origin when the container uses a private address. Otherwise the service derives it from the public URL. For an external provider with the root Compose file, explicitly override the local internal URL too.
+
+Rerun preparation on existing installations to generate the three database passwords and refresh APISIX routes. Include the separate calls, events and notifications PostgreSQL volumes in backups. The services share Kafka at `kafka:9092`. Keep their HTTP and gRPC ports private.
+
+| Gateway path | Destination |
+| --- | --- |
+| `/api/calls/rooms/{chatId}`, `/api/calls/{callId}` and actions | `call-service:8081` |
+| `/api/events/{groupId}` and child resources | `event-service:8083` |
+| `/api/notifications` and child resources | `notification-service:8083` |
+| `/ws/notifications` | Same notification instance with a single-use 20-second ticket from authenticated POST `/api/notifications/ticket` |
+
+The new HTTP routes use the existing circle realm, circle-api audience and group authorization check. Calls and events also validate membership against Chat using the bearer token. The notification service delivers Kafka updates to connected browsers. Its tickets and sockets are local to one instance. Device push requires separate Firebase configuration. Calendar entries and notification text are server-readable. LiveKit media uses its own transport and does not use chat message encryption.
+
+Run `npx playwright test features.spec.js` in frontend with the root Compose stack and Vite running. This creates disposable local accounts and exercises both media directions with simulated devices.
+
 ## 1. Start a fresh server
 
 For an optional local rehearsal use a separate clean checkout with no deploy/.env. With Docker Desktop, Edge and frontend dependencies installed, run these commands from the project root. This test uses a local certificate and creates sample accounts in its own persistent volumes. Do not run it in the public deployment directory.
@@ -15,6 +42,7 @@ For an optional local rehearsal use a separate clean checkout with no deploy/.en
 ```powershell
 Set-Location deploy
 python prepare.py circle.localhost
+# Add the LiveKit settings described above to .env before continuing.
 docker compose -p circle-rehearsal -f compose.yaml -f smoke.yaml up -d --build
 # Wait for Keycloak to finish importing the realm and the services to start.
 docker compose -p circle-rehearsal -f compose.yaml -f smoke.yaml logs --tail 10 keycloak
@@ -31,6 +59,7 @@ For the public server follow these steps.
 ```sh
 cd deploy
 python3 prepare.py app.example.com
+# Add the LiveKit settings described above to .env before continuing.
 docker compose config --quiet
 docker compose up -d --build
 docker compose ps -a
@@ -152,3 +181,14 @@ done
 Listing an archive checks readability only. Restore into empty test databases with the same roles using pg_restore and verify login, membership and history. Avoid docker compose down -v because it removes volumes.
 
 See [PostgreSQL psql](https://www.postgresql.org/docs/16/app-psql.html), [creating tables](https://www.postgresql.org/docs/16/tutorial-table.html), [pg_dump](https://www.postgresql.org/docs/16/app-pgdump.html), [Keycloak reverse proxy](https://www.keycloak.org/server/reverseproxy), [Caddy HTTPS](https://caddyserver.com/docs/automatic-https), [Edge installation](https://learn.microsoft.com/en-us/microsoft-edge/progressive-web-apps/ux) and [Android signing](https://developer.android.com/studio/publish/app-signing).
+## Optional Vercel frontend
+
+For Git builds of the existing microservice-build project, select `frontend` as the root directory and Vite as the framework. Use the build command in frontend/vercel.json and output directory `dist`. A direct static upload uses the prebuilt output and does not change Git build settings.
+
+With no public backend, a Vercel-mode build displays a welcome screen only. Keep the local development server for the complete app until the following steps are complete.
+
+1. Deploy the Docker stack on a server with a public HTTPS domain as described above. Configure LiveKit separately for calls.
+2. After the first prepare.py run, put `FRONTEND_ORIGIN=https://app.example.com` in deploy/.env, replacing the example with the exact stable Vercel frontend origin. Rerun prepare.py with the backend domain before first startup. Recreate the gateway, chat replicas, location and notification services when changing origins.
+3. For an existing Keycloak realm, also add the frontend origin to circle-web Web Origins, its URL ending in /* to Valid Redirect URIs, and its URL ending in / to Valid Post Logout Redirect URIs. Keep provider callbacks on the backend domain. Never allow every vercel.app subdomain.
+4. Set `VITE_BACKEND_ORIGIN=https://api.example.com` in Vercel with your actual backend origin and rebuild. Use only a public origin. Keep OAuth secrets and database credentials on the backend. For static uploads, set the variable locally before running `npm run build -- --mode vercel` in frontend and upload the rebuilt dist directory.
+5. Verify sign-in, a chat message and a group event notification with two accounts. A preview using a different origin requires that specific origin to be authorized as well. Browser alerts with the website closed need separate Web Push support.

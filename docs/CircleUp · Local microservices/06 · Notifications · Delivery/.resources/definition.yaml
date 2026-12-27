@@ -1,0 +1,3 @@
+$kind: collection
+description: Wait for the asynchronous event notification. Only a notice whose body contains this run’s unique tag is marked read or deleted. Use a fresh B with notifications enabled.
+order: 7000

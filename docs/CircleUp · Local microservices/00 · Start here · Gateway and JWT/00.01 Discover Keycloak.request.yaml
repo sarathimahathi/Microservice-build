@@ -1,0 +1,16 @@
+$kind: http-request
+description: Check issuer and authorization endpoints.
+url: http://localhost:9080/realms/circle/.well-known/openid-configuration
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 00.01", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("issuer matches",()=>pm.expect(data.issuer).to.eql("http://localhost:8180/realms/circle"));
+      }
+    language: text/javascript
+order: 1000

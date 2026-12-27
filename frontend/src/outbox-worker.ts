@@ -1,3 +1,4 @@
+import { backend } from "./endpoints";
 import { me } from "./api";
 import { checkConnection } from "./connectivity";
 import {
@@ -62,7 +63,7 @@ async function post(session: Session, form: FormData): Promise<ResponseData> {
   const current = await credential(ticketKey);
   if (!current || JSON.parse(current).token !== session.token)
     throw Error("Session ended");
-  const res = await fetch("/api/chat/background", {
+  const res = await fetch(backend + "/api/chat/background", {
     method: "POST",
     body: form,
     headers: { "X-Circle-Outbox": session.token },

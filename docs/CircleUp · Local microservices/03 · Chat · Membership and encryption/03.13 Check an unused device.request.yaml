@@ -1,0 +1,21 @@
+$kind: http-request
+description: A new device ID has zero available keys.
+url: http://localhost:9080/api/chat/devices/{{$guid}}
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 03.13", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("Unknown device",()=>pm.expect(data).to.equal(0));
+      }
+    language: text/javascript
+order: 13000

@@ -1,0 +1,18 @@
+$kind: http-request
+description: Redirect to the encrypted chat route. Auto-follow is disabled.
+url: http://localhost:9080/api/groups/{{gid}}/messages
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 307 · 03.14", () => pm.response.to.have.status(307));
+    language: text/javascript
+settings:
+  followRedirects: false
+order: 14000

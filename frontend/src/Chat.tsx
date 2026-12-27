@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CallMessage } from "./CallMenu";
 import { GroupTools } from "./Tools";
 import type { Group } from "./api";
 import {
@@ -71,11 +72,15 @@ function dateLabel(value: string) {
   });
 }
 export function Chat({
+  cleared,
+  visit,
   g,
   pending,
   onPreview,
 }: {
   g: Group;
+  cleared:number;
+  visit:(url:string)=>void;
   pending: (name: string) => void;
   onPreview: (id: number, text: string) => void;
 }) {
@@ -177,7 +182,8 @@ export function Chat({
     }
   }
 
-  const latest = messages[messages.length - 1];
+  const shown = messages.filter(m=>m.id>cleared);
+  const latest = shown[shown.length - 1];
   useEffect(() => {
     if (latest)
       onPreview(
@@ -428,21 +434,21 @@ export function Chat({
             {messages.some((m) => !m.encrypted && !m.deleted) &&
               " Older messages in this chat were sent without encryption."}
           </div>
-          {older && messages.length > 0 && (
+          {older && messages.length > 0 && messages[0].id>cleared && (
             <button className="day" onClick={previous}>
               Earlier messages
             </button>
           )}
-          {loaded && !messages.length && (
+          {loaded && !shown.length && (
             <div className="intro">
               <Users size={15} />
               Start the conversation in {g.name}
             </div>
           )}
-          {messages.map((m, i) => (
+          {shown.map((m, i) => (
             <div key={m.id}>
               {(!i ||
-                dateLabel(m.sentAt) !== dateLabel(messages[i - 1].sentAt)) && (
+                dateLabel(m.sentAt) !== dateLabel(shown[i - 1].sentAt)) && (
                 <div className="day">{dateLabel(m.sentAt)}</div>
               )}
               <div
@@ -499,7 +505,7 @@ export function Chat({
                     {m.body}
                   </em>
                 ) : (
-                  <span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span>
+                  <CallMessage body={m.body||""} visit={visit}/>
                 )}
                 <time
                   dateTime={m.sentAt}
@@ -629,7 +635,7 @@ export function Chat({
           Cancel
         </button>
       </dialog>
-      <footer>
+      {g.restricted&&g.owner!==me.uid?<footer>Only the group owner can post messages.</footer>:<footer>
         <input
           ref={picker}
           hidden
@@ -676,7 +682,7 @@ export function Chat({
             />
             <div className="attachMenu" aria-label="Attachments">
               {attachments
-                .filter(([label]) => !g.direct || label !== "Location")
+                .filter(([label]) => !g.direct || (label !== "Location" && label !== "Event"))
                 .map(([label, Icon, color]) => (
                   <button
                     key={label}
@@ -760,7 +766,7 @@ export function Chat({
             {error} ×
           </button>
         )}
-      </footer>
+      </footer>}
     </>
   );
 }

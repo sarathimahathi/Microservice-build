@@ -1,0 +1,29 @@
+$kind: http-request
+description: Only cancel this run’s event.
+url: http://localhost:9080/api/events/{{gid}}/{{eventId}}/cancel
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "reason": "End of test"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 05.12", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("status matches",()=>pm.expect(data.status).to.eql("CANCELLED"));
+      }
+    language: text/javascript
+order: 12000

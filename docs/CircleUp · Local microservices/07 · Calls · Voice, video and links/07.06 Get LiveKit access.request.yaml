@@ -1,0 +1,21 @@
+$kind: http-request
+description: Returns sensitive media credentials. Do not share.
+url: http://localhost:9080/api/calls/{{callId}}/token
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200 · 07.06", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.test("LiveKit access",()=>{pm.expect(data.token).to.be.a("string");pm.expect(data.url).to.match(/^wss?:/);});
+      }
+    language: text/javascript
+order: 6000

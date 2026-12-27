@@ -1,0 +1,16 @@
+$kind: http-request
+description: Hides the message for A. Only the sender can use scope=everyone.
+url: http://localhost:9080/api/chat/{{gid}}/messages/{{messageId}}?scope=me
+method: DELETE
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.07") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.07", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 7000

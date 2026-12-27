@@ -1,0 +1,16 @@
+$kind: http-request
+description: Use A’s browser device UUID to see its remaining key count.
+url: http://localhost:9080/api/chat/devices/{{deviceId}}
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.08") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.08", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 8000

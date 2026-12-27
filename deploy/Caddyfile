@@ -11,7 +11,7 @@
             header_up -X-Forwarded-Port
         }
     }
-    @api path /api/groups /api/groups/* /api/location/* /ws/location /api/chat/* /ws/chat
+    @api path /api/calls/* /api/events/* /api/notifications /api/notifications/* /ws/notifications /api/groups /api/groups/* /api/location/* /ws/location /api/chat/* /ws/chat
     handle @api {
         reverse_proxy gateway:9080 {
             header_up X-Real-IP {remote_host}

@@ -1,0 +1,11 @@
+$kind: http-request
+description: Missing bearer token is refused.
+url: http://localhost:9080/api/chat/unread
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 401 · 00.03", () => pm.response.to.have.status(401));
+    language: text/javascript
+order: 3000

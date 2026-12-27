@@ -1,0 +1,28 @@
+$kind: http-request
+description: Latitude must be between -90 and 90.
+url: http://localhost:9080/api/location/{{gid}}
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lat": 100,
+      "lng": 77.5946,
+      "until": {{until}}
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+      pm.variables.set("until",String(Date.now()+300000));
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 400 · 04.01", () => pm.response.to.have.status(400));
+    language: text/javascript
+order: 1000

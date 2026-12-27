@@ -1,3 +1,4 @@
+import { socketOrigin } from "./endpoints";
 import { useEffect, useState, useRef } from "react";
 import { MapPin } from "lucide-react";
 import mapWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
@@ -88,9 +89,8 @@ export function GroupTools({
           "POST",
         );
         if (disposed) return;
-        const protocol = location.protocol === "https:" ? "wss:" : "ws:";
         socket = new WebSocket(
-          protocol + "//" + location.host + "/ws/location",
+          socketOrigin + "/ws/location",
           ["circle", ticket],
         );
         socket.onopen = refresh;

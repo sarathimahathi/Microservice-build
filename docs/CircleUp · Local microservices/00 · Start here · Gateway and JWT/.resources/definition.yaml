@@ -1,0 +1,3 @@
+$kind: collection
+description: No login needed. A 401 is a passing result on protected routes. All requests use the local APISIX gateway.
+order: 1000

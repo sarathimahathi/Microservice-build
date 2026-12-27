@@ -1,0 +1,35 @@
+$kind: http-request
+description: Only A may edit.
+url: http://localhost:9080/api/events/{{gid}}/{{eventId}}
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "PM {{runTag}} event",
+      "description": "Calendar test",
+      "venue": "Test room",
+      "startsAt": "{{starts}}",
+      "endsAt": "{{ends}}",
+      "deadline": "{{deadline}}",
+      "reminders": [
+        60,
+        15
+      ],
+      "timeZone": "UTC",
+      "capacity": 4
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 403 · 05.09", () => pm.response.to.have.status(403));
+    language: text/javascript
+order: 9000

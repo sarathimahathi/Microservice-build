@@ -1,0 +1,25 @@
+$kind: http-request
+description: Use fresh app-generated encrypted test content. Expect 400 for this placeholder.
+url: http://localhost:9080/api/chat/{{gid}}/messages
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "body": "REPLACE_WITH_FRESH_APP_ENVELOPE",
+      "request": "{{$guid}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.02") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.02", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 2000

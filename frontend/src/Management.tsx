@@ -1,3 +1,5 @@
+import { ShieldCheck, Users, Flag, Settings2, Search } from "lucide-react";
+import "./admin.css";
 import { useState, useEffect } from "react";
 import { api, me, type Rules } from "./api";
 type Person = {
@@ -9,7 +11,12 @@ type Person = {
 };
 type Circle = { name: string; id: string; scope: string; disabled: boolean };
 type Report = { id: number; name: string; reason: string; resolved: boolean };
-type Dashboard = { people: Person[]; groups: Circle[]; reports: Report[] };
+type Dashboard = {
+  scopes: string[];
+  people: Person[];
+  groups: Circle[];
+  reports: Report[];
+};
 
 export function Registration({ done }: { done: (name: string) => void }) {
   const [error, warn] = useState("");
@@ -60,182 +67,452 @@ export function Management() {
   const [data, set] = useState<Dashboard>();
   const [scope, select] = useState("global");
   const [rules, edit] = useState<Rules>();
+  const [target, typeScope] = useState("global");
   const [status, note] = useState("");
   const [busy, wait] = useState(false);
-  async function load(key: string) {
+  const [dirty, mark] = useState(false);
+  const [query, search] = useState("");
+  async function load(key: string, message = "") {
     wait(true);
+    note("");
     try {
-      const dashboard = await api<Dashboard>("groups/manage");
-      set(dashboard);
-      edit(await api("groups/rules?scope=" + encodeURIComponent(key)));
+      const [dashboard, next] = await Promise.all([
+        api<Dashboard>("groups/manage"),
+        api<Rules>("groups/rules?scope=" + encodeURIComponent(key)),
+      ]);
+      set({ ...dashboard, scopes: dashboard.scopes || [] });
       select(key);
-    } catch {
-      note("Access denied. Sign in with a manager account.");
+      typeScope(key);
+      edit(next);
+      mark(false);
+      note(
+        message ||
+          (key === "global" || dashboard.scopes.includes(key)
+            ? "Loaded " + key
+            : "New scope · Save rules to create " + key),
+      );
+    } catch (e) {
+      note(
+        (message ? "Saved. Refresh failed. " : "Unable to load. ") +
+          (e as Error).message,
+      );
     } finally {
       wait(false);
     }
   }
   useEffect(() => {
-    load("global");
+    void load("global");
   }, []);
+  const scopes = [
+    ...new Set([
+      "global",
+      ...(data?.scopes || []),
+      ...(data?.people || []).map((p) => p.scope),
+      ...(data?.groups || []).map((g) => g.scope),
+    ]),
+  ];
+  function switchScope(key: string) {
+    if (!dirty || confirm("Discard unsaved rule changes?")) void load(key);
+    else typeScope(scope);
+  }
   async function save(path: string, body?: unknown) {
+    if (busy) return;
+    const policy = path.startsWith("rules?");
+    if (!policy && dirty) {
+      note("Save or reload the rules before updating records.");
+      return;
+    }
+    wait(true);
     try {
       await api("groups/" + path, "PUT", body);
-      await load(scope);
-      note("Rules saved");
+      await load(scope, policy ? "Rules saved" : "Updated successfully");
     } catch (e) {
-      note(String(e));
+      note("Could not save. " + (e as Error).message);
+      wait(false);
     }
   }
+  function matches(name: string) {
+    return name.toLowerCase().includes(query.toLowerCase().trim());
+  }
   const fields = {
-    minimum: "Minimum active group size",
+    minimum: "Minimum members for location",
     capacity: "Maximum group size",
     registerMin: "Minimum registration age",
     registerMax: "Maximum registration age",
     joinMin: "Minimum joining age",
     joinMax: "Maximum joining age",
   };
+  const known = scope === "global" || data?.scopes.includes(scope);
+  const scopeInput = {
+    name: "scope",
+    required: true,
+    maxLength: 40,
+    pattern: "[a-zA-Z0-9_\\-]+",
+    list: "scopeNames",
+    title: "Use up to 40 letters, numbers, underscores or hyphens",
+  };
   return (
     <main className="manager">
       <section>
-        <a href="/">← Groups</a>
-        <h1>CircleUp admin</h1>
-        {status && <p role="status">{status}</p>}
+        <div className="adminHero">
+          <a href="/">
+            <img src="/circle.svg" width="32" alt="" />
+            CircleUp · Back to chats
+          </a>
+          <h1>
+            <ShieldCheck /> Admin centre
+          </h1>
+          <p>
+            Set group limits, manage accounts, suspend groups and review
+            reports. Group owners manage their own members and posting
+            permissions.
+          </p>
+          {data && (
+            <div className="stats">
+              {[
+                [data.people.length, "Members"],
+                [data.groups.length, "Groups"],
+                [
+                  data.reports.filter((r) => !r.resolved).length,
+                  "Open reports",
+                ],
+              ].map(([n, title]) => (
+                <a
+                  key={title}
+                  href={"#" + (title === "Open reports" ? "Reports" : title)}
+                >
+                  <strong>{n}</strong>
+                  {title}
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="adminStatus" role="status">
+          {busy ? "Working…" : status}
+        </div>
+        {!busy && !data && (
+          <button className="primary" onClick={() => load("global")}>
+            Retry with admin access
+          </button>
+        )}
         {data && rules && (
-          <>
-            <h3>Rules</h3>
-            <p>
-              Use global for defaults or enter an organization or region. New
-              scopes start with global settings.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const key = String(new FormData(e.currentTarget).get("scope"));
-                note("");
-                load(key);
-              }}
-            >
-              <input
-                name="scope"
-                defaultValue="global"
-                required
-                pattern="[a-zA-Z0-9_\-]+"
-              />
-              <button disabled={busy}>Load scope</button>
-            </form>
-            <h3>Editing {scope}</h3>
-            <form
-              inert={busy}
-              className="fields"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save("rules?scope=" + encodeURIComponent(scope), rules);
-              }}
-            >
-              {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-                <label key={k}>
-                  {fields[k]}
+          <div inert={busy}>
+            <datalist id="scopeNames">
+              {scopes.filter(Boolean).map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+            <div className="adminCard">
+              <h2>
+                <Settings2 /> Rules
+              </h2>
+              <p>
+                <b>Global</b> is the default for everyone. A scope is a named
+                rule set for a team or region. Load a name to preview its rules.
+                Saving a new name creates a separate copy. Assign it under
+                Members or Groups.
+              </p>
+              <form
+                className="scopeBar"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  switchScope(target);
+                }}
+              >
+                <label>
+                  Rule set
                   <input
-                    type="number"
-                    required
-                    min={0}
-                    value={rules[k]}
-                    onChange={(e) =>
-                      edit({ ...rules, [k]: Number(e.target.value) })
-                    }
+                    {...scopeInput}
+                    value={target}
+                    onChange={(e) => typeScope(e.target.value)}
                   />
                 </label>
-              ))}
-              {(["pins"] as const).map((k) => (
-                <label key={k}>
+                <button className="primary">Load scope</button>
+                <button type="button" onClick={() => switchScope("global")}>
+                  Global defaults
+                </button>
+              </form>
+              {data.scopes.some((s) => s !== "global") && (
+                <label>
+                  Saved rule sets
+                  <select
+                    aria-label="Saved rule sets"
+                    value={known ? scope : ""}
+                    onChange={(e) => switchScope(e.target.value)}
+                  >
+                    {!known && (
+                      <option disabled value="">
+                        Unsaved scope
+                      </option>
+                    )}
+                    {[...new Set(["global", ...data.scopes])].map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <h3>Editing {scope}</h3>
+              <p>
+                {scope === "global"
+                  ? "Registration always uses global age limits."
+                  : known
+                    ? "Saved override · Changes to global rules will not replace these settings."
+                    : "Using global defaults until you save."}{" "}
+                Member scopes apply to newly created groups. Existing groups
+                keep their own scope.
+              </p>
+              {target !== scope && (
+                <p role="alert">
+                  Load the selected scope before editing rules.
+                </p>
+              )}
+              <form
+                className="fields"
+                inert={target !== scope}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (target !== scope) return;
+                  if (
+                    rules.minimum! > rules.capacity ||
+                    rules.joinMin! > rules.joinMax! ||
+                    rules.registerMin! > rules.registerMax!
+                  ) {
+                    note("Minimum values cannot exceed their maximum.");
+                    return;
+                  }
+                  void save("rules?scope=" + encodeURIComponent(scope), rules);
+                }}
+              >
+                {(Object.keys(fields) as (keyof typeof fields)[]).map((k) =>
+                  scope !== "global" && k.startsWith("register") ? null : (
+                    <label key={k}>
+                      {fields[k]}
+                      <input
+                        type="number"
+                        required
+                        min={k === "minimum" ? 1 : k === "capacity" ? 2 : 0}
+                        max={k === "minimum" || k === "capacity" ? 500 : 120}
+                        value={Number.isNaN(rules[k]) ? "" : rules[k]}
+                        onChange={(e) => {
+                          mark(true);
+                          edit({ ...rules, [k]: e.target.valueAsNumber });
+                        }}
+                      />
+                    </label>
+                  ),
+                )}
+                <label className="pins">
                   <input
                     type="checkbox"
-                    checked={!!rules[k]}
-                    onChange={() => edit({ ...rules, [k]: !rules[k] })}
-                  />{" "}
+                    checked={rules.pins}
+                    onChange={(e) => {
+                      mark(true);
+                      edit({ ...rules, pins: e.target.checked });
+                    }}
+                  />
                   Enable location sharing
                 </label>
-              ))}
-              <button className="primary">Save rules</button>
-            </form>
-            <h3>Members</h3>
-            {data.people.map((p) => (
-              <form
-                className="line"
-                key={p.uid}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  save("manage/users/" + p.uid, {
-                    scope: f.get("scope"),
-                    phone: f.get("phone"),
-                    blocked: f.has("block"),
-                  });
-                }}
-              >
-                {p.name}
-                <input name="scope" defaultValue={p.scope} required />
+                <button className="primary" disabled={target !== scope}>
+                  Save rules
+                </button>
+              </form>
+            </div>
+            <div className="adminCard">
+              <h2 id="Members">
+                <Users /> Members
+              </h2>
+              <label className="adminSearch">
+                <Search size={18} />
                 <input
-                  name="phone"
-                  placeholder="Verified +country number"
-                  defaultValue={p.phone || ""}
+                  type="search"
+                  placeholder="Search members and groups by name or scope"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
                 />
-                <label>
-                  <input
-                    name="block"
-                    type="checkbox"
-                    defaultChecked={p.blocked}
-                  />{" "}
-                  Block
-                </label>
-                <button>Update</button>
-              </form>
-            ))}
-            <h3>Groups</h3>
-            {data.groups.map((g) => (
-              <form
-                key={g.id}
-                className="line"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  save("manage/groups/" + g.id, {
-                    scope: f.get("scope"),
-                    blocked: f.has("block"),
-                  });
-                }}
-              >
-                {g.name}
-                <input name="scope" defaultValue={g.scope} required />
-                <label>
-                  <input
-                    name="block"
-                    type="checkbox"
-                    defaultChecked={g.disabled}
-                  />{" "}
-                  Suspend
-                </label>
-                <button>Update</button>
-              </form>
-            ))}
-            <h3>Reports</h3>
-            {data.reports.map((r) => (
-              <p key={r.id}>
-                {r.name} · {r.reason}{" "}
-                {r.resolved ? (
-                  "Closed"
-                ) : (
-                  <button onClick={() => save("manage/reports/" + r.id)}>
-                    Resolve
-                  </button>
-                )}
+              </label>
+              <p>
+                Blocking stops API access. Only enter a phone number after
+                verifying it with the member.
               </p>
-            ))}
-          </>
+              {data.people
+                .filter((p) => matches(p.name + " " + p.scope))
+                .map((p) => (
+                  <form
+                    className="line"
+                    key={JSON.stringify(p)}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const f = new FormData(e.currentTarget);
+                      void save("manage/users/" + encodeURIComponent(p.uid), {
+                        scope: f.get("scope"),
+                        phone: f.get("phone"),
+                        blocked: f.has("block"),
+                      });
+                    }}
+                  >
+                    <strong>{p.name}</strong>
+                    <label>
+                      Scope
+                      <input {...scopeInput} defaultValue={p.scope} />
+                    </label>
+                    <label>
+                      Verified phone
+                      <input
+                        name="phone"
+                        type="tel"
+                        pattern="[+][0-9]{7,15}"
+                        placeholder="+country code…"
+                        defaultValue={p.phone || ""}
+                      />
+                    </label>
+                    <label>
+                      <input
+                        name="block"
+                        type="checkbox"
+                        disabled={me.uid === p.uid}
+                        defaultChecked={p.blocked}
+                      />{" "}
+                      Block
+                    </label>
+                    <button>Update</button>
+                  </form>
+                ))}
+            </div>
+            <div className="adminCard">
+              <h2 id="Groups">
+                <Users /> Groups
+              </h2>
+              <p>
+                Assign a saved scope to change group limits. Unknown names use
+                global rules. Suspension hides the group and prevents access.
+              </p>
+              {data.groups
+                .filter((g) => matches(g.name + " " + g.scope))
+                .map((g) => (
+                  <form
+                    className="line"
+                    key={JSON.stringify(g)}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const f = new FormData(e.currentTarget);
+                      void save("manage/groups/" + g.id, {
+                        scope: f.get("scope"),
+                        blocked: f.has("block"),
+                      });
+                    }}
+                  >
+                    <strong>{g.name}</strong>
+                    <label>
+                      Scope
+                      <input {...scopeInput} defaultValue={g.scope} />
+                    </label>
+                    <label>
+                      <input
+                        name="block"
+                        type="checkbox"
+                        defaultChecked={g.disabled}
+                      />{" "}
+                      Suspend
+                    </label>
+                    <button>Update</button>
+                  </form>
+                ))}
+            </div>
+            <div className="adminCard">
+              <h2 id="Reports">
+                <Flag /> Reports
+              </h2>
+              {!data.reports.length && <p>No reports yet.</p>}
+              {data.reports.map((r) => (
+                <p key={r.id}>
+                  <b>{r.name}</b> · {r.reason}{" "}
+                  {r.resolved ? (
+                    "Closed"
+                  ) : (
+                    <button onClick={() => save("manage/reports/" + r.id)}>
+                      Resolve
+                    </button>
+                  )}
+                </p>
+              ))}
+            </div>
+          </div>
         )}
       </section>
     </main>
+  );
+}
+
+export function MemberPicker({
+  people,
+  disabled,
+}: {
+  people: { uid: string; name: string }[];
+  disabled: boolean;
+}) {
+  const [query, search] = useState("");
+  const [selected, select] = useState<string[]>([]);
+  const matches = (name: string) =>
+    name.toLowerCase().includes(query.trim().toLowerCase());
+  return (
+    <fieldset className="memberPicker" disabled={disabled}>
+      <legend>
+        Add members{" "}
+        {selected.length ? "(" + selected.length + ")" : "(optional)"}
+      </legend>
+      {people.length > 0 && (
+        <>
+          <input
+            type="search"
+            placeholder="Search members"
+            aria-label="Search members"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
+          />
+          <div className="memberChoices">
+            {people.map(({ uid, name }) => (
+              <label key={uid} hidden={!matches(name)}>
+                <input
+                  type="checkbox"
+                  name="invitees"
+                  value={uid}
+                  checked={selected.includes(uid)}
+                  onChange={(e) =>
+                    select(
+                      e.target.checked
+                        ? [...selected, uid]
+                        : selected.filter((id) => id !== uid),
+                    )
+                  }
+                />
+                {name}
+              </label>
+            ))}
+            {!people.some((p) => matches(p.name)) && (
+              <small>No matching members</small>
+            )}
+          </div>
+        </>
+      )}
+      <label>
+        Invite by email or phone
+        <textarea
+          name="contacts"
+          rows={2}
+          placeholder="Email or +country code and number"
+        />
+      </label>
+      <small>
+        Separate contacts with commas. Registered users join after accepting the
+        invitation.
+      </small>
+    </fieldset>
   );
 }
 
@@ -272,40 +549,6 @@ export function Inbox({ reload }: { reload: () => void }) {
           ))}
         </div>
       ))}
-    </>
-  );
-}
-
-export function Actions({ id, owner }: { id: string; owner: string }) {
-  const [message, show] = useState("");
-  function ask(invite: boolean) {
-    const value = prompt(
-      invite
-        ? "Registered verified email or phone including country code"
-        : "Why are you reporting this group?",
-    );
-    if (value)
-      api(
-        "groups/" + id + (invite ? "/invite" : "/report"),
-        "POST",
-        invite ? { contact: value } : { reason: value },
-      )
-        .then(() =>
-          show(
-            invite
-              ? "Matching members receive an in-app invite."
-              : "Report submitted",
-          ),
-        )
-        .catch((e) => show(e.message));
-  }
-  return (
-    <>
-      {owner === me.uid && (
-        <button onClick={() => ask(true)}>Invite by email or phone</button>
-      )}
-      <button onClick={() => ask(false)}>Report group</button>
-      <p>{message}</p>
     </>
   );
 }

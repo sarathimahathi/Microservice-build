@@ -1,0 +1,30 @@
+$kind: http-request
+url: "{{base}}/api/groups/temple-trip/events"
+method: POST
+headers:
+  X-User-Id: sasmitha
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "title": "Weekend Temple Visit",
+      "description": "Meet by the main gate",
+      "venue": "Chennai",
+      "startsAt": "{{start}}",
+      "endsAt": "{{end}}",
+      "capacity": 2,
+      "reminderMinutes": 60
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 201", () => pm.response.to.have.status(201));
+      pm.collectionVariables.set("id", pm.response.json().id);
+    language: text/javascript
+  - type: beforeRequest
+    code: |-
+      pm.collectionVariables.set("start",new Date(Date.now()+1800000).toISOString());
+      pm.collectionVariables.set("end",new Date(Date.now()+7200000).toISOString());
+    language: text/javascript
+order: 2000

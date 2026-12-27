@@ -1,0 +1,24 @@
+$kind: http-request
+description: Group permissions prevent a member renaming it.
+url: http://localhost:9080/api/groups/{{gid}}
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Blocked"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-member}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("runWorkflow") !== "YES" || !pm.variables.get("testGroup") || pm.variables.get("testGroup") !== pm.variables.get("gid")) { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 403 · 02.08", () => pm.response.to.have.status(403));
+    language: text/javascript
+order: 8000

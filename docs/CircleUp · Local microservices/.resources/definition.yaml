@@ -1,0 +1,14 @@
+$kind: collection
+description: Local APISIX on port 9080. Start with 00. Store short-lived JWTs in Postman Vault as circleup-owner and circleup-member. Only run the full workflow on disposable test accounts. See CircleUp-Postman.md.
+variables:
+  runWorkflow: NO
+  manualStep: ""
+  gid: ""
+  memberUid: ""
+  contact: ""
+  inviteTicket: ""
+  reportId: ""
+  deviceId: ""
+  messageId: ""
+  mediaId: ""
+  backupHash: ""

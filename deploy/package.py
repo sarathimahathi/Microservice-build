@@ -12,9 +12,15 @@ paths = [
     "backend/api-gateway/apisix.yaml", "backend/identity/circle.json", "backend/chat/init.sh",
     "frontend/.dockerignore", "frontend/Dockerfile", "frontend/admin.html", "frontend/index.html",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.js",
-    "frontend/public/app.webmanifest", "frontend/public/circle-192.png",
+    "frontend/public/circle.svg", "frontend/public/hands.png", "frontend/public/circle-ring.wav", "frontend/public/app.webmanifest", "frontend/public/circle-192.png",
     "frontend/public/circle-512.png", "frontend/public/doodles.svg",
 ]
+paths.extend(["backend/identity/oauth.sh", "docs/OAuth.md", "docs/FreeHosting.md"])
+paths.extend(f"backend/identity/circleup/**/*.{ext}" for ext in ("ftl","css","js","properties","svg","png"))
+paths.append("backend/Feature.Dockerfile")
+for feature in ("call-service","event-service","notification-service"):
+    paths.append(f"{feature}/pom.xml")
+    paths.extend(f"{feature}/src/main/**/*.{ext}" for ext in ("java","proto","properties","sql"))
 for service in ("group", "location", "chat"):
     paths.append(f"backend/{service}/pom.xml")
     paths.extend(f"backend/{service}/src/**/*.{ext}" for ext in ("java", "properties", "sql"))

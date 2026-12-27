@@ -109,9 +109,10 @@ public class Policy {
     @GetMapping("/manage")
     public Object dashboard(@AuthenticationPrincipal Jwt u){
         admin(u);
-        return Map.of("people",db.sql("select uid,name,scope,blocked,phone from profiles order by name").query().listOfRows(),
+        return Map.of("scopes",db.sql("select scope from policies order by scope").query(String.class).list(),
+            "people",db.sql("select uid,name,scope,blocked,phone from profiles order by name").query().listOfRows(),
             "groups",db.sql("select id,name,scope,disabled from circles order by name").query().listOfRows(),
-            "reports",db.sql("select reports.id,circles.name,reason,resolved from reports join circles on gid=circles.id order by reports.id desc").query().listOfRows());
+            "reports",db.sql("select reports.id,coalesce(circles.name,'Deleted group') as name,reason,resolved from reports left join circles on gid=circles.id order by reports.id desc").query().listOfRows());
     }
     @PutMapping("/manage/users/{uid}")
     public void user(@AuthenticationPrincipal Jwt u,@PathVariable String uid,@RequestBody Change c){

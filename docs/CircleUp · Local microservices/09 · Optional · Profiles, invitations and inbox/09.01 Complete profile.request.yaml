@@ -1,0 +1,24 @@
+$kind: http-request
+description: Only for a new test user requiring onboarding. Sample date for a fictional adult.
+url: http://localhost:9080/api/groups/profile
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "dob": "1995-01-01"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "09.01") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 09.01", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 1000

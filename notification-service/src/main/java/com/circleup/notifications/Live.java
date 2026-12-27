@@ -15,14 +15,28 @@ class Live extends TextWebSocketHandler implements WebSocketConfigurer {
     private final Map<String,WebSocketSession> clients=new ConcurrentHashMap<>();
     private final ObjectMapper json;
     Live(ObjectMapper json) { this.json=json; }
+    @org.springframework.beans.factory.annotation.Value("${WEB_ORIGINS:http://localhost:5173,http://localhost:9080}")
+    private String[] origins;
     public void registerWebSocketHandlers(WebSocketHandlerRegistry routes) {
-        routes.addHandler(this,"/ws/notifications");
+        routes.addHandler(this,"/ws/notifications").setAllowedOrigins(origins);
     }
     public void afterConnectionEstablished(WebSocketSession s) throws Exception {
         if(s.getPrincipal()==null) { s.close(CloseStatus.POLICY_VIOLATION); return; }
         clients.put(s.getId(),new ConcurrentWebSocketSessionDecorator(s,5000,65536));
     }
     public void afterConnectionClosed(WebSocketSession s,CloseStatus status) { clients.remove(s.getId()); }
+
+    // Close expired connections even while idle so the next arrival uses a fresh ticket.
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay=10000)
+    void expire() {
+        for(var s:clients.values()) {
+            if(s.getPrincipal() instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt
+                    && !java.time.Instant.now().isBefore(jwt.getToken().getExpiresAt())) {
+                try { s.close(CloseStatus.POLICY_VIOLATION); }
+                catch(java.io.IOException ignored) { clients.remove(s.getId()); }
+            }
+        }
+    }
 
     @TransactionalEventListener
     public void deliver(Arrival arrival) {

@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{base}}/api/notifications/preferences/CALL"
+method: PUT
+headers:
+  X-User-Id: "{{user}}"
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "enabled": false,
+      "pushEnabled": true,
+      "mutedUntil": null
+    }
+scripts:
+  - type: afterResponse
+    code: pm.test("HTTP 200",()=>pm.response.to.have.status(200));
+    language: text/javascript
+order: 11000

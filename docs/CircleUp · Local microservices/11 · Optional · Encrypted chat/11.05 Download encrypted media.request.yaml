@@ -1,0 +1,16 @@
+$kind: http-request
+description: Use the media message ID. Expect binary ciphertext.
+url: http://localhost:9080/api/chat/{{gid}}/media/{{mediaId}}
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{vault:circleup-owner}}"
+scripts:
+  - type: beforeRequest
+    code: if (pm.collectionVariables.get("manualStep") !== "11.05") { pm.execution.skipRequest(); }
+    language: text/javascript
+  - type: afterResponse
+    code: pm.test("HTTP 200 · 11.05", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 5000

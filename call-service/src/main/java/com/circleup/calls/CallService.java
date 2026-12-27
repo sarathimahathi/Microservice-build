@@ -40,8 +40,13 @@ public class CallService {
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public List<Call> history(long groupId,long user) {
-        return repo.db().queryForList("SELECT id FROM call_rooms WHERE group_id=? AND (recipient_id IS NULL OR host_id=? OR recipient_id=?) ORDER BY ended_at IS NULL DESC, started_at DESC LIMIT 20",
-                UUID.class,groupId,user,user).stream().map(this::get).toList();
+        return repo.db().queryForList("""
+                SELECT id FROM call_rooms WHERE group_id=? AND (recipient_id IS NULL OR host_id=? OR recipient_id=?)
+                AND (NOT restricted OR host_id=? OR EXISTS (
+                  SELECT FROM call_invites i JOIN demo_guests g ON g.subject=i.recipient
+                  WHERE i.call_id=call_rooms.id AND g.id=?))
+                ORDER BY ended_at IS NULL DESC, started_at DESC LIMIT 20
+                """, UUID.class,groupId,user,user,user,user).stream().map(this::get).toList();
     }
 
     private void checkAccess(long group,long user,Long recipient) {
