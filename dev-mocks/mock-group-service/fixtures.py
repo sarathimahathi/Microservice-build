@@ -1,5 +1,7 @@
 """
 Deterministic development-only group and user fixtures for local testing.
+Matches the real Group Service response shape:
+{id, name, owner, invite, members:[{uid, name, membership}], rules:{expenses, photos, minimum, imageMb, storageMb, ...}}.
 Never contains real user information or production identifiers.
 """
 
@@ -14,6 +16,7 @@ USER_ALICE = "dev-user-alice"
 USER_BOB = "dev-user-bob"
 USER_CAROL = "dev-user-carol"
 USER_NON_MEMBER = "dev-user-outsider"
+USER_UNREGISTERED = "dev-user-unregistered"
 
 GROUP_ORDER: tuple[str, ...] = (
     PRIMARY_GROUP_ID,
@@ -24,20 +27,17 @@ _FIXTURE_GROUPS: dict[str, dict[str, Any]] = {
     PRIMARY_GROUP_ID: {
         "id": PRIMARY_GROUP_ID,
         "name": "CircleUp Dev Shared Group",
-        "description": "Primary demo group with expenses, settlements, media gallery, and albums enabled.",
         "owner": USER_ALICE,
         "invite": "99999999-9999-4999-8999-999999999111",
         "members": [
             {
                 "uid": USER_ALICE,
                 "name": "Alice (Dev)",
-                "role": "OWNER",
                 "membership": "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
             },
             {
                 "uid": USER_BOB,
                 "name": "Bob (Dev)",
-                "role": "MEMBER",
                 "membership": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
             },
         ],
@@ -62,20 +62,17 @@ _FIXTURE_GROUPS: dict[str, dict[str, Any]] = {
     PHOTOS_DISABLED_GROUP_ID: {
         "id": PHOTOS_DISABLED_GROUP_ID,
         "name": "CircleUp Dev Photos Disabled Group",
-        "description": "Policy-restricted demo group where expenses work normally and photo uploads are disabled.",
         "owner": USER_ALICE,
         "invite": "99999999-9999-4999-8999-999999999222",
         "members": [
             {
                 "uid": USER_ALICE,
                 "name": "Alice (Dev)",
-                "role": "OWNER",
                 "membership": "bbbbbbbb-bbbb-4bbb-8bbb-000000000001",
             },
             {
                 "uid": USER_CAROL,
                 "name": "Carol (Dev)",
-                "role": "MEMBER",
                 "membership": "bbbbbbbb-bbbb-4bbb-8bbb-000000000002",
             },
         ],

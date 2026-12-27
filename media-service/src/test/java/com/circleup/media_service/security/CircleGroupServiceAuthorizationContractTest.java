@@ -89,6 +89,12 @@ class CircleGroupServiceAuthorizationContractTest {
         assertThatCode(() -> client.verifyUploadPermission(groupId.toString(), actorId))
                 .doesNotThrowAnyException();
 
+        assertThat(client.getResolvedMediaLimits(groupId.toString()))
+                .isEqualTo(new GroupAuthorizationContract.GroupMediaLimits(
+                        10L * 1024L * 1024L,
+                        200L * 1024L * 1024L
+                ));
+
         server.verify();
     }
 
@@ -133,18 +139,32 @@ class CircleGroupServiceAuthorizationContractTest {
                 }
                 """.formatted(groupId, actorId, actorId, UUID.randomUUID());
 
+        String zeroImageLimitJson = """
+                {
+                  "id": "%s",
+                  "name": "Zero Image Limit Circle",
+                  "owner": "%s",
+                  "members": [{"uid": "%s", "name": "ravi", "membership": "%s"}],
+                  "rules": {"photos": true, "minimum": 1, "imageMb": 0, "storageMb": 10}
+                }
+                """.formatted(groupId, actorId, actorId, UUID.randomUUID());
+
         server.expect(requestTo(BASE_URL + "/api/groups/" + groupId))
                 .andRespond(withSuccess(photosDisabledJson, MediaType.APPLICATION_JSON));
         server.expect(requestTo(BASE_URL + "/api/groups/" + groupId))
                 .andRespond(withSuccess(nonMemberJson, MediaType.APPLICATION_JSON));
         server.expect(requestTo(BASE_URL + "/api/groups/" + groupId))
                 .andRespond(withSuccess(belowMinimumJson, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE_URL + "/api/groups/" + groupId))
+                .andRespond(withSuccess(zeroImageLimitJson, MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> client.verifyUploadPermission(groupId.toString(), actorId))
                 .isInstanceOf(GroupAccessDeniedException.class);
         assertThatThrownBy(() -> client.verifyReadPermission(groupId.toString(), actorId))
                 .isInstanceOf(GroupAccessDeniedException.class);
         assertThatThrownBy(() -> client.verifyWritePermission(groupId.toString(), actorId))
+                .isInstanceOf(GroupAccessDeniedException.class);
+        assertThatThrownBy(() -> client.verifyUploadPermission(groupId.toString(), actorId))
                 .isInstanceOf(GroupAccessDeniedException.class);
 
         server.verify();

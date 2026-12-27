@@ -110,7 +110,7 @@ export function GroupWorkspaceProvider({ children }: GroupWorkspaceProviderProps
         if (controller.signal.aborted) {
           return;
         }
-        const groups = Array.isArray(res.groups) ? res.groups : [];
+        const groups = Array.isArray(res) ? res : [];
         const byId: Record<string, GroupDetailsResponse> = {};
         for (const group of groups) {
           if (group.id) {

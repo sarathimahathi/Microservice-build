@@ -25,11 +25,12 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from personas import ALLOWED_USER_PERSONAS, DevPersona, resolve_roles_for_selection
+from personas import ALLOWED_USER_PERSONAS, DevPersona, parse_persona, resolve_roles_for_selection
 
 logger = logging.getLogger("dev-auth-issuer")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s : %(message)s")
 
+DEFAULT_AUDIENCE = "circle-api"
 DEFAULT_TTL_SECONDS = 300
 MIN_TTL_SECONDS = 60
 MAX_TTL_SECONDS = 900
@@ -123,13 +124,15 @@ def create_app(
         )
 
     resolved_issuer = (
-        issuer if issuer is not None else (os.environ.get("DEV_AUTH_ISSUER", "").strip() or None)
+        (issuer.strip() or None)
+        if issuer is not None
+        else (os.environ.get("DEV_AUTH_ISSUER", "").strip() or None)
     )
-    resolved_audience = (
-        audience
-        if audience is not None
-        else (os.environ.get("DEV_AUTH_AUDIENCE", "").strip() or None)
-    )
+    if audience is not None:
+        resolved_audience = audience.strip() or None
+    else:
+        env_audience = os.environ.get("DEV_AUTH_AUDIENCE")
+        resolved_audience = (env_audience.strip() or None) if env_audience is not None else DEFAULT_AUDIENCE
     max_requests = (
         rate_limit_max_requests
         if rate_limit_max_requests is not None
@@ -176,13 +179,12 @@ def create_app(
                 detail="Unsupported development user identifier.",
             )
 
-        try:
-            selected_persona = DevPersona(payload.persona.strip().upper())
-        except ValueError as exc:
+        selected_persona = parse_persona(payload.persona)
+        if selected_persona is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Unsupported persona. Allowed: USER, MODERATOR, ADMIN.",
-            ) from exc
+                detail="Unsupported persona. Allowed: USER, ADMIN (or circle-member, circle-admin).",
+            )
 
         roles = resolve_roles_for_selection(normalized_user, selected_persona)
         if roles is None:

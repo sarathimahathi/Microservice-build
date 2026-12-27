@@ -6,11 +6,18 @@ export type GroupApiRequester = typeof apiRequest;
 
 export function createGroupApi(request: GroupApiRequester = apiRequest) {
   return {
-    listGroups(context?: ApiCallContext): Promise<GroupDirectoryResponse> {
-      return request<GroupDirectoryResponse>('/api/groups', {
+    async listGroups(context?: ApiCallContext): Promise<GroupDirectoryResponse> {
+      const payload = await request<GroupDetailsResponse[] | { groups?: GroupDetailsResponse[] }>('/api/groups', {
         method: 'GET',
         ...context,
       });
+      if (Array.isArray(payload)) {
+        return payload;
+      }
+      if (payload && typeof payload === 'object' && Array.isArray(payload.groups)) {
+        return payload.groups;
+      }
+      return [];
     },
 
     getGroup(groupId: string, context?: ApiCallContext): Promise<GroupDetailsResponse> {

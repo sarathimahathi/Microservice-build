@@ -25,4 +25,13 @@ public interface GroupAuthorizationClient {
      * for {@code actorUserId} in {@code groupId}.
      */
     void verifyWritePermission(String groupId, String actorUserId);
+
+    /**
+     * Returns any media size/quota limits resolved by the most recent group authorization check
+     * for {@code groupId} on the current execution context, or {@link GroupAuthorizationContract.GroupMediaLimits#UNSPECIFIED}
+     * if the active contract/client does not supply per-group limits.
+     */
+    default GroupAuthorizationContract.GroupMediaLimits getResolvedMediaLimits(String groupId) {
+        return GroupAuthorizationContract.GroupMediaLimits.UNSPECIFIED;
+    }
 }

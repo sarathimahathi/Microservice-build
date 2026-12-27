@@ -78,7 +78,19 @@ public class ImageValidationService {
             String declaredContentType,
             long expectedSizeBytes
     ) {
-        validateDeclaredSize(expectedSizeBytes);
+        return validateUploadMetadata(originalFilename, declaredContentType, expectedSizeBytes, MAX_FILE_SIZE_BYTES);
+    }
+
+    /**
+     * Validates declared upload metadata against an explicit maximum byte limit (bounded by {@link #MAX_FILE_SIZE_BYTES}).
+     */
+    public SupportedImageFormat validateUploadMetadata(
+            String originalFilename,
+            String declaredContentType,
+            long expectedSizeBytes,
+            long maxAllowedBytes
+    ) {
+        validateDeclaredSize(expectedSizeBytes, maxAllowedBytes);
 
         SupportedImageFormat extensionFormat = validateExtension(originalFilename);
         SupportedImageFormat mimeFormat = validateMimeType(declaredContentType);
@@ -156,13 +168,18 @@ public class ImageValidationService {
     }
 
     private void validateDeclaredSize(long declaredSizeBytes) {
+        validateDeclaredSize(declaredSizeBytes, MAX_FILE_SIZE_BYTES);
+    }
+
+    private void validateDeclaredSize(long declaredSizeBytes, long maxAllowedBytes) {
+        long effectiveMax = Math.min(MAX_FILE_SIZE_BYTES, maxAllowedBytes);
         if (declaredSizeBytes <= 0) {
             throw new InvalidImageException(ErrorCode.EMPTY_FILE, "Image file must not be empty");
         }
-        if (declaredSizeBytes > MAX_FILE_SIZE_BYTES) {
+        if (effectiveMax <= 0 || declaredSizeBytes > effectiveMax) {
             throw new InvalidImageException(
                     ErrorCode.FILE_TOO_LARGE,
-                    "Image size exceeds maximum allowed limit of " + MAX_FILE_SIZE_BYTES + " bytes (10 MB)"
+                    "Image size exceeds maximum allowed limit of " + effectiveMax + " bytes"
             );
         }
     }

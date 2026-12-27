@@ -28,6 +28,13 @@ export interface DevTokenResponse {
   };
 }
 
+export interface KeycloakTokenResponse {
+  access_token: string;
+  token_type?: string;
+  expires_in?: number;
+  id_token?: string;
+}
+
 export interface AuthSession {
   accessToken: string;
   userId: string;
@@ -40,20 +47,20 @@ export const DEV_USER_OPTIONS: readonly DevUserOption[] = [
   {
     userId: 'dev-user-alice',
     label: 'Alice (dev-user-alice)',
-    description: 'Group owner & member (shared group). Eligible for USER, MODERATOR, ADMIN.',
-    allowedPersonas: ['USER', 'MODERATOR', 'ADMIN'],
+    description: 'Group owner & member (shared group). Eligible for USER (circle-member), ADMIN (circle-admin).',
+    allowedPersonas: ['USER', 'ADMIN'],
   },
   {
     userId: 'dev-user-bob',
     label: 'Bob (dev-user-bob)',
-    description: 'Group member (shared group). Eligible for USER, MODERATOR.',
-    allowedPersonas: ['USER', 'MODERATOR'],
+    description: 'Group member (shared group). Eligible for USER (circle-member).',
+    allowedPersonas: ['USER'],
   },
   {
     userId: 'dev-user-carol',
     label: 'Carol (dev-user-carol)',
-    description: 'Non-member of primary group; member of photos-disabled group. Eligible for USER, MODERATOR, ADMIN.',
-    allowedPersonas: ['USER', 'MODERATOR', 'ADMIN'],
+    description: 'Non-member of primary group; member of photos-disabled group. Eligible for USER, ADMIN.',
+    allowedPersonas: ['USER', 'ADMIN'],
   },
   {
     userId: 'dev-user-outsider',
@@ -63,7 +70,7 @@ export const DEV_USER_OPTIONS: readonly DevUserOption[] = [
   },
 ];
 
-export const DEV_PERSONA_OPTIONS: readonly DevPersona[] = ['USER', 'MODERATOR', 'ADMIN'];
+export const DEV_PERSONA_OPTIONS: readonly DevPersona[] = ['USER', 'ADMIN'];
 
 export function getAllowedPersonasForUser(userId: string): readonly DevPersona[] {
   const match = DEV_USER_OPTIONS.find((item) => item.userId === userId);
@@ -82,7 +89,7 @@ export function validateDevLoginSelection(userId: string, persona: string): {
 
   const normalizedPersona = persona.trim().toUpperCase() as DevPersona;
   if (!DEV_PERSONA_OPTIONS.includes(normalizedPersona)) {
-    return { error: 'Select a supported persona (USER, MODERATOR, ADMIN).' };
+    return { error: 'Select a supported persona (USER, ADMIN).' };
   }
 
   if (!userOption.allowedPersonas.includes(normalizedPersona)) {
@@ -121,6 +128,23 @@ function decodeBase64UrlUtf8(segment: string): string {
   }
 
   throw new Error('Base64 decoding is unavailable in this runtime.');
+}
+
+export function normalizeRoleClaims(rawRoles: readonly string[]): string[] {
+  const normalized = new Set<string>();
+  for (const raw of rawRoles) {
+    const cleaned = raw.trim().replace(/^ROLE_/i, '').toUpperCase();
+    if (!cleaned) {
+      continue;
+    }
+    normalized.add(cleaned);
+    if (cleaned === 'CIRCLE-ADMIN') {
+      normalized.add('ADMIN');
+    } else if (cleaned === 'CIRCLE-MEMBER') {
+      normalized.add('USER');
+    }
+  }
+  return Array.from(normalized);
 }
 
 /**
@@ -166,34 +190,33 @@ export function decodeJwtPayloadForDisplay(token: string): {
   }
 }
 
-export function buildAuthSessionFromTokenResponse(
-  response: DevTokenResponse,
+export function buildAuthSessionFromAccessToken(
+  rawAccessToken: string,
+  expiresInSeconds?: number,
+  fallbackUserId?: string,
+  fallbackRoles?: readonly string[],
   nowMs: number = Date.now(),
 ): AuthSession {
-  const accessToken = response.accessToken?.trim() ?? '';
+  const accessToken = rawAccessToken?.trim() ?? '';
   if (!accessToken) {
     throw new Error('Token issuer returned an empty accessToken.');
   }
 
   const decoded = decodeJwtPayloadForDisplay(accessToken);
-  const userId = decoded?.sub ?? response.user?.sub?.trim() ?? '';
+  const userId = decoded?.sub ?? fallbackUserId?.trim() ?? '';
   if (!userId) {
     throw new Error('Token response did not include a valid subject (sub).');
   }
 
-  const rawRoles = decoded?.roles ?? response.user?.roles ?? [];
-  const normalizedRoles = Array.from(
-    new Set(
-      rawRoles
-        .map((role) => role.trim().replace(/^ROLE_/i, '').toUpperCase())
-        .filter(Boolean),
-    ),
-  );
+  const rawRoles = decoded?.roles ?? fallbackRoles ?? [];
+  const normalizedRoles = normalizeRoleClaims(rawRoles);
 
+  const ttlSeconds =
+    typeof expiresInSeconds === 'number' && Number.isFinite(expiresInSeconds)
+      ? Math.max(1, expiresInSeconds)
+      : 300;
   const expiresAtMs =
-    decoded?.expSeconds !== undefined
-      ? decoded.expSeconds * 1000
-      : nowMs + Math.max(1, response.expiresIn) * 1000;
+    decoded?.expSeconds !== undefined ? decoded.expSeconds * 1000 : nowMs + ttlSeconds * 1000;
 
   if (expiresAtMs <= nowMs) {
     throw new Error('Issued token is already expired.');
@@ -206,6 +229,32 @@ export function buildAuthSessionFromTokenResponse(
     expiresAtMs,
     expiresAtIso: new Date(expiresAtMs).toISOString(),
   };
+}
+
+export function buildAuthSessionFromTokenResponse(
+  response: DevTokenResponse,
+  nowMs: number = Date.now(),
+): AuthSession {
+  return buildAuthSessionFromAccessToken(
+    response.accessToken,
+    response.expiresIn,
+    response.user?.sub,
+    response.user?.roles,
+    nowMs,
+  );
+}
+
+export function buildAuthSessionFromKeycloakTokenResponse(
+  response: KeycloakTokenResponse,
+  nowMs: number = Date.now(),
+): AuthSession {
+  return buildAuthSessionFromAccessToken(
+    response.access_token,
+    response.expires_in,
+    undefined,
+    undefined,
+    nowMs,
+  );
 }
 
 export function isSessionActive(

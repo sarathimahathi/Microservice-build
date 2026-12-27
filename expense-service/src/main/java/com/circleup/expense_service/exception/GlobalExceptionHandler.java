@@ -142,6 +142,17 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(GroupPreconditionRequiredException.class)
+    public ResponseEntity<Map<String, Object>> handlePreconditionRequired(
+            GroupPreconditionRequiredException exception) {
+
+        return buildErrorResponse(
+                HttpStatus.PRECONDITION_REQUIRED,
+                safeMessage(exception.getMessage(), "Precondition required"),
+                null
+        );
+    }
+
     @ExceptionHandler(ExternalServiceUnavailableException.class)
     public ResponseEntity<Map<String, Object>> handleExternalServiceUnavailable(
             ExternalServiceUnavailableException exception) {

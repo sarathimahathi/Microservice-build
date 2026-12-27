@@ -15,6 +15,7 @@ import com.circleup.media_service.repository.StorageUsageRepository;
 import com.circleup.media_service.repository.UploadSessionRepository;
 import com.circleup.media_service.security.ActorIdentityValidator;
 import com.circleup.media_service.security.GroupAuthorizationClient;
+import com.circleup.media_service.security.GroupAuthorizationContract.GroupMediaLimits;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -121,16 +122,33 @@ public class UploadSessionService {
 
         // Authorization always runs before metadata checks, quota mutation, DB writes, or policy signing.
         groupAuthorizationClient.verifyUploadPermission(normalizedGroupId, normalizedActorId);
+        GroupMediaLimits limits = groupAuthorizationClient.getResolvedMediaLimits(normalizedGroupId);
+        Long groupMaxImageBytes = limits != null ? limits.maxImageBytes() : null;
+        Long groupMaxStorageBytes = limits != null ? limits.maxStorageBytes() : null;
+        long effectiveMaxImageBytes = groupMaxImageBytes != null
+                ? Math.min(ImageValidationService.MAX_FILE_SIZE_BYTES, groupMaxImageBytes)
+                : ImageValidationService.MAX_FILE_SIZE_BYTES;
 
-        SupportedImageFormat format = imageValidationService.validateUploadMetadata(
-                sanitizedFilename,
-                request.contentType(),
-                expectedSizeBytes
-        );
+        SupportedImageFormat format = groupMaxImageBytes != null
+                ? imageValidationService.validateUploadMetadata(
+                        sanitizedFilename,
+                        request.contentType(),
+                        expectedSizeBytes,
+                        effectiveMaxImageBytes
+                )
+                : imageValidationService.validateUploadMetadata(
+                        sanitizedFilename,
+                        request.contentType(),
+                        expectedSizeBytes
+                );
         String canonicalContentType = format.getMimeType();
 
         Instant now = clock.instant();
-        storageQuotaService.reserveQuota(normalizedGroupId, expectedSizeBytes, now);
+        if (groupMaxStorageBytes != null) {
+            storageQuotaService.reserveQuota(normalizedGroupId, expectedSizeBytes, groupMaxStorageBytes, now);
+        } else {
+            storageQuotaService.reserveQuota(normalizedGroupId, expectedSizeBytes, now);
+        }
 
         String objectKey = minioStorageService.generateOpaqueObjectKey("groups/" + normalizedGroupId + "/originals");
         Duration expiry = Duration.ofSeconds(uploadProperties.getSessionExpirySeconds());
@@ -179,7 +197,7 @@ public class UploadSessionService {
                 objectKey,
                 canonicalContentType,
                 1L,
-                ImageValidationService.MAX_FILE_SIZE_BYTES,
+                effectiveMaxImageBytes,
                 expiry
         );
 

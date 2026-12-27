@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import circleUpMark from '@/assets/circleup-mark.svg';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -11,7 +11,7 @@ import {
   type DevPersona,
   type DevUserId,
 } from '@/features/auth/authSession';
-import { API_CONFIG } from '@/services/api/config';
+import { API_CONFIG, AUTH_CONFIG } from '@/services/api/config';
 import { ApiClientError } from '@/types/api';
 
 interface LocationState {
@@ -19,18 +19,58 @@ interface LocationState {
 }
 
 export function LoginPage() {
-  const { session, isAuthenticated, isSigningIn, authNotice, signIn, clearAuthNotice } = useAuth();
+  const {
+    authMode,
+    session,
+    isAuthenticated,
+    isSigningIn,
+    authNotice,
+    signIn,
+    startKeycloakSignIn,
+    completeKeycloakSignIn,
+    clearAuthNotice,
+  } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   const userSelectId = useId();
   const personaSelectId = useId();
+  const handledCallbackSearchRef = useRef<string | null>(null);
 
   const [selectedUserId, setSelectedUserId] = useState<DevUserId>('dev-user-alice');
   const [selectedPersona, setSelectedPersona] = useState<DevPersona>('USER');
   const [formError, setFormError] = useState<string | null>(null);
 
   const intendedFrom = (location.state as LocationState | null)?.from;
+
+  useEffect(() => {
+    if (authMode !== 'keycloak' || isAuthenticated) {
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (!params.has('code') && !params.has('error')) {
+      return;
+    }
+    if (handledCallbackSearchRef.current === location.search) {
+      return;
+    }
+    handledCallbackSearchRef.current = location.search;
+
+    void completeKeycloakSignIn(location.search)
+      .then((result) => {
+        if (result) {
+          const destination = resolveSafePostLoginPath(
+            result.returnTo ?? intendedFrom,
+            result.session.roles,
+          );
+          navigate(destination, { replace: true });
+        }
+      })
+      .catch((error) => {
+        setFormError(error instanceof Error ? error.message : 'Keycloak login failed.');
+        navigate('/login', { replace: true });
+      });
+  }, [authMode, isAuthenticated, location.search, completeKeycloakSignIn, intendedFrom, navigate]);
 
   if (isAuthenticated && session) {
     const redirectTarget = resolveSafePostLoginPath(intendedFrom, session.roles);
@@ -50,7 +90,7 @@ export function LoginPage() {
     }
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleMockSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSigningIn) {
       return;
@@ -88,6 +128,22 @@ export function LoginPage() {
     }
   };
 
+  const handleKeycloakLogin = async () => {
+    if (isSigningIn) {
+      return;
+    }
+    setFormError(null);
+    clearAuthNotice();
+    try {
+      await startKeycloakSignIn(intendedFrom);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to start Keycloak login.');
+    }
+  };
+
+  const isKeycloakMode = authMode === 'keycloak';
+  const authReady = API_CONFIG.isConfigured && AUTH_CONFIG.isConfigured;
+
   return (
     <main className="auth-shell">
       <section className="card auth-card" aria-labelledby="login-heading">
@@ -112,88 +168,127 @@ export function LoginPage() {
           </div>
         ) : null}
 
-        <form className="stacked-form" onSubmit={handleSubmit} noValidate>
-          <div className="field-group">
-            <label htmlFor={userSelectId}>Select Account</label>
-            <select
-              id={userSelectId}
-              name="userId"
-              value={selectedUserId}
-              disabled={isSigningIn || !API_CONFIG.isConfigured}
-              onChange={(event) => handleUserChange(event.target.value as DevUserId)}
-            >
-              {DEV_USER_OPTIONS.map((option) => (
-                <option key={option.userId} value={option.userId}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            {selectedUserInfo ? <span className="field-help">{selectedUserInfo.description}</span> : null}
+        {!AUTH_CONFIG.isConfigured && AUTH_CONFIG.configError ? (
+          <div className="alert alert-danger" role="alert">
+            {AUTH_CONFIG.configError}
           </div>
+        ) : null}
 
-          <div className="field-group">
-            <label htmlFor={personaSelectId}>Workspace Role</label>
-            <select
-              id={personaSelectId}
-              name="persona"
-              value={selectedPersona}
-              disabled={isSigningIn || !API_CONFIG.isConfigured}
-              onChange={(event) => {
-                setSelectedPersona(event.target.value as DevPersona);
-                setFormError(null);
-              }}
-            >
-              {allowedPersonas.map((persona) => (
-                <option key={persona} value={persona}>
-                  {persona}
-                </option>
-              ))}
-            </select>
+        {isKeycloakMode ? (
+          <div className="stacked-form">
+            <div className="notice">
+              <p className="notice-text">
+                Sign in with your CircleUp Keycloak account (PKCE S256, realm{' '}
+                <code>{AUTH_CONFIG.realm || 'unconfigured'}</code>, client{' '}
+                <code>{AUTH_CONFIG.clientId || 'unconfigured'}</code>).
+              </p>
+            </div>
+
+            {formError ? (
+              <div className="alert alert-danger" role="alert">
+                {formError}
+              </div>
+            ) : null}
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isSigningIn || !authReady}
+                onClick={() => {
+                  void handleKeycloakLogin();
+                }}
+              >
+                {isSigningIn ? 'Signing In with Keycloak...' : 'Sign in with Keycloak'}
+              </button>
+            </div>
           </div>
+        ) : (
+          <>
+            <form className="stacked-form" onSubmit={handleMockSubmit} noValidate>
+              <div className="field-group">
+                <label htmlFor={userSelectId}>Select Account</label>
+                <select
+                  id={userSelectId}
+                  name="userId"
+                  value={selectedUserId}
+                  disabled={isSigningIn || !API_CONFIG.isConfigured}
+                  onChange={(event) => handleUserChange(event.target.value as DevUserId)}
+                >
+                  {DEV_USER_OPTIONS.map((option) => (
+                    <option key={option.userId} value={option.userId}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {selectedUserInfo ? <span className="field-help">{selectedUserInfo.description}</span> : null}
+              </div>
 
-          {formError ? (
-            <div className="alert alert-danger" role="alert">
-              {formError}
-            </div>
-          ) : null}
+              <div className="field-group">
+                <label htmlFor={personaSelectId}>Workspace Role</label>
+                <select
+                  id={personaSelectId}
+                  name="persona"
+                  value={selectedPersona}
+                  disabled={isSigningIn || !API_CONFIG.isConfigured}
+                  onChange={(event) => {
+                    setSelectedPersona(event.target.value as DevPersona);
+                    setFormError(null);
+                  }}
+                >
+                  {allowedPersonas.map((persona) => (
+                    <option key={persona} value={persona}>
+                      {persona}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={isSigningIn || !API_CONFIG.isConfigured}
-            >
-              {isSigningIn ? 'Signing In...' : 'Continue to CircleUp'}
-            </button>
-          </div>
-        </form>
+              {formError ? (
+                <div className="alert alert-danger" role="alert">
+                  {formError}
+                </div>
+              ) : null}
 
-        <details className="cu-advanced-disclosure">
-          <summary>Developer Authentication &amp; Demo Accounts</summary>
-          <div className="notice" style={{ marginBottom: '0.85rem' }}>
-            <p className="notice-text">
-              Development-only RS256 token issuer via <code>{API_CONFIG.baseUrl ?? 'VITE_API_BASE_URL unset'}</code>. Tokens stay strictly in memory.
-            </p>
-          </div>
-          <dl className="meta-list">
-            <div className="meta-row">
-              <dt>Alice (<code>dev-user-alice</code>)</dt>
-              <dd>USER / MODERATOR / ADMIN · Primary &amp; Photos-Disabled groups</dd>
-            </div>
-            <div className="meta-row">
-              <dt>Bob (<code>dev-user-bob</code>)</dt>
-              <dd>USER / MODERATOR · Primary Demo Group</dd>
-            </div>
-            <div className="meta-row">
-              <dt>Carol (<code>dev-user-carol</code>)</dt>
-              <dd>USER / MODERATOR / ADMIN · Photos-Disabled Demo Group</dd>
-            </div>
-            <div className="meta-row">
-              <dt>Outsider (<code>dev-user-outsider</code>)</dt>
-              <dd>USER · No group memberships (403 boundary check)</dd>
-            </div>
-          </dl>
-        </details>
+              <div className="form-actions">
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isSigningIn || !API_CONFIG.isConfigured}
+                >
+                  {isSigningIn ? 'Signing In...' : 'Continue to CircleUp'}
+                </button>
+              </div>
+            </form>
+
+            <details className="cu-advanced-disclosure">
+              <summary>Developer Authentication &amp; Demo Accounts</summary>
+              <div className="notice" style={{ marginBottom: '0.85rem' }}>
+                <p className="notice-text">
+                  Development-only RS256 token issuer via <code>{API_CONFIG.baseUrl ?? 'VITE_API_BASE_URL unset'}</code>. Tokens stay strictly in memory.
+                </p>
+              </div>
+              <dl className="meta-list">
+                <div className="meta-row">
+                  <dt>Alice (<code>dev-user-alice</code>)</dt>
+                  <dd>USER (circle-member) / ADMIN (circle-admin) · Primary &amp; Photos-Disabled groups</dd>
+                </div>
+                <div className="meta-row">
+                  <dt>Bob (<code>dev-user-bob</code>)</dt>
+                  <dd>USER (circle-member) · Primary Demo Group</dd>
+                </div>
+                <div className="meta-row">
+                  <dt>Carol (<code>dev-user-carol</code>)</dt>
+                  <dd>USER (circle-member) / ADMIN (circle-admin) · Photos-Disabled Demo Group</dd>
+                </div>
+                <div className="meta-row">
+                  <dt>Outsider (<code>dev-user-outsider</code>)</dt>
+                  <dd>USER (circle-member) · No group memberships (403 boundary check)</dd>
+                </div>
+              </dl>
+            </details>
+          </>
+        )}
       </section>
     </main>
   );

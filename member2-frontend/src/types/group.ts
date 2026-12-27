@@ -29,6 +29,4 @@ export interface GroupDetailsResponse {
   rules: GroupRulesInfo;
 }
 
-export interface GroupDirectoryResponse {
-  groups: GroupDetailsResponse[];
-}
+export type GroupDirectoryResponse = GroupDetailsResponse[];

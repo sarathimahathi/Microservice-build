@@ -15,6 +15,13 @@ export function resolveProtectedRouteRedirect(
   if (isSessionActive(session, nowMs)) {
     return { allow: true };
   }
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  if (pathname === '/' && (params.has('code') || params.has('error'))) {
+    return {
+      allow: false,
+      redirectTo: `/login${search}`,
+    };
+  }
   const from = `${pathname}${search}`;
   return {
     allow: false,

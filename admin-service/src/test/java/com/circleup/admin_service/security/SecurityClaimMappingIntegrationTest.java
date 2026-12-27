@@ -88,6 +88,33 @@ class SecurityClaimMappingIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value("adm-1"));
+
+        String circleMemberToken = tokenFactory.createTokenWithAudience(
+                "sub-member",
+                List.of("circleup-admin"),
+                Map.of("user_id", "mem-1", "roles", List.of("circle-member"))
+        );
+
+        mockMvc.perform(get("/api/v1/admin/probe")
+                        .header("Authorization", "Bearer " + circleMemberToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        String circleAdminToken = tokenFactory.createTokenWithAudience(
+                "sub-circle-admin",
+                List.of("circleup-admin"),
+                Map.of("user_id", "cadm-1", "roles", List.of("circle-member", "circle-admin"))
+        );
+
+        mockMvc.perform(get("/api/v1/admin/probe")
+                        .header("Authorization", "Bearer " + circleAdminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value("cadm-1"));
+
+        mockMvc.perform(get("/api/v1/admin/audit-logs/probe")
+                        .header("Authorization", "Bearer " + circleAdminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value("cadm-1"));
     }
 
     @Test

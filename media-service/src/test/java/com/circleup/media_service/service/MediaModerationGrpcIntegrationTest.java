@@ -272,6 +272,11 @@ class MediaModerationGrpcIntegrationTest {
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
                 .isEqualTo(Status.Code.NOT_FOUND);
+
+        String circleAdminToken = signJwt(TRUSTED_KEY_PAIR, "circle-admin-1", List.of("circle-member", "circle-admin"));
+        GetMediaModerationViewResponse circleAdminView = stubWithToken(circleAdminToken).getMediaModerationView(
+                GetMediaModerationViewRequest.newBuilder().setMediaId(readyAsset.getId().toString()).build());
+        assertThat(circleAdminView.getMediaId()).isEqualTo(readyAsset.getId().toString());
     }
 
     @Test

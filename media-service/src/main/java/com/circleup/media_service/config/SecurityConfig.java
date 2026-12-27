@@ -160,10 +160,22 @@ public class SecurityConfig {
         }
 
         String rolePrefix = jwtProperties.getRolePrefix() != null ? jwtProperties.getRolePrefix().trim() : "";
-        return rawRoles.stream()
-                .map(role -> normalizeRoleAuthority(role, rolePrefix))
-                .map(SimpleGrantedAuthority::new)
-                .collect(Collectors.toUnmodifiableSet());
+        Set<GrantedAuthority> authorities = new LinkedHashSet<>();
+        for (String role : rawRoles) {
+            String normalized = normalizeRoleAuthority(role, rolePrefix);
+            authorities.add(new SimpleGrantedAuthority(normalized));
+            if (isCircleAdminRole(role, rolePrefix)) {
+                authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
+            }
+        }
+        return authorities.stream().collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static boolean isCircleAdminRole(String rawRole, String rolePrefix) {
+        if ("circle-admin".equalsIgnoreCase(rawRole)) {
+            return true;
+        }
+        return !rolePrefix.isEmpty() && (rolePrefix + "circle-admin").equalsIgnoreCase(rawRole);
     }
 
     private static String normalizeRoleAuthority(String rawRole, String rolePrefix) {

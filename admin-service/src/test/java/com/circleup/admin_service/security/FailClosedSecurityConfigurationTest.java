@@ -105,6 +105,19 @@ class FailClosedSecurityConfigurationTest {
                 .extracting(GrantedAuthority::getAuthority)
                 .containsExactlyInAnyOrder("ROLE_MODERATOR", "ROLE_ADMIN");
 
+        Jwt circleAdminJwt = Jwt.withTokenValue("tok-circle-admin")
+                .header("alg", "RS256")
+                .subject("cadm-1")
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(60))
+                .claim("authorities", List.of("circle-member", "circle-admin"))
+                .build();
+
+        AbstractAuthenticationToken circleAdminToken = converter.convert(circleAdminJwt);
+        assertThat(circleAdminToken.getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .contains("ROLE_CIRCLE-MEMBER", "ROLE_CIRCLE-ADMIN", "ROLE_ADMIN");
+
         Jwt missingSubjectJwt = new Jwt(
                 "tok-3",
                 Instant.now(),

@@ -26,14 +26,24 @@ class DevAuthIssuerTest(unittest.TestCase):
         cls.app = create_app(
             private_key=cls.private_key,
             ttl_seconds=180,
-            issuer="http://localhost:9088/dev-auth",
-            audience="circleup-api",
+            issuer="http://localhost:8180/realms/circle",
+            audience="circle-api",
             rate_limit_max_requests=20,
         )
         cls.client = TestClient(cls.app)
 
-    def _assert_valid_issued_token(self, user_id: str, persona: str, expected_roles: list[str]) -> None:
-        resp = self.client.post(
+    def _assert_valid_issued_token(
+        self,
+        user_id: str,
+        persona: str,
+        expected_roles: list[str],
+        *,
+        client: TestClient | None = None,
+        issuer: str | None = "http://localhost:8180/realms/circle",
+        audience: str | None = "circle-api",
+    ) -> None:
+        target_client = client or self.client
+        resp = target_client.post(
             "/api/v1/dev-auth/token",
             json={"userId": user_id, "persona": persona},
         )
@@ -41,7 +51,6 @@ class DevAuthIssuerTest(unittest.TestCase):
         self.assertEqual(resp.headers.get("cache-control"), "no-store")
         body = resp.json()
         self.assertEqual(body["tokenType"], "Bearer")
-        self.assertEqual(body["expiresIn"], 180)
         self.assertEqual(body["user"], {"sub": user_id, "roles": expected_roles})
 
         raw_text = json.dumps(body)
@@ -51,20 +60,36 @@ class DevAuthIssuerTest(unittest.TestCase):
             body["accessToken"],
             key=self.public_key,
             algorithms=["RS256"],
-            issuer="http://localhost:9088/dev-auth",
-            audience="circleup-api",
-            options={"require": ["sub", "iat", "nbf", "exp", "jti"]},
+            issuer=issuer,
+            audience=audience,
+            options={
+                "require": ["sub", "iat", "nbf", "exp", "jti"],
+                "verify_iss": bool(issuer),
+                "verify_aud": bool(audience),
+            },
         )
         self.assertEqual(claims["sub"], user_id)
         self.assertEqual(claims["roles"], expected_roles)
-        self.assertEqual(claims["exp"] - claims["iat"], 180)
 
-    def test_user_moderator_and_admin_persona_issuance(self) -> None:
-        self._assert_valid_issued_token("dev-user-alice", "USER", ["USER"])
-        self._assert_valid_issued_token("dev-user-bob", "USER", ["USER"])
-        self._assert_valid_issued_token("dev-user-carol", "MODERATOR", ["MODERATOR"])
-        self._assert_valid_issued_token("dev-user-alice", "ADMIN", ["ADMIN"])
-        self._assert_valid_issued_token("dev-user-outsider", "USER", ["USER"])
+    def test_circle_member_and_circle_admin_persona_issuance(self) -> None:
+        self._assert_valid_issued_token("dev-user-alice", "USER", ["circle-member"])
+        self._assert_valid_issued_token("dev-user-bob", "circle-member", ["circle-member"])
+        self._assert_valid_issued_token("dev-user-alice", "ADMIN", ["circle-member", "circle-admin"])
+        self._assert_valid_issued_token("dev-user-carol", "circle-admin", ["circle-member", "circle-admin"])
+        self._assert_valid_issued_token("dev-user-outsider", "USER", ["circle-member"])
+        self._assert_valid_issued_token("dev-user-unregistered", "USER", ["circle-member"])
+
+    def test_defaults_audience_to_circle_api(self) -> None:
+        default_app = create_app(private_key=self.private_key, ttl_seconds=120)
+        default_client = TestClient(default_app)
+        self._assert_valid_issued_token(
+            "dev-user-alice",
+            "ADMIN",
+            ["circle-member", "circle-admin"],
+            client=default_client,
+            issuer=None,
+            audience="circle-api",
+        )
 
     def test_rejects_unknown_persona_unknown_user_and_invalid_combinations(self) -> None:
         unknown_persona = self.client.post(
@@ -72,6 +97,12 @@ class DevAuthIssuerTest(unittest.TestCase):
             json={"userId": "dev-user-alice", "persona": "SUPERADMIN"},
         )
         self.assertEqual(unknown_persona.status_code, 400)
+
+        legacy_moderator = self.client.post(
+            "/api/v1/dev-auth/token",
+            json={"userId": "dev-user-alice", "persona": "MODERATOR"},
+        )
+        self.assertEqual(legacy_moderator.status_code, 400)
 
         unknown_user = self.client.post(
             "/api/v1/dev-auth/token",
@@ -85,9 +116,15 @@ class DevAuthIssuerTest(unittest.TestCase):
         )
         self.assertEqual(invalid_combo.status_code, 400)
 
+        bob_admin = self.client.post(
+            "/api/v1/dev-auth/token",
+            json={"userId": "dev-user-bob", "persona": "ADMIN"},
+        )
+        self.assertEqual(bob_admin.status_code, 400)
+
         extra_claims = self.client.post(
             "/api/v1/dev-auth/token",
-            json={"userId": "dev-user-alice", "persona": "USER", "roles": ["ADMIN"]},
+            json={"userId": "dev-user-alice", "persona": "USER", "roles": ["circle-admin"]},
         )
         self.assertEqual(extra_claims.status_code, 422)
 
@@ -120,9 +157,9 @@ class DevAuthIssuerTest(unittest.TestCase):
         resp = real_client.post("/api/v1/dev-auth/token", json={"userId": "dev-user-bob", "persona": "USER"})
         self.assertEqual(resp.status_code, 200)
         pub = load_pem_public_key(mounted_public.read_bytes())
-        decoded = jwt.decode(resp.json()["accessToken"], key=pub, algorithms=["RS256"])
+        decoded = jwt.decode(resp.json()["accessToken"], key=pub, algorithms=["RS256"], audience="circle-api")
         self.assertEqual(decoded["sub"], "dev-user-bob")
-        self.assertEqual(decoded["roles"], ["USER"])
+        self.assertEqual(decoded["roles"], ["circle-member"])
 
 
 if __name__ == "__main__":

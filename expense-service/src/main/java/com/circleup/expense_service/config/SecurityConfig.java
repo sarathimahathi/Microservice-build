@@ -6,10 +6,15 @@ import java.io.InputStream;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,12 +27,13 @@ import org.springframework.core.io.ResourceLoader;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.converter.RsaKeyConverters;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -41,6 +47,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoders;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -54,17 +62,25 @@ public class SecurityConfig {
 
     private final ObjectMapper objectMapper;
     private final boolean permitSwagger;
+    private final String rolesClaim;
+    private final String rolePrefix;
 
     public SecurityConfig(
             ObjectMapper objectMapper,
-            @Value("${circleup.security.permit-swagger:false}") boolean permitSwagger) {
+            @Value("${circleup.security.permit-swagger:false}") boolean permitSwagger,
+            @Value("${circleup.security.jwt.roles-claim:roles}") String rolesClaim,
+            @Value("${circleup.security.jwt.role-prefix:ROLE_}") String rolePrefix) {
 
         this.objectMapper = objectMapper;
         this.permitSwagger = permitSwagger;
+        this.rolesClaim = rolesClaim;
+        this.rolePrefix = rolePrefix;
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
@@ -89,9 +105,63 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .authenticationEntryPoint(authenticationEntryPoint())
                         .accessDeniedHandler(accessDeniedHandler())
-                        .jwt(Customizer.withDefaults()));
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
 
         return http.build();
+    }
+
+    @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+        JwtGrantedAuthoritiesConverter scopeConverter = new JwtGrantedAuthoritiesConverter();
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setPrincipalClaimName(JwtClaimNames.SUB);
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            Set<GrantedAuthority> combined = new LinkedHashSet<>(scopeConverter.convert(jwt));
+            combined.addAll(extractRoleAuthorities(jwt));
+            return combined;
+        });
+        return converter;
+    }
+
+    private Collection<GrantedAuthority> extractRoleAuthorities(Jwt jwt) {
+        String claimName = trimToNull(rolesClaim);
+        if (claimName == null) {
+            return Set.of();
+        }
+        Object rawClaim = jwt.getClaim(claimName);
+        if (rawClaim == null) {
+            return Set.of();
+        }
+        Set<String> rawRoles = new LinkedHashSet<>();
+        if (rawClaim instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                if (item instanceof String roleValue) {
+                    String trimmed = trimToNull(roleValue);
+                    if (trimmed != null) {
+                        rawRoles.add(trimmed);
+                    }
+                }
+            }
+        } else if (rawClaim instanceof String delimited) {
+            Arrays.stream(delimited.split("[,\\s]+"))
+                    .map(SecurityConfig::trimToNull)
+                    .filter(roleValue -> roleValue != null)
+                    .forEach(rawRoles::add);
+        }
+
+        String prefix = rolePrefix == null ? "ROLE_" : rolePrefix.trim().toUpperCase(Locale.ROOT);
+        Set<GrantedAuthority> authorities = new LinkedHashSet<>();
+        for (String role : rawRoles) {
+            String upper = role.toUpperCase(Locale.ROOT);
+            String normalized = (!prefix.isEmpty() && !upper.startsWith(prefix))
+                    ? prefix + upper
+                    : upper;
+            authorities.add(new SimpleGrantedAuthority(normalized));
+            if ("CIRCLE-ADMIN".equals(upper) || "ROLE_CIRCLE-ADMIN".equals(normalized)) {
+                authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
+            }
+        }
+        return authorities.stream().collect(Collectors.toUnmodifiableSet());
     }
 
     /**
