@@ -1,6 +1,6 @@
 # CircleUp — 15–20 Minute Live Demonstration Script
 
-Designed for academic evaluation and project viva using the independent local demo environment (`compose.yaml` + `compose.dev-mocks.yaml`).
+Designed for academic evaluation and project viva using the independent local demo environment (`compose.member2.yaml` + `compose.dev-mocks.yaml`).
 
 ---
 
@@ -28,10 +28,10 @@ Designed for academic evaluation and project viva using the independent local de
 3. **Verify / Start Stack (PowerShell):**
    ```powershell
    Set-Location 'C:\Project\CircleUp\Member2-Integration'
-   docker compose -f compose.yaml -f compose.dev-mocks.yaml up -d
-   docker compose -f compose.yaml -f compose.dev-mocks.yaml ps -a
+   docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d
+   docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml ps -a
    ```
-   Show the 10 healthy services (`postgres`, `kafka`, `minio`, `clamav`, `expense-service`, `media-service`, `admin-service`, `apisix`, `mock-group-service`, `dev-auth-issuer`) and completed `demo-seed` job. Start the frontend (`cd frontend; npm run dev`) and open `http://localhost:5173`.
+   Show the 10 healthy services (`postgres`, `kafka`, `minio`, `clamav`, `expense-service`, `media-service`, `admin-service`, `apisix`, `mock-group-service`, `dev-auth-issuer`) and completed `demo-seed` job. Start the frontend (`cd member2-frontend; npm run dev`) and open `http://localhost:5173`.
 
 ### Part 3 — Login, Group Auto-Discovery & Dashboard (Minutes 5:00–7:00)
 4. **Log In:** On `/login`, point out the **Demo Accounts & Group Access** card, select **`dev-user-alice`** with persona **`USER`**, and click **Sign In (Dev Token)** (`POST /api/v1/dev-auth/token`).

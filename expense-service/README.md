@@ -19,9 +19,9 @@ For cross-service integration requirements (Group Service, Identity Service, Apa
 | Kafka outbox publisher (`Spring Kafka`) | Implemented & locally verified; downstream consumers pending | Verified in `@EmbeddedKafka` (`KafkaOutboxPublishingIntegrationTest`) and live local Docker Compose (`apache/kafka:4.0.0`) publishing `circleup.expense.events.v1` and `circleup.settlement.events.v1`. Disabled by default (`OUTBOX_PUBLISHER_ENABLED=false`). External team broker & downstream consumers remain pending. |
 | Internal moderation gRPC server (`ExpenseModerationApi`) | Implemented & locally verified | Internal Netty gRPC server on port `9091` (`EXPENSE_GRPC_ENABLED=false` by default; `true` in local integration) enforcing RS256 JWT + `ROLE_ADMIN`/`ROLE_MODERATOR` RBAC and idempotent soft cancellation (`ExpenseModerationGrpcIntegrationTest` and live Docker Compose). |
 | Swagger/OpenAPI & Actuator health probes | Implemented & locally verified | Verified via `OpenApiAndActuatorIntegrationTest` and live Docker container (`/v3/api-docs`, `/swagger-ui.html`, `/actuator/health/liveness`, `/actuator/health/readiness`). |
-| Multi-stage Dockerfile & non-root runtime | Implemented & locally verified | Built `circleup/expense-service:local` (`appuser`) and verified live against PostgreSQL (`compose.yaml` & standalone container). |
+| Multi-stage Dockerfile & non-root runtime | Implemented & locally verified | Built `circleup/expense-service:local` (`appuser`) and verified live against PostgreSQL (`compose.member2.yaml` & standalone container). |
 | Local APISIX Gateway & dev mock integration | Implemented & locally verified | Routed through Apache APISIX (`http://localhost:9088`) using mounted RSA dev public key and `compose.dev-mocks.yaml` (`mock-group-service`). |
-| Real Group Service & Identity Service integration | Pending (fail-closed by default) | Production contracts fail closed until real external URLs/JWKS are configured (`GROUP_SERVICE_ENABLED=false` in base `compose.yaml`). See [INTEGRATION_READINESS.md](docs/INTEGRATION_READINESS.md). |
+| Real Group Service & Identity Service integration | Pending (fail-closed by default) | Production contracts fail closed until real external URLs/JWKS are configured (`GROUP_SERVICE_ENABLED=false` in base `compose.member2.yaml`). See [INTEGRATION_READINESS.md](docs/INTEGRATION_READINESS.md). |
 
 ---
 
@@ -149,7 +149,7 @@ export DB_PASSWORD="<your-postgres-password>"
 
 ### Image Name & Tag Convention
 - **Image Name:** `circleup/expense-service`
-- **Configurable Compose Tag (`compose.yaml`):** `circleup/expense-service:${EXPENSE_IMAGE_TAG:-${IMAGE_TAG:-local}}`
+- **Configurable Compose Tag (`compose.member2.yaml`):** `circleup/expense-service:${EXPENSE_IMAGE_TAG:-${IMAGE_TAG:-local}}`
 - **Default Tag:** `circleup/expense-service:local`
 
 **Build image (from `expense-service/`):**

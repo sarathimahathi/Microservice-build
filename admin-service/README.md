@@ -9,7 +9,7 @@ For full endpoint request/response schemas and integration details, see [API_SPE
 ## 1. Docker Image & Tag Convention
 
 - **Image Name:** `circleup/admin-service`
-- **Configurable Compose Tag (`../compose.yaml`):** `circleup/admin-service:${ADMIN_IMAGE_TAG:-${IMAGE_TAG:-local}}`
+- **Configurable Compose Tag (`../compose.member2.yaml`):** `circleup/admin-service:${ADMIN_IMAGE_TAG:-${IMAGE_TAG:-local}}`
 - **Default Tag:** `circleup/admin-service:local`
 - **Base / Runtime:** Multi-stage `eclipse-temurin:21-jdk-noble` -> `eclipse-temurin:21-jre-alpine`, running as non-root `appuser:appgroup` (`uid=100`).
 - **Build Context Exclusions:** Configured in [.dockerignore](.dockerignore) (excludes `.env`, `.env.*`, `.git`, `target`, IDE metadata, logs, and helper Markdown files).

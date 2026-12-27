@@ -1,7 +1,7 @@
 # CircleUp Development-Only Mock Group Service
 
 Temporary local testing substitute for external Group Service authorization.
-**Never use in production.** Base `compose.yaml` remains fail-closed by default.
+**Never use in production.** Base `compose.member2.yaml` remains fail-closed by default.
 
 ## Supported Endpoints
 
@@ -30,5 +30,5 @@ docker run --rm circleup-dev-mock-group-service python -m unittest discover -s t
 Start with base Compose + development override (preserves volumes and base configuration):
 
 ```sh
-docker compose -f compose.yaml -f compose.dev-mocks.yaml up -d --build mock-group-service expense-service media-service
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d --build mock-group-service expense-service media-service
 ```

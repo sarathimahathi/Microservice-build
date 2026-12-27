@@ -149,7 +149,7 @@ sequenceDiagram
 ```
 
 - **Zero Dual Command Execution:** When `ADMIN_GRPC_ENFORCEMENT_ENABLED=true`, Admin Service enforces moderation via internal gRPC (`expense-service:9091` / `media-service:9095`), persists outcomes in `moderation_enforcement_executions` (`V3`), and skips emitting `ADMIN_ENFORCEMENT_REQUESTED` commands to Kafka (emitting only informational `ADMIN_MODERATION_DECISION_RECORDED`). Expense cancellation (`HARD_DELETE_EXPENSE` is strictly rejected) still emits `EXPENSE_CANCELLED`, and Media removal still emits `MEDIA_DELETED`.
-- **Internal-Only gRPC Ports:** Ports `9091` and `9095` are bound exclusively inside `circleup-net` (`compose.yaml` does not expose them on localhost or APISIX). Both gRPC servers independently verify RS256 Bearer JWTs, require `ROLE_ADMIN` or `ROLE_MODERATOR`, validate `X-Caller-Service` and constant-time `X-Internal-Service-Token`, and enforce idempotent `operation_id` replay semantics.
+- **Internal-Only gRPC Ports:** Ports `9091` and `9095` are bound exclusively inside `circleup-net` (`compose.member2.yaml` does not expose them on localhost or APISIX). Both gRPC servers independently verify RS256 Bearer JWTs, require `ROLE_ADMIN` or `ROLE_MODERATOR`, validate `X-Caller-Service` and constant-time `X-Internal-Service-Token`, and enforce idempotent `operation_id` replay semantics.
 - **Event Service Moderation Contract:** Teammate-owned Event Service integration is abstracted behind [ExternalEventModerationPort.java](file:///C:/Project/CircleUp/Member2-Integration/admin-service/src/main/java/com/circleup/admin_service/grpc/ExternalEventModerationPort.java) and remains a documented pending interface.
 
 ---
@@ -167,7 +167,7 @@ sequenceDiagram
 
 ## 8. Independent Demo Environment vs. Production
 
-| Aspect | Independent Demo (`compose.dev-mocks.yaml`) | Production Contract (`compose.yaml` + `infra/apisix/apisix.yaml`) |
+| Aspect | Independent Demo (`compose.dev-mocks.yaml`) | Production Contract (`compose.member2.yaml` + `infra/apisix/apisix.yaml`) |
 | --- | --- | --- |
 | Identity Provider | Local `dev-auth-issuer` (`POST /api/v1/dev-auth/token`) using local RSA keypair; `4` fixed demo personas | External Identity Service (`JWT_ISSUER_URI` / `JWT_JWK_SET_URI` / public key) |
 | Group Service | Local `mock-group-service` (`2` fixture groups, member & rule validation) | External Group Service REST API + real memberships |

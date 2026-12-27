@@ -7,7 +7,7 @@ Spring Boot 4.2.1 (Java 21) microservice responsible for **presigned MinIO photo
 ## 1. Docker Image & Tag Convention
 
 - **Image Name:** `circleup/media-service`
-- **Configurable Compose Tag (`../compose.yaml`):** `circleup/media-service:${MEDIA_IMAGE_TAG:-${IMAGE_TAG:-local}}`
+- **Configurable Compose Tag (`../compose.member2.yaml`):** `circleup/media-service:${MEDIA_IMAGE_TAG:-${IMAGE_TAG:-local}}`
 - **Default Tag:** `circleup/media-service:local`
 - **Base / Runtime:** Multi-stage `eclipse-temurin:21-jdk-noble` -> `eclipse-temurin:21-jre-noble`, running as non-root `appuser:appgroup` (`uid=999`).
 - **Build Context Exclusions:** Configured in [.dockerignore](.dockerignore) (excludes `.env`, `.env.*`, `.git`, `target/`, IDE metadata, logs, and helper scripts).

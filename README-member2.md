@@ -26,13 +26,13 @@ From `C:\Project\CircleUp\Member2-Integration` in **Windows PowerShell**:
 
 ```powershell
 # 1. Start PostgreSQL, Kafka, MinIO, ClamAV, backend services, APISIX, dev mocks, and demo-seed
-docker compose -f compose.yaml -f compose.dev-mocks.yaml up -d
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d
 
 # 2. Verify all services are healthy
-docker compose -f compose.yaml -f compose.dev-mocks.yaml ps
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml ps
 
 # 3. Start the React frontend (in a separate terminal)
-cd frontend
+cd member2-frontend
 npm run dev
 ```
 

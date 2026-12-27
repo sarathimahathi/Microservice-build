@@ -28,7 +28,7 @@ export const API_CONFIG: ApiConfiguration = readApiConfiguration();
 export function buildGatewayUrl(path: string, baseUrl: string | null = API_CONFIG.baseUrl): string {
   if (!baseUrl) {
     throw new ApiClientError(
-      'VITE_API_BASE_URL is not configured. Set it to the APISIX gateway URL in frontend/.env.',
+      'VITE_API_BASE_URL is not configured. Set it to the APISIX gateway URL in member2-frontend/.env.',
       0,
       {
         kind: 'config',

@@ -1,7 +1,7 @@
 # CircleUp Development-Only JWT Token Issuer
 
 Temporary local RS256 token issuer for CircleUp development testing.
-**NOT FOR PRODUCTION USE.** Never mount `dev-jwt-private.pem` into backend services or frontend containers, and never enable this service in base `compose.yaml`.
+**NOT FOR PRODUCTION USE.** Never mount `dev-jwt-private.pem` into backend services or frontend containers, and never enable this service in base `compose.member2.yaml`.
 
 ## Endpoint
 

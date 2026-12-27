@@ -1,7 +1,7 @@
 # Development-only Compose override for temporary local mock dependencies.
-# Base compose.yaml remains fail-closed and unchanged.
+# Base compose.member2.yaml remains fail-closed and unchanged.
 # Usage:
-#   docker compose -f compose.yaml -f compose.dev-mocks.yaml up -d --build mock-group-service dev-auth-issuer expense-service media-service apisix
+#   docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d --build mock-group-service dev-auth-issuer expense-service media-service apisix
 
 services:
   mock-group-service:

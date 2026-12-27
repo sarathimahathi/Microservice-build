@@ -79,7 +79,7 @@ Expense (`RestGroupMembershipClient`) and Media (`RestClientGroupAuthorizationCl
 - In Admin Service, `AdminAuditLog` is annotated `@Immutable` (Hibernate ignores updates), repositories expose append/read operations without update/delete endpoints, and `GET /api/v1/admin/audit-logs` restricts read access strictly to `ROLE_ADMIN` (`ROLE_MODERATOR` receives `403`).
 
 ### 15. How does Docker Compose orchestrate the entire system cleanly?
-- [compose.yaml](file:///C:/Project/CircleUp/Member2-Integration/compose.yaml) defines healthchecks on PostgreSQL, Kafka, MinIO, ClamAV, Expense, Media, Admin, and APISIX, using `condition: service_healthy` dependency ordering so Spring Boot services start only after Postgres/Kafka/MinIO/ClamAV are ready, `kafka-init` guarantees all 4 topics exist, and persistent named volumes (`postgres_data`, `minio_data`, `clamav_db`) retain state across restarts.
+- [compose.member2.yaml](file:///C:/Project/CircleUp/Member2-Integration/compose.member2.yaml) defines healthchecks on PostgreSQL, Kafka, MinIO, ClamAV, Expense, Media, Admin, and APISIX, using `condition: service_healthy` dependency ordering so Spring Boot services start only after Postgres/Kafka/MinIO/ClamAV are ready, `kafka-init` guarantees all 4 topics exist, and persistent named volumes (`postgres_data`, `minio_data`, `clamav_db`) retain state across restarts.
 - [compose.dev-mocks.yaml](file:///C:/Project/CircleUp/Member2-Integration/compose.dev-mocks.yaml) layers `dev-auth-issuer`, `mock-group-service`, `demo-seed`, and dev APISIX routes cleanly on top without altering production files.
 
 ### 16. How does the independent demo environment differ from production integration?

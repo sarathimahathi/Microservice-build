@@ -18,7 +18,7 @@ This guide enables another developer or reviewer to start, verify, reset, and tr
 
 ```text
 Member2-Integration/
-├── compose.yaml                # Base infra (postgres, kafka, kafka-init, minio, clamav) + 3 backend services + apisix
+├── compose.member2.yaml        # Base infra (postgres, kafka, kafka-init, minio, clamav) + 3 backend services + apisix
 ├── compose.dev-mocks.yaml      # Dev-only overlay: dev-auth-issuer, mock-group-service, demo-seed, dev APISIX routes
 ├── .env.example                # Root environment variable template
 ├── admin-service/              # Admin/Moderation Spring Boot microservice (:8083)
@@ -30,7 +30,7 @@ Member2-Integration/
 │   ├── dev-auth-issuer/        # Temporary RS256 token issuer for 4 demo accounts
 │   └── mock-group-service/     # Temporary Group directory & membership/rule validator
 ├── docs/                       # Phase 7 architecture, API, testing, demo script, and Viva documentation
-├── frontend/                   # React 19 + TypeScript + Vite SPA (:5173)
+├── member2-frontend/           # React 19 + TypeScript + Vite SPA (:5173)
 └── infra/
     ├── apisix/                 # Base production APISIX standalone config
     ├── keys/                   # Local RSA-2048 keypair (private key git-ignored)
@@ -46,7 +46,7 @@ Copy the environment templates if `.env` files do not already exist locally (nev
 ```powershell
 Set-Location 'C:\Project\CircleUp\Member2-Integration'
 if (-not (Test-Path '.env')) { Copy-Item '.env.example' '.env' }
-if (-not (Test-Path 'frontend\.env')) { Copy-Item 'frontend\.env.example' 'frontend\.env' }
+if (-not (Test-Path 'member2-frontend\.env')) { Copy-Item 'member2-frontend\.env.example' 'member2-frontend\.env' }
 ```
 
 ### Required Root `.env` Variables (Descriptions Only)
@@ -61,7 +61,7 @@ if (-not (Test-Path 'frontend\.env')) { Copy-Item 'frontend\.env.example' 'front
 | Internal gRPC | `EXPENSE_GRPC_ENABLED`, `EXPENSE_GRPC_PORT`, `MEDIA_GRPC_ENABLED`, `MEDIA_GRPC_PORT`, `ADMIN_GRPC_ENFORCEMENT_ENABLED`, `GRPC_INTERNAL_SHARED_SECRET` | Internal Docker-network gRPC moderation (`:9091` / `:9095`, never exposed via APISIX) and shared service secret. |
 | APISIX & Group Client | `APISIX_GATEWAY_PORT`, `GROUP_SERVICE_ENABLED`, `GROUP_SERVICE_AUTHZ_ENABLED`, `GROUP_SERVICE_AUTHZ_CONTRACT_VERIFIED` | Gateway host port (`9088`) and base fail-closed flags (overridden to `true` by `compose.dev-mocks.yaml`). |
 
-> **Frontend (`frontend/.env`):** Requires only `VITE_API_BASE_URL=http://localhost:9088`. No secrets or tokens live in frontend configuration.
+> **Frontend (`member2-frontend/.env`):** Requires only `VITE_API_BASE_URL=http://localhost:9088`. No secrets or tokens live in frontend configuration.
 
 ---
 
@@ -84,14 +84,14 @@ openssl rsa -pubout -in 'infra\keys\dev-jwt-private.pem' -out 'infra\keys\dev-jw
 ### Step 1: Validate Compose and Start Containers
 ```powershell
 Set-Location 'C:\Project\CircleUp\Member2-Integration'
-docker compose -f compose.yaml -f compose.dev-mocks.yaml config -q
-docker compose -f compose.yaml -f compose.dev-mocks.yaml up -d
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml config -q
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d
 ```
 
 Wait ~45–75 seconds (first ClamAV signature startup can take up to 2–3 minutes if its volume is cold) and verify health:
 
 ```powershell
-docker compose -f compose.yaml -f compose.dev-mocks.yaml ps -a
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml ps -a
 ```
 
 Expected status:
@@ -108,7 +108,7 @@ Invoke-RestMethod http://localhost:8083/actuator/health/readiness
 
 ### Step 3: Install & Start Frontend
 ```powershell
-Set-Location 'C:\Project\CircleUp\Member2-Integration\frontend'
+Set-Location 'C:\Project\CircleUp\Member2-Integration\member2-frontend'
 npm install   # first run only
 npm run dev
 ```
@@ -122,14 +122,14 @@ Re-run idempotent seeding anytime without duplicating rows or disturbing user-cr
 
 ```powershell
 Set-Location 'C:\Project\CircleUp\Member2-Integration'
-docker compose -f compose.yaml -f compose.dev-mocks.yaml run --rm demo-seed
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml run --rm demo-seed
 ```
 
 Reset **only** the fixed `d4000000-0000-4000-8000-*` seeded rows and demo MinIO objects, then re-seed cleanly:
 
 ```powershell
-docker compose -f compose.yaml -f compose.dev-mocks.yaml run --rm demo-seed --reset
-docker compose -f compose.yaml -f compose.dev-mocks.yaml run --rm demo-seed
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml run --rm demo-seed --reset
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml run --rm demo-seed
 ```
 
 ---
@@ -140,7 +140,7 @@ To stop containers while keeping `postgres_data`, `minio_data`, and `clamav_db` 
 
 ```powershell
 Set-Location 'C:\Project\CircleUp\Member2-Integration'
-docker compose -f compose.yaml -f compose.dev-mocks.yaml stop
+docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml stop
 ```
 
 > **Warning:** Never run `docker compose down -v` unless you intend to wipe all databases, MinIO uploads, and ClamAV virus definitions.
@@ -152,7 +152,7 @@ docker compose -f compose.yaml -f compose.dev-mocks.yaml stop
 | Symptom | Cause | Resolution |
 | --- | --- | --- |
 | `clamav` unhealthy during initial boot | Fresh signature download (`clamav_db`) takes 1–3 minutes (`start_period: 180s`). | Wait and monitor `docker compose logs -f clamav`; Media Service will wait for ClamAV healthy state automatically. |
-| `up -d --wait` exits with code `1` after `kafka-init exited (0)` | Docker Compose `--wait` expects all listed containers to remain running; one-shot `kafka-init` & `demo-seed` exit `0`. | Run `docker compose -f compose.yaml -f compose.dev-mocks.yaml up -d` (without `--wait`) and check `ps -a`. |
+| `up -d --wait` exits with code `1` after `kafka-init exited (0)` | Docker Compose `--wait` expects all listed containers to remain running; one-shot `kafka-init` & `demo-seed` exit `0`. | Run `docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d` (without `--wait`) and check `ps -a`. |
 | Backend Maven `.\mvnw.cmd test` fails with password / MinIO errors | Spring Boot integration tests do not read `.env` automatically and target localhost default ports (`5432`, `9000`). | Export isolated test env vars (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, etc.) as documented in [SERVICES.md](SERVICES.md) so live demo data on `5433` is untouched. |
 | `401 Unauthorized` after reloading browser tab | Dev JWTs live strictly in React memory (`AuthContext`); browser refresh clears the token and redirects to `/login`. | Click **Sign In (Dev Token)** again to resume. |
-| `503 Service Unavailable` on Expense or Media routes | Base `compose.yaml` started without `-f compose.dev-mocks.yaml` (Group checks fail closed). | Start with `docker compose -f compose.yaml -f compose.dev-mocks.yaml up -d`. |
+| `503 Service Unavailable` on Expense or Media routes | Base `compose.member2.yaml` started without `-f compose.dev-mocks.yaml` (Group checks fail closed). | Start with `docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d`. |

@@ -22,7 +22,7 @@ All three owned backend microservices and the React frontend are functionally co
 
 **`READY WITH LIMITATIONS`**
 
-- **Academic Demonstration:** Ready now using `compose.yaml` + `compose.dev-mocks.yaml` without blocking functional defects.
+- **Academic Demonstration:** Ready now using `compose.member2.yaml` + `compose.dev-mocks.yaml` without blocking functional defects.
 - **Team Integration:** Ready for teammate Identity, Group, and Notification wiring via documented REST/JWT/Kafka contracts.
 - **Production Deployment / Automation:** Not ready (`CI does not exist`, `CD does not exist`, external TLS/ingress, APISIX gateway rate limiting, and non-mock IdP/Group integration required).
 
@@ -159,11 +159,11 @@ Direct code inspection and read-only live database inspection confirm strict sch
 
 ## 12. Infrastructure & Docker Audit
 
-- `docker compose -f compose.yaml -f compose.dev-mocks.yaml config -q` passed (`0`).
+- `docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml config -q` passed (`0`).
 - **Containers:** All `10` long-running containers (`postgres`, `kafka`, `minio`, `clamav`, `mock-group-service`, `dev-auth-issuer`, `expense-service`, `media-service`, `admin-service`, `apisix`) running and `healthy`; `kafka-init` & `demo-seed` exited `0`.
 - **Dockerfiles:** All 3 Spring Boot services use multi-stage Eclipse Temurin 21 builds and run as non-root `appuser`. Python dev-mock Dockerfiles omit a non-root `USER` (low dev-only concern).
 - **Networking & Persistence:** Single bridge network `circleup-net`; loopback host port bindings (`127.0.0.1:5433`, `:8081â€“8083`, `:9000â€“9001`, `:9088`, `:9094`, `:3310`); 4 persistent named volumes (`postgres_data`, `kafka_data`, `minio_data`, `clamav_db`).
-- **Production Infrastructure Gaps:** `compose.yaml` defines no container `deploy.resources.limits` (CPU/RAM bounds), and local HTTP lacks TLS termination.
+- **Production Infrastructure Gaps:** `compose.member2.yaml` defines no container `deploy.resources.limits` (CPU/RAM bounds), and local HTTP lacks TLS termination.
 
 ---
 
@@ -176,10 +176,10 @@ Direct code inspection and read-only live database inspection confirm strict sch
 
 ## 14. Documentation Audit
 
-Reviewed all 8 Markdown files created in Phase 7 (`README.md` + `docs/*.md`):
+Reviewed all 8 Markdown files created in Phase 7 (`README-member2.md` + `docs/*.md`):
 - **Generally Accurate:** Startup workflow, ports, database ownership, API routes, test counts, and Viva Q&As accurately reflect the codebase.
 - **Verified Discrepancies (`LOW` / `INFO`):**
-  1. `docs/SETUP_GUIDE.md` table lists `POSTGRES_PORT` and `KAFKA_PORT`, whereas `.env.example` and `compose.yaml` use `POSTGRES_HOST_PORT` and `KAFKA_HOST_PORT`.
+  1. `docs/SETUP_GUIDE.md` table lists `POSTGRES_PORT` and `KAFKA_PORT`, whereas `.env.example` and `compose.member2.yaml` use `POSTGRES_HOST_PORT` and `KAFKA_HOST_PORT`.
   2. `docs/ARCHITECTURE.md` external Kafka diagram arrow mentions `MEDIA_UPLOAD_COMPLETED` alongside `MEDIA_READY`/`MEDIA_REJECTED`/`MEDIA_DELETED`, whereas `OutboxPublishStateService.java` publishes only the latter three externally.
   3. `docs/API_REFERENCE.md` describes `DELETE /api/v1/media/{mediaId}` as `"Uploader / Authorized Member JWT"`, whereas `MediaManagementStateService.java` restricts deletion strictly to the original uploader (admins remove content via moderation enforcement).
 
@@ -192,8 +192,8 @@ Reviewed all 8 Markdown files created in Phase 7 (`README.md` + `docs/*.md`):
 | **Admin Service Maven** (`.\mvnw.cmd test`) | Testcontainers Postgres 16 + `@EmbeddedKafka` | 63 | **63** | 0 / 0 / 0 | Freshly executed cleanly |
 | **Dev Auth Issuer** (`python -m unittest`) | `circleup-local-dev-auth-issuer:latest` | 4 | **4** | 0 / 0 / 0 | Freshly executed cleanly |
 | **Mock Group Service** (`python -m unittest`) | `circleup-local-mock-group-service:latest` | 11 | **11** | 0 / 0 / 0 | Freshly executed cleanly |
-| **Frontend Typecheck + Vitest + Vite Build** | Node / `frontend/` | 50 | **50** | 0 / 0 / 0 | `0` TS errors; built `86` modules (`511ms`) |
-| **Compose Config & Runtime Health** | `compose.yaml` + `compose.dev-mocks.yaml` | 12 containers | **12/12** | 0 | 10 `healthy`, 2 init `Exited (0)` |
+| **Frontend Typecheck + Vitest + Vite Build** | Node / `member2-frontend/` | 50 | **50** | 0 / 0 / 0 | `0` TS errors; built `86` modules (`511ms`) |
+| **Compose Config & Runtime Health** | `compose.member2.yaml` + `compose.dev-mocks.yaml` | 12 containers | **12/12** | 0 | 10 `healthy`, 2 init `Exited (0)` |
 | **Live Postgres, Kafka Lag & MinIO Read Audit** | `postgres`, `kafka`, `minio` | All 3 DBs + Kafka + MinIO | **Pass** | 0 | Lag `0`, `8` MinIO objects, `6756` used bytes |
 
 ---
@@ -223,7 +223,7 @@ Reviewed all 8 Markdown files created in Phase 7 (`README.md` + `docs/*.md`):
 | ID | Severity | Component | Finding | Impact | Recommended Action |
 | --- | --- | --- | --- | --- | --- |
 | FIN-03 | HIGH | `compose.dev-mocks.yaml`, `dev-mocks/*`, `infra/keys/dev-jwt-private.pem` | Local Identity & Group services are dev mocks; real teammate Identity (`JWT_JWK_SET_URI` / `JWT_ISSUER_URI`), Group Service, and downstream Notification consumers are **NOT VERIFIED**. | System cannot go to production with static dev mocks. | Wire real teammate Identity/Group/Kafka URLs via `.env` and exclude `compose.dev-mocks.yaml`. |
-| FIN-04 | MEDIUM | `infra/apisix/apisix.yaml`, `compose.yaml` | No TLS termination, no APISIX rate limiting (`limit-req`/`limit-count`), and no Docker container CPU/memory limits. | Unbounded resource usage and lack of edge throttling/HTTPS in production. | Terminate TLS at ingress/reverse proxy, enable APISIX rate-limiting plugins, and add container resource limits in production Compose/manifests. |
+| FIN-04 | MEDIUM | `infra/apisix/apisix.yaml`, `compose.member2.yaml` | No TLS termination, no APISIX rate limiting (`limit-req`/`limit-count`), and no Docker container CPU/memory limits. | Unbounded resource usage and lack of edge throttling/HTTPS in production. | Terminate TLS at ingress/reverse proxy, enable APISIX rate-limiting plugins, and add container resource limits in production Compose/manifests. |
 | FIN-05 | MEDIUM | `expense-service` (`Expense.java`, `ExpenseService.java`) | No optimistic `@Version` or pessimistic row lock (`findByIdForUpdate`) on `expenses` during concurrent `cancelExpense` / `createAdjustment`. | Rare concurrent adjustment + cancellation race could persist inconsistent state under simultaneous requests. | Add `@Version` or `SELECT ... FOR UPDATE` on `expenses` during `createAdjustment` and `cancelExpense`. |
 | FIN-06 | LOW | `expense-service` (`SecurityConfig.java`), `media-service` (`SecurityConfig.java`) | Expense does not map custom `"roles"` claim to `ROLE_*` (blocking `ADMIN` from `/actuator/info`), and Expense/Media allow any authenticated `USER` on `/v3/api-docs`. | Minor RBAC inconsistency across internal actuator/OpenAPI endpoints. | Add role converter to Expense `SecurityConfig` and restrict `/v3/api-docs` consistently to `ADMIN|MODERATOR` if desired. |
 | FIN-07 | LOW | `dev-mocks/*/Dockerfile` | Dev mock Python containers run as `root` instead of a non-root user. | Non-prod containers only; low risk. | Add non-root user if keeping mock images in shared dev registries. |
@@ -231,8 +231,8 @@ Reviewed all 8 Markdown files created in Phase 7 (`README.md` + `docs/*.md`):
 ### D. OPTIONAL ENHANCEMENTS
 | ID | Severity | Component | Finding | Impact | Recommended Action |
 | --- | --- | --- | --- | --- | --- |
-| FIN-08 | LOW | `expense-service` (`ExpenseResponse.java`) & `frontend` (`ExpenseDetailPage.tsx`) | Base `splitType` and participant shares are persisted in DB but omitted from `ExpenseResponse`, and `UploadMediaPanel.tsx` uploads one file per submission. | Detail page cannot show base per-user split table; users upload photos sequentially. | Optionally extend `ExpenseResponse` with base shares and support sequential multi-file queue in `UploadMediaPanel`. |
-| FIN-09 | INFORMATIONAL | `frontend` (`MediaPage.tsx`, `AlbumDetailPage.tsx`) | Gallery cards lack uploader-only delete badge hints; albums lack custom cover-photo selector UI. | Minor polish only; backend enforces rules accurately. | Add optional UI affordances if time permits post-demo. |
+| FIN-08 | LOW | `expense-service` (`ExpenseResponse.java`) & `member2-frontend` (`ExpenseDetailPage.tsx`) | Base `splitType` and participant shares are persisted in DB but omitted from `ExpenseResponse`, and `UploadMediaPanel.tsx` uploads one file per submission. | Detail page cannot show base per-user split table; users upload photos sequentially. | Optionally extend `ExpenseResponse` with base shares and support sequential multi-file queue in `UploadMediaPanel`. |
+| FIN-09 | INFORMATIONAL | `member2-frontend` (`MediaPage.tsx`, `AlbumDetailPage.tsx`) | Gallery cards lack uploader-only delete badge hints; albums lack custom cover-photo selector UI. | Minor polish only; backend enforces rules accurately. | Add optional UI affordances if time permits post-demo. |
 
 ---
 

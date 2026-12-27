@@ -8,7 +8,7 @@ This summary cleanly distinguishes **automated unit/integration suites** from **
 
 | Component | Command | Result | Scope & Environment | Last Verified Phase |
 | --- | --- | --- | --- | --- |
-| **Frontend** (`frontend/`) | `npm run typecheck && npm test` | **63/63 passed** (`13` test files; `0` TS errors) | Validation, idempotency guard, presigned MinIO upload builder, auth session & role guards, timeline merge, album & reliability workflows | **Final Audit Verification** |
+| **Frontend** (`member2-frontend/`) | `npm run typecheck && npm test` | **63/63 passed** (`13` test files; `0` TS errors) | Validation, idempotency guard, presigned MinIO upload builder, auth session & role guards, timeline merge, album & reliability workflows | **Final Audit Verification** |
 | **Expense Service** (`expense-service/`) | `.\mvnw.cmd test` | **123/123 passed** (`0` failures/errors/skipped) | Unit + MockMvc + PostgreSQL 16 Flyway `V1`–`V6` + `@EmbeddedKafka` + idempotency, rollback & in-process gRPC `ExpenseModerationApi` suite | **gRPC Architecture Integration** (isolated `postgres:16-alpine`) |
 | **Media Service** (`media-service/`) | `.\mvnw.cmd test` | **259/259 passed** (`0` failures/errors/skipped) | Unit + MockMvc + PostgreSQL 16 Flyway `V1`–`V3` + isolated MinIO + ClamAV/thumbnail/moderation idempotency, cleanup-failure telemetry & gRPC reflection/moderation suite | **Final Three Audit Fixes** (isolated Postgres & MinIO) |
 | **Admin Service** (`admin-service/`) | `.\mvnw.cmd test` | **68/68 passed** (`0` failures/errors/skipped) | Unit + MockMvc + Testcontainers PostgreSQL 16 Flyway `V1`–`V3` + `@EmbeddedKafka` + self-moderation/concurrency + gRPC retry/failure/enforcement tests | **Final Post-Implementation Audit** |
@@ -21,7 +21,7 @@ This summary cleanly distinguishes **automated unit/integration suites** from **
 
 ## 2. Live Infrastructure, Security & Failure Verification (API / Docker)
 
-Executed live against the containerized Compose stack (`compose.yaml` + `compose.dev-mocks.yaml`) in **Phases 4–6**:
+Executed live against the containerized Compose stack (`compose.member2.yaml` + `compose.dev-mocks.yaml`) in **Phases 4–6**:
 
 - **Compose Restart Recovery (Phase 6):** `docker compose stop` -> `up -d` (preserving volumes) brought all 10 long-running containers (`postgres`, `kafka`, `minio`, `clamav`, `mock-group-service`, `dev-auth-issuer`, `expense-service`, `media-service`, `admin-service`, `apisix`) to `healthy`, re-ran `kafka-init` & `demo-seed` (`Exited (0)`), and kept `expense_db`, `media_db`, `admin_db`, and MinIO counts identical.
 - **Seed Idempotency & Safe Reset (Phases 4–5):** Repeated runs of `demo-seed` produced `0` duplicate records; `demo-seed --reset` removed only deterministic `d4000000-*` test fixtures while leaving unrelated rows intact.
