@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package circleup.expense.moderation.v1;
+
+option java_multiple_files = true;
+option java_package = "com.circleup.expense.moderation.v1";
+option java_outer_classname = "ExpenseModerationV1Proto";
+
+service ExpenseModerationApi {
+  rpc GetExpenseModerationView(GetExpenseModerationViewRequest) returns (GetExpenseModerationViewResponse);
+  rpc ApplyExpenseModerationAction(ApplyExpenseModerationActionRequest) returns (ApplyExpenseModerationActionResponse);
+}
+
+message GetExpenseModerationViewRequest {
+  string expense_id = 1;
+}
+
+message ExpenseModerationParticipant {
+  string user_id = 1;
+  string role = 2;
+  int64 share_minor = 3;
+  string split_type = 4;
+}
+
+message GetExpenseModerationViewResponse {
+  string expense_id = 1;
+  string group_id = 2;
+  string payer_user_id = 3;
+  string created_by = 4;
+  string description = 5;
+  int64 amount_minor = 6;
+  int64 effective_amount_minor = 7;
+  string currency = 8;
+  string status = 9;
+  string created_at = 10;
+  int32 adjustment_count = 11;
+  repeated ExpenseModerationParticipant participants = 12;
+}
+
+enum ExpenseModerationActionType {
+  EXPENSE_MODERATION_ACTION_TYPE_UNSPECIFIED = 0;
+  CANCEL_EXPENSE = 1;
+  HARD_DELETE_EXPENSE = 2;
+}
+
+enum ExpenseModerationOutcome {
+  EXPENSE_MODERATION_OUTCOME_UNSPECIFIED = 0;
+  CANCELLED = 1;
+  ALREADY_CANCELLED = 2;
+}
+
+message ApplyExpenseModerationActionRequest {
+  string operation_id = 1;
+  string report_id = 2;
+  string expense_id = 3;
+  ExpenseModerationActionType action_type = 4;
+  string reason = 5;
+}
+
+message ApplyExpenseModerationActionResponse {
+  string operation_id = 1;
+  string expense_id = 2;
+  string group_id = 3;
+  string previous_status = 4;
+  string current_status = 5;
+  ExpenseModerationOutcome outcome = 6;
+  bool idempotent_replay = 7;
+  string processed_at = 8;
+  string outbox_event_type = 9;
+}
