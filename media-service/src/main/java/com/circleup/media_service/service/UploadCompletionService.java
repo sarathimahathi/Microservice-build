@@ -24,6 +24,7 @@ import com.circleup.media_service.repository.StorageUsageRepository;
 import com.circleup.media_service.repository.UploadSessionRepository;
 import com.circleup.media_service.security.ActorIdentityValidator;
 import com.circleup.media_service.security.GroupAuthorizationClient;
+import com.circleup.media_service.security.GroupAuthorizationContract.GroupMediaLimits;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -135,6 +136,9 @@ public class UploadCompletionService {
             throw new AuthorizationServiceException("Group authorization integration is not yet configured");
         }
         groupAuthorizationClient.verifyUploadPermission(asset.getGroupId(), normalizedActorId);
+        GroupMediaLimits limits = groupAuthorizationClient.getResolvedMediaLimits(asset.getGroupId());
+        Long groupMaxImageBytes = limits != null ? limits.maxImageBytes() : null;
+        Long groupMaxStorageBytes = limits != null ? limits.maxStorageBytes() : null;
 
         if (asset.getStatus() == MediaStatus.UPLOADED && session.getStatus() == UploadSessionStatus.COMPLETED) {
             return toResponse(asset, session);
@@ -160,13 +164,30 @@ public class UploadCompletionService {
 
         MinioStorageService.StoredObjectMetadata stored = minioStorageService.statObject(session.getObjectKey());
         SupportedImageFormat verifiedFormat = verifyStoredObjectMetadata(stored, session);
+        if (groupMaxImageBytes != null
+                && stored.sizeBytes() > Math.min(ImageValidationService.MAX_FILE_SIZE_BYTES, groupMaxImageBytes)) {
+            throw new InvalidImageException(
+                    ErrorCode.FILE_TOO_LARGE,
+                    "Uploaded image exceeds group image size limit"
+            );
+        }
 
-        storageQuotaService.reconcileCompletedUpload(
-                asset.getGroupId(),
-                session.getReservedBytes(),
-                stored.sizeBytes(),
-                now
-        );
+        if (groupMaxStorageBytes != null) {
+            storageQuotaService.reconcileCompletedUpload(
+                    asset.getGroupId(),
+                    session.getReservedBytes(),
+                    stored.sizeBytes(),
+                    groupMaxStorageBytes,
+                    now
+            );
+        } else {
+            storageQuotaService.reconcileCompletedUpload(
+                    asset.getGroupId(),
+                    session.getReservedBytes(),
+                    stored.sizeBytes(),
+                    now
+            );
+        }
 
         asset.setSizeBytes(stored.sizeBytes());
         asset.setContentType(verifiedFormat.getMimeType());

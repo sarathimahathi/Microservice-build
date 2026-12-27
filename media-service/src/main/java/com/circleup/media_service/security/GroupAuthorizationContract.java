@@ -5,9 +5,6 @@ import org.springframework.web.client.RestClient;
 /**
  * Contract bridge isolating the external Group Service HTTP endpoint path, HTTP method,
  * authentication headers, and request/response DTO schema from {@link RestClientGroupAuthorizationClient}.
- *
- * <p>No production implementation exists in this repository until the external Group Service API
- * contract is supplied and confirmed.
  */
 @FunctionalInterface
 public interface GroupAuthorizationContract {
@@ -23,10 +20,18 @@ public interface GroupAuthorizationContract {
             GroupPermissionAction action
     );
 
+    record GroupMediaLimits(Long maxImageBytes, Long maxStorageBytes) {
+        public static final GroupMediaLimits UNSPECIFIED = new GroupMediaLimits(null, null);
+    }
+
     sealed interface AuthorizationDecision permits Allowed, Denied, Unavailable {
 
         static AuthorizationDecision allow() {
             return Allowed.INSTANCE;
+        }
+
+        static AuthorizationDecision allow(GroupMediaLimits limits) {
+            return limits == null ? Allowed.INSTANCE : new Allowed(limits);
         }
 
         static AuthorizationDecision deny(String reason) {
@@ -39,9 +44,15 @@ public interface GroupAuthorizationContract {
     }
 
     final class Allowed implements AuthorizationDecision {
-        private static final Allowed INSTANCE = new Allowed();
+        private static final Allowed INSTANCE = new Allowed(GroupMediaLimits.UNSPECIFIED);
+        private final GroupMediaLimits limits;
 
-        private Allowed() {
+        private Allowed(GroupMediaLimits limits) {
+            this.limits = limits == null ? GroupMediaLimits.UNSPECIFIED : limits;
+        }
+
+        public GroupMediaLimits limits() {
+            return limits;
         }
     }
 

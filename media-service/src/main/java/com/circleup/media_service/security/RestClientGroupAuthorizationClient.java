@@ -7,7 +7,10 @@ import com.circleup.media_service.exception.GroupPreconditionRequiredException;
 import com.circleup.media_service.security.GroupAuthorizationContract.Allowed;
 import com.circleup.media_service.security.GroupAuthorizationContract.AuthorizationDecision;
 import com.circleup.media_service.security.GroupAuthorizationContract.Denied;
+import com.circleup.media_service.security.GroupAuthorizationContract.GroupMediaLimits;
 import com.circleup.media_service.security.GroupAuthorizationContract.Unavailable;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +36,8 @@ public class RestClientGroupAuthorizationClient implements GroupAuthorizationCli
 
     private final RestClient restClient;
     private final GroupAuthorizationContract contract;
+    private final ThreadLocal<Map<String, GroupMediaLimits>> resolvedLimits =
+            ThreadLocal.withInitial(HashMap::new);
 
     public RestClientGroupAuthorizationClient(
             RestClient restClient,
@@ -40,6 +45,15 @@ public class RestClientGroupAuthorizationClient implements GroupAuthorizationCli
     ) {
         this.restClient = Objects.requireNonNull(restClient, "restClient must not be null");
         this.contract = Objects.requireNonNull(contract, "contract must not be null");
+    }
+
+    @Override
+    public GroupMediaLimits getResolvedMediaLimits(String groupId) {
+        if (groupId == null || groupId.isBlank()) {
+            return GroupMediaLimits.UNSPECIFIED;
+        }
+        GroupMediaLimits limits = resolvedLimits.get().get(groupId.trim());
+        return limits != null ? limits : GroupMediaLimits.UNSPECIFIED;
     }
 
     @Override
@@ -60,6 +74,7 @@ public class RestClientGroupAuthorizationClient implements GroupAuthorizationCli
     private void verifyPermission(String groupId, String actorUserId, GroupPermissionAction action) {
         String normalizedActorId = ActorIdentityValidator.validateAndNormalize(actorUserId);
         String normalizedGroupId = validateGroupId(groupId);
+        resolvedLimits.get().remove(normalizedGroupId);
 
         AuthorizationDecision decision;
         try {
@@ -92,8 +107,8 @@ public class RestClientGroupAuthorizationClient implements GroupAuthorizationCli
         }
 
         switch (decision) {
-            case Allowed ignored -> {
-                // Authorized
+            case Allowed allowed -> {
+                resolvedLimits.get().put(normalizedGroupId, allowed.limits());
             }
             case Denied denied -> {
                 String reason = (denied.reason() != null && !denied.reason().isBlank())

@@ -81,6 +81,11 @@ class MediaJwtRoleConversionAndActuatorIntegrationTest {
         AbstractAuthenticationToken adminAuth = defaultConverter.convert(jwtWithClaims(Map.of("roles", List.of("ADMIN"))));
         assertThat(authorities(adminAuth)).containsExactly("ROLE_ADMIN");
 
+        AbstractAuthenticationToken circleAdminAuth = defaultConverter.convert(
+                jwtWithClaims(Map.of("roles", List.of("circle-member", "circle-admin"))));
+        assertThat(authorities(circleAdminAuth))
+                .contains("ROLE_circle-member", "ROLE_circle-admin", "ROLE_ADMIN");
+
         AbstractAuthenticationToken alreadyPrefixed = defaultConverter.convert(
                 jwtWithClaims(Map.of("roles", List.of("ROLE_USER", "role_MODERATOR"))));
         assertThat(authorities(alreadyPrefixed))

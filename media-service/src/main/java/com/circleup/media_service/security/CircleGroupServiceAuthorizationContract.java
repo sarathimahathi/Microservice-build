@@ -1,6 +1,7 @@
 package com.circleup.media_service.security;
 
 import com.circleup.media_service.exception.GroupPreconditionRequiredException;
+import com.circleup.media_service.security.GroupAuthorizationContract.GroupMediaLimits;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -162,7 +163,36 @@ public class CircleGroupServiceAuthorizationContract implements GroupAuthorizati
             );
         }
 
-        return AuthorizationDecision.allow();
+        Long maxImageBytes = null;
+        if (group.rules().imageMb() != null) {
+            if (group.rules().imageMb() <= 0) {
+                if (action == GroupPermissionAction.UPLOAD) {
+                    return AuthorizationDecision.deny("Image uploads are disabled by group image size limit");
+                }
+                maxImageBytes = 0L;
+            } else {
+                maxImageBytes = toBytesSafe(group.rules().imageMb());
+            }
+        }
+
+        Long maxStorageBytes = null;
+        if (group.rules().storageMb() != null) {
+            if (group.rules().storageMb() <= 0) {
+                maxStorageBytes = 0L;
+            } else {
+                maxStorageBytes = toBytesSafe(group.rules().storageMb());
+            }
+        }
+
+        return AuthorizationDecision.allow(new GroupMediaLimits(maxImageBytes, maxStorageBytes));
+    }
+
+    private static long toBytesSafe(int megabytes) {
+        try {
+            return Math.multiplyExact(megabytes, 1024L * 1024L);
+        } catch (ArithmeticException ex) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private UUID parseGroupUuid(String groupId) {

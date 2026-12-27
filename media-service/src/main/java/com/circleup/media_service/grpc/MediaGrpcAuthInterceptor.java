@@ -172,10 +172,12 @@ public class MediaGrpcAuthInterceptor implements ServerInterceptor {
         Set<String> normalized = new LinkedHashSet<>();
         for (String raw : rawValues) {
             String upper = raw.toUpperCase(Locale.ROOT);
-            if (!rolePrefix.isEmpty() && !upper.startsWith(rolePrefix.toUpperCase(Locale.ROOT))) {
-                normalized.add(rolePrefix + upper);
-            } else {
-                normalized.add(upper);
+            String formatted = (!rolePrefix.isEmpty() && !upper.startsWith(rolePrefix.toUpperCase(Locale.ROOT)))
+                    ? rolePrefix + upper
+                    : upper;
+            normalized.add(formatted);
+            if ("CIRCLE-ADMIN".equals(upper) || "ROLE_CIRCLE-ADMIN".equals(formatted)) {
+                normalized.add("ROLE_ADMIN");
             }
         }
         return normalized;

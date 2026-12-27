@@ -7,6 +7,7 @@ import com.circleup.media_service.exception.StorageQuotaExceededException;
 import com.circleup.media_service.repository.StorageUsageRepository;
 import com.circleup.media_service.security.ActorIdentityValidator;
 import com.circleup.media_service.security.GroupAuthorizationClient;
+import com.circleup.media_service.security.GroupAuthorizationContract.GroupMediaLimits;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -56,19 +57,24 @@ public class StorageQuotaService {
             throw new AuthorizationServiceException("Group authorization integration is not yet configured");
         }
         groupAuthorizationClient.verifyReadPermission(normalizedGroupId, normalizedActorId);
+        GroupMediaLimits limits = groupAuthorizationClient.getResolvedMediaLimits(normalizedGroupId);
+        Long overrideLimit = limits != null ? limits.maxStorageBytes() : null;
 
         return storageUsageRepository.findByGroupId(normalizedGroupId)
-                .map(usage -> toResponse(normalizedGroupId, usage))
-                .orElseGet(() -> new StorageUsageResponse(
-                        normalizedGroupId,
-                        StorageUsage.DEFAULT_QUOTA_LIMIT_BYTES,
-                        0L,
-                        0L,
-                        StorageUsage.DEFAULT_QUOTA_LIMIT_BYTES,
-                        0.0,
-                        0,
-                        null
-                ));
+                .map(usage -> toResponse(normalizedGroupId, usage, overrideLimit))
+                .orElseGet(() -> {
+                    long effectiveLimit = overrideLimit != null ? Math.max(0L, overrideLimit) : StorageUsage.DEFAULT_QUOTA_LIMIT_BYTES;
+                    return new StorageUsageResponse(
+                            normalizedGroupId,
+                            effectiveLimit,
+                            0L,
+                            0L,
+                            effectiveLimit,
+                            0.0,
+                            0,
+                            null
+                    );
+                });
     }
 
     /**
@@ -77,6 +83,11 @@ public class StorageQuotaService {
      */
     @Transactional
     public void reserveQuota(String groupId, long requestedBytes, Instant now) {
+        reserveQuota(groupId, requestedBytes, null, now);
+    }
+
+    @Transactional
+    public void reserveQuota(String groupId, long requestedBytes, Long maxStorageBytesOverride, Instant now) {
         String normalizedGroupId = validateGroupId(groupId);
         if (requestedBytes <= 0L) {
             throw new IllegalArgumentException("requestedBytes must be positive");
@@ -90,6 +101,9 @@ public class StorageQuotaService {
                 ));
 
         validateNonNegativeAccounting(usage, normalizedGroupId);
+        if (maxStorageBytesOverride != null) {
+            usage.setQuotaLimitBytes(Math.max(0L, maxStorageBytesOverride));
+        }
 
         long projectedBytes;
         long nextReserved;
@@ -126,6 +140,17 @@ public class StorageQuotaService {
             long actualSizeBytes,
             Instant now
     ) {
+        reconcileCompletedUpload(groupId, reservedToRelease, actualSizeBytes, null, now);
+    }
+
+    @Transactional
+    public void reconcileCompletedUpload(
+            String groupId,
+            long reservedToRelease,
+            long actualSizeBytes,
+            Long maxStorageBytesOverride,
+            Instant now
+    ) {
         String normalizedGroupId = validateGroupId(groupId);
         if (reservedToRelease < 0L) {
             throw new IllegalArgumentException("reservedToRelease must not be negative");
@@ -141,6 +166,9 @@ public class StorageQuotaService {
                 ));
 
         validateNonNegativeAccounting(usage, normalizedGroupId);
+        if (maxStorageBytesOverride != null) {
+            usage.setQuotaLimitBytes(Math.max(0L, maxStorageBytesOverride));
+        }
 
         long remainingReserved = usage.getReservedBytes() - reservedToRelease;
         if (remainingReserved < 0L) {
@@ -237,8 +265,10 @@ public class StorageQuotaService {
         storageUsageRepository.save(usage);
     }
 
-    private StorageUsageResponse toResponse(String groupId, StorageUsage usage) {
-        long quotaLimit = clampNonNegative(usage.getQuotaLimitBytes());
+    private StorageUsageResponse toResponse(String groupId, StorageUsage usage, Long overrideLimit) {
+        long quotaLimit = overrideLimit != null
+                ? Math.max(0L, overrideLimit)
+                : clampNonNegative(usage.getQuotaLimitBytes());
         long used = clampNonNegative(usage.getUsedBytes());
         long reserved = clampNonNegative(usage.getReservedBytes());
         int assetCount = Math.max(0, usage.getAssetCount() != null ? usage.getAssetCount() : 0);

@@ -22,6 +22,7 @@ import com.circleup.media_service.repository.MediaAuditLogRepository;
 import com.circleup.media_service.repository.StorageUsageRepository;
 import com.circleup.media_service.repository.UploadSessionRepository;
 import com.circleup.media_service.security.GroupAuthorizationClient;
+import com.circleup.media_service.security.GroupAuthorizationContract;
 import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
@@ -290,6 +291,38 @@ class UploadSessionServiceTest {
                 "group-1",
                 "user-1",
                 new CreateUploadIntentRequest("photo.jpg", "image/jpeg", 501L, null)))
+                .isInstanceOf(StorageQuotaExceededException.class);
+
+        verify(mediaAssetRepository, never()).save(any());
+        verify(minioStorageService, never()).generatePresignedPostUpload(any(), any(), anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void enforcesGroupImageMbAndStorageMbLimitsWhenProvided() {
+        when(groupAuthorizationClient.getResolvedMediaLimits("group-1"))
+                .thenReturn(new GroupAuthorizationContract.GroupMediaLimits(2L * 1024L * 1024L, 1L * 1024L * 1024L));
+
+        // Rejects file exceeding group's 2 MB imageMb rule
+        assertThatThrownBy(() -> uploadSessionService.createUploadIntent(
+                "group-1",
+                "user-1",
+                new CreateUploadIntentRequest("photo.png", "image/png", 3L * 1024L * 1024L, null)))
+                .isInstanceOf(InvalidImageException.class)
+                .extracting(ex -> ((InvalidImageException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.FILE_TOO_LARGE);
+
+        // Rejects upload exceeding group's 1 MB storageMb quota rule
+        StorageUsage usage = new StorageUsage();
+        usage.setGroupId("group-1");
+        usage.setQuotaLimitBytes(StorageUsage.DEFAULT_QUOTA_LIMIT_BYTES);
+        usage.setUsedBytes(900_000L);
+        usage.setReservedBytes(0L);
+        when(storageUsageRepository.findByGroupIdForUpdate("group-1")).thenReturn(Optional.of(usage));
+
+        assertThatThrownBy(() -> uploadSessionService.createUploadIntent(
+                "group-1",
+                "user-1",
+                new CreateUploadIntentRequest("photo.png", "image/png", 200_000L, null)))
                 .isInstanceOf(StorageQuotaExceededException.class);
 
         verify(mediaAssetRepository, never()).save(any());
