@@ -163,4 +163,441 @@ routes:
       nodes:
         "chat:8086": 1
         "chat2:8086": 1
+  # Member 2: Expense Service
+  - id: 101
+    uri: /api/v1/groups/*/expenses
+    methods: ["GET", "POST", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "expense-service:8081": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  - id: 102
+    uri: /api/v1/expenses/*
+    methods: ["GET", "POST", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "expense-service:8081": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  - id: 103
+    uri: /api/v1/groups/*/settlements
+    methods: ["GET", "POST", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "expense-service:8081": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  - id: 104
+    uri: /api/v1/settlements/*
+    methods: ["POST", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "expense-service:8081": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  - id: 105
+    uri: /api/v1/groups/*/balances
+    methods: ["GET", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "expense-service:8081": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  - id: 106
+    uri: /api/v1/groups/*/settlement-suggestions
+    methods: ["GET", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "expense-service:8081": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  # Member 2: Media Service
+  - id: 107
+    uris: ["/api/v1/groups/*/media", "/api/v1/groups/*/media/*"]
+    methods: ["GET", "POST", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "media-service:8082": 1
+      timeout:
+        connect: 5
+        send: 60
+        read: 60
+  - id: 108
+    uri: /api/v1/media/*
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "media-service:8082": 1
+      timeout:
+        connect: 5
+        send: 60
+        read: 60
+  - id: 109
+    uris: ["/api/v1/groups/*/albums", "/api/v1/groups/*/albums/*"]
+    methods: ["GET", "POST", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "media-service:8082": 1
+      timeout:
+        connect: 5
+        send: 60
+        read: 60
+  - id: 110
+    uri: /api/v1/albums/*
+    methods: ["GET", "POST", "DELETE", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "media-service:8082": 1
+      timeout:
+        connect: 5
+        send: 60
+        read: 60
+  - id: 111
+    uri: /api/v1/groups/*/storage-usage
+    methods: ["GET", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "media-service:8082": 1
+      timeout:
+        connect: 5
+        send: 60
+        read: 60
+  # Member 2: Admin Service
+  - id: 112
+    uri: /api/v1/reports
+    methods: ["POST", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "admin-service:8083": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  - id: 113
+    uri: /api/v1/admin/*
+    methods: ["GET", "POST", "PATCH", "OPTIONS"]
+    plugins:
+      request-id:
+        include_in_response: true
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Idempotency-Key,X-Correlation-Id,X-Request-Id"
+        expose_headers: "X-Correlation-Id,X-Request-Id,Location"
+      limit-count:
+        count: 300
+        time_window: 60
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          remove: ["X-User-Id", "X-User-Roles", "X-User-Role", "X-Actor-Id", "X-Forwarded-User"]
+      forward-auth:
+        uri: http://groups:8082/api/groups/authorize
+        request_headers: ["Authorization", "X-Request-Id"]
+        client_headers: ["WWW-Authenticate"]
+    upstream:
+      type: roundrobin
+      nodes:
+        "admin-service:8083": 1
+      timeout:
+        connect: 5
+        send: 15
+        read: 15
+  # Member 2: MinIO Presigned Object Storage (SigV4 authenticated, no published MinIO port)
+  - id: 114
+    uris: ["/circleup-media", "/circleup-media/*"]
+    methods: ["GET", "POST", "HEAD", "OPTIONS"]
+    plugins:
+      cors:
+        allow_origins: "http://localhost:5173,http://localhost:9080"
+        allow_methods: "GET,POST,HEAD,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Correlation-Id,X-Request-Id"
+        expose_headers: "ETag,X-Amz-Request-Id"
+    upstream:
+      type: roundrobin
+      nodes:
+        "minio:9000": 1
+      timeout:
+        connect: 5
+        send: 60
+        read: 60
 #END
