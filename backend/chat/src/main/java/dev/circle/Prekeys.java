@@ -17,6 +17,23 @@ public class Prekeys {
     private final JdbcClient db;
     record Upload(UUID id, String publicKey, String signature, long expires) {}
     record Device(UUID id,String uid) {}
+    // A live browser checks in every minute. Give it two checks to replenish.
+    // A claimed last key must still count when the corresponding send commits.
+    static List<Device> targets(JdbcClient db, List<String> people, List<UUID> reserved) {
+        var query=db.sql("""
+            SELECT d.id,d.uid FROM devices d
+            WHERE d.uid IN (:people) AND d.active_at>now()-interval '7 days'
+              AND (d.active_at>now()-interval '2 minutes'
+                OR EXISTS (SELECT 1 FROM prekeys k WHERE k.device=d.id
+                     AND k.claimed_at IS NULL AND k.expires>extract(epoch from now())+3600)
+            """ + (reserved.isEmpty() ? "" : " OR d.id IN (:reserved)") + ") ORDER BY d.uid,d.id")
+            .param("people", people);
+        if (!reserved.isEmpty()) query.param("reserved",reserved);
+        var targets=query.query(Device.class).list();
+        if (targets.stream().map(Device::uid).distinct().count()!=people.size())
+            throw new ResponseStatusException(PRECONDITION_REQUIRED);
+        return targets;
+    }
     record Key(UUID id, UUID device, String uid, String publicKey, String signature, long expires) {}
     public Prekeys(ChatStore store, JdbcClient db) { this.store=store; this.db=db; }
 
@@ -62,12 +79,8 @@ public class Prekeys {
     public List<Key> claimFor(String uid,UUID room) {
         List<Key> result=new ArrayList<>();
         var people=store.audience(room,uid).stream().map(ChatStore.Person::uid).sorted().toList();
-        for(String person:people){
-            var devices=db.sql("""
-                SELECT id,uid FROM devices WHERE uid=? AND active_at>now()-interval '7 days' ORDER BY id
-                """).param(person).query(Device.class).list();
-            if(devices.isEmpty())throw new ResponseStatusException(PRECONDITION_REQUIRED);
-            for(Device d:devices){
+        for(Device d:targets(db,people,List.of())){
+                var person=d.uid();
                 var key=db.sql("""
                     UPDATE prekeys SET claimed_by=?,room=?,claimed_at=now()
                     WHERE id=(SELECT id FROM prekeys WHERE device=? AND claimed_at IS NULL
@@ -77,7 +90,6 @@ public class Prekeys {
                     """).params(uid,room,d.id,person).query(Key.class).optional()
                     .orElseThrow(()->new ResponseStatusException(PRECONDITION_REQUIRED));
                 result.add(key);
-            }
         }
         return result;
     }

@@ -155,9 +155,8 @@ class ChatStore {
             UPDATE prekeys SET spent=true WHERE id IN (:ids) AND room=:room AND claimed_by=:sender
               AND NOT spent AND claimed_at>now()-interval '5 minutes' RETURNING device
             """).param("ids",ids).param("room",room).param("sender",uid).query(UUID.class).list();
-        var required=db.sql("""
-            SELECT id FROM devices WHERE uid IN (:uids) AND active_at>now()-interval '7 days'
-            """).param("uids",people.stream().map(Person::uid).toList()).query(UUID.class).list();
+        var required=Prekeys.targets(db,people.stream().map(Person::uid).toList(),devices)
+            .stream().map(Prekeys.Device::id).toList();
         if(ids.isEmpty() || ids.size()!=devices.size() || devices.size()!=required.size()
             || !new HashSet<>(devices).equals(new HashSet<>(required)))throw new ResponseStatusException(BAD_REQUEST);
         if(!db.sql("SELECT EXISTS(SELECT FROM identities WHERE uid=?)").param(uid).query(Boolean.class).single())

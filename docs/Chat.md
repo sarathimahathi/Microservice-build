@@ -32,7 +32,7 @@ The cu2 format rotates encryption keys on every message. Each unlocked browser p
 
 After verification the client removes its one-time private key from IndexedDB in the same transaction that saves the individual history session key. History keys are encrypted with both the account identity and a non-exportable browser-local key. This provides forward secrecy against later disclosure of the account key alone. It does not protect local history from a compromised unlocked device, guarantee forensic erasure or implement Signal double-ratchet post-compromise recovery. Treat this implementation as requiring independent review.
 
-Devices expire from new sends after seven days without refresh. Keys expire for sending after seven days with a one-hour safety margin. The open client refills below 16 on periodic checks and use. If an offline device exhausts its keys, sending waits for replenishment or device expiry. Avoid testing with disposable browsers on real accounts.
+Devices expire from new sends after seven days without refresh. Keys expire for sending after seven days with a one-hour safety margin. The open client refills below 16 on periodic checks and use. A device with no remaining keys gets two minutes after its last check-in to replenish. After that, delivery can proceed through another linked device for that account. Each participant must have at least one usable device or the message stays queued. A skipped device needs the encrypted history backup from a receiving device to open those messages later. Avoid testing with disposable browsers on real accounts.
 
 ## Encrypted backup and restore
 

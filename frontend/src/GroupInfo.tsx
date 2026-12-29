@@ -434,7 +434,7 @@ export function GroupInfo({
           <span>
             Notification settings
             <small>
-              {pref.quiet ? "Muted" : "On"} · Call ringtone and unread badge on
+              {pref.quiet ? "Muted" : "On"} · Alerts, call ringtone and unread badge on
               this device
             </small>
           </span>

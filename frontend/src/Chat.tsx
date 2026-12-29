@@ -500,8 +500,8 @@ export function Chat({
                 }
                 className={m.sender === me.uid ? "bubble mine" : "bubble"}
               >
-                {m.filename && <Media message={m} />}
                 {m.sender !== me.uid && <b>{m.name}</b>}
+                {m.filename && <Media message={m} />}
                 {m.deleted ? (
                   <em className="deletedText">
                     <Ban aria-hidden="true" />

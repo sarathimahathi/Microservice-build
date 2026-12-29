@@ -37,6 +37,35 @@ try {
   });
   const open = (p) => p.locator("aside .row").filter({ hasText: name }).click();
   await Promise.all([open(a.page), open(b.page)]);
+  if (process.argv.includes("--empty-device")) {
+    // Simulate a second browser that ran out of one-time keys and went offline.
+    const extra = await b.page.request.post(
+      "/api/chat/devices/" + crypto.randomUUID(),
+      {
+        headers: b.headers,
+        data: [],
+      },
+    );
+    expect(extra.ok()).toBe(true);
+    const waiting = a.page.waitForResponse(
+      (r) => r.url().endsWith("/claim") && r.status() === 428,
+    );
+    await a.page
+      .getByLabel("Message", { exact: true })
+      .fill("Queued during device refill");
+    await a.page.getByLabel("Send message").click();
+    await waiting;
+    console.log(
+      "Reproduced blocked delivery. Waiting for inactive device timeout.",
+    );
+    await expect(
+      b.page
+        .locator(".bubble")
+        .filter({ hasText: "Queued during device refill" }),
+    ).toBeVisible({ timeout: 240000 });
+    await expect(a.page.locator(".pendingMessage")).toHaveCount(0);
+    console.log("Queued message delivered automatically");
+  }
   async function send(from, to, text) {
     await from.page.getByLabel("Message", { exact: true }).fill(text);
     await from.page.getByLabel("Send message").click();
@@ -83,6 +112,17 @@ try {
     b.page.locator(".bubble").filter({ hasText: "Message key unavailable" }),
   ).toHaveCount(0);
   console.log("History verified");
+  await a.page.getByTitle("Group info").click();
+  await a.page.getByText("Message privately", { exact: true }).click();
+  await a.page.getByRole("log", { name: "Private messages" }).waitFor();
+  await b.page
+    .locator("aside .row")
+    .filter({ hasNotText: name })
+    .first()
+    .click();
+  await b.page.getByRole("log", { name: "Private messages" }).waitFor();
+  await send(a, b, "Private outbound");
+  await send(b, a, "Private reply");
 } catch (e) {
   console.log(e.message.split("\n")[0].slice(0, 100));
   process.exitCode = 1;

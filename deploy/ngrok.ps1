@@ -1,4 +1,4 @@
-param([ValidateSet('prepare','start','publish','stop','status','calls','google')][string]$Action='status',
+param([ValidateSet('prepare','start','publish','stop','status','calls','google','push','chat')][string]$Action='status',
       [string]$Domain='volley-ellipse-qualified.ngrok-free.dev')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -22,6 +22,25 @@ try {
             [Environment]::SetEnvironmentVariable($names[$i], [PSCredential]::new('livekit',$secure).GetNetworkCredential().Password)
         }
         $env:LIVEKIT_INTERNAL_URL = $env:LIVEKIT_URL
+    }
+    if ($Action -eq 'chat') {
+        python deploy/ngrok.py $Domain
+        if ($LASTEXITCODE) { throw 'Could not prepare chat.' }
+        Invoke-DemoCompose build chat
+        foreach ($replica in 'chat2','chat') {
+            Invoke-DemoCompose up -d --no-deps --no-build --wait --wait-timeout 180 $replica
+        }
+        return
+    }
+    if ($Action -eq 'push') {
+        python deploy/ngrok.py $Domain
+        if ($LASTEXITCODE) { throw 'Could not prepare Web Push.' }
+        Invoke-DemoCompose config --quiet
+        Invoke-DemoCompose build web-push
+        Invoke-DemoCompose run --rm --no-deps -T push-setup
+        Invoke-DemoCompose up -d --no-deps web-push
+        Invoke-DemoCompose exec -T web caddy reload --config /etc/caddy/Caddyfile
+        return
     }
     if ($Action -eq 'google') {
         # Use the existing OAuth client only for this one-shot Keycloak job.
@@ -55,6 +74,7 @@ try {
         New-Item -ItemType Directory -Force "$stage/frontend/dist/.well-known" | Out-Null
         Copy-Item "$stage/deploy/generated/assetlinks.json" "$stage/frontend/dist/.well-known/"
         Invoke-DemoCompose --profile public config --quiet
+        Invoke-DemoCompose build web-push chat
         if (Test-Path $livekit) { Invoke-DemoCompose build call-service }
         return
     }

@@ -66,6 +66,7 @@ export async function startBackground(group: string, until: number) {
 let stopDelivery: (()=>Promise<void>)|undefined;
 export function onLogout(stop:()=>Promise<void>) { stopDelivery=stop; }
 export async function logout() {
+  await (await import("./webPush")).disablePush().catch(() => {});
   await stopDelivery?.();
   return auth.logout({ redirectUri: location.origin + "/" });
 }

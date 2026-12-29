@@ -130,3 +130,68 @@ async function deliver() {
   // A rejected sync lets the browser apply its own retry and backoff policy.
   if (pending.size) throw Error("Encrypted messages still pending");
 }
+
+type AlertClient = {
+  url: string;
+  focus(): Promise<unknown>;
+  postMessage(data: unknown): void;
+};
+type AlertClick = Event & {
+  notification: Notification;
+  waitUntil(work: Promise<unknown>): void;
+};
+if (typeof window === "undefined") {
+  const worker = globalThis as unknown as {
+    registration: ServiceWorkerRegistration;
+    addEventListener(name: "push", listener: (event: Event & { waitUntil(work:Promise<unknown>):void }) => void):void;
+    clients: {
+      matchAll(options: { type: "window"; includeUncontrolled: true }): Promise<AlertClient[]>;
+      openWindow(url: string): Promise<unknown>;
+    };
+    addEventListener(name: "notificationclick", listener: (event: AlertClick) => void): void;
+  };
+  async function pushAlert() {
+    let kind = "notice";
+    try {
+      const sub = await worker.registration.pushManager.getSubscription();
+      if (sub) {
+        const response = await fetch("/api/webpush", {
+          method: "POST",
+          credentials: "omit",
+          redirect: "error",
+          signal: AbortSignal.timeout(4000),
+          headers: {"Content-Type":"application/json","X-Loopzyy-Alert":"current"},
+          body: JSON.stringify(sub.toJSON()),
+        });
+        if (response.ok) kind = (await response.json()).kind;
+      }
+    } catch { /* A generic alert still works if the site is reconnecting. */ }
+    const call = ["voice","video","ring"].includes(kind);
+    const tag = call ? "loopzyy-ring" : kind === "chat" ? "loopzyy-inbox" : "loopzyy-notice";
+    const body = kind === "voice" ? "Incoming voice call" :
+      kind === "video" ? "Incoming video call" : call ? "Incoming call" :
+      kind === "chat" ? "You have a new message." : "You have a new notification.";
+    const existing = await worker.registration.getNotifications({tag});
+    const live = existing.find(n=>n.body===body && n.data?.liveAt && Date.now()-n.data.liveAt<12000);
+    // Replace the foreground socket alert quietly when its matching push follows.
+    const options = {
+      body, icon: "/circle-192.png", tag, renotify: !live,
+      silent: !!live, requireInteraction: call,
+      data: live?.data || {inbox: !call, call},
+    };
+    await worker.registration.showNotification("LooPzyy",options);
+  }
+  worker.addEventListener("push", (event) => event.waitUntil(pushAlert()));
+  worker.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    const { uid, room, inbox } = event.notification.data || {};
+    event.waitUntil((async () => {
+      const tabs = await worker.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const app = tabs.find(tab => new URL(tab.url).pathname === "/");
+      if (!app) return worker.clients.openWindow(inbox ? "/?inbox=1" : "/");
+      await app.focus();
+      if (event.notification.data?.call) return;
+      app.postMessage({ type: "loopzyy-notice", uid, room, inbox });
+    })());
+  });
+}

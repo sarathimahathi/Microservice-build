@@ -9,6 +9,8 @@ import { createPortal } from "react-dom";
 import { Bell, X } from "lucide-react";
 import type { Room, LocalVideoTrack } from "livekit-client";
 import { api, me, type Group } from "./api";
+import { alertUser, BrowserAlerts } from "./BrowserAlerts";
+import { subscribe } from "./realtime";
 
 export type Kind = "VIDEO" | "AUDIO";
 export type Call = {
@@ -52,6 +54,7 @@ export function useFeatures(
   show: (s: string) => void,
   choose: (id: string) => void,
   preferences:Record<string,{quiet?:boolean}>,
+  chatCounts: Record<string, number>,
   joined: (group: Group) => void,
 ) {
   const [panel, open] = useState<Panel>();
@@ -205,6 +208,56 @@ export function useFeatures(
     show(e.message);
   };
   const reload = () => refresh((n) => n + 1);
+  const alerted = useRef(new Set<number>());
+  const [popup, setPopup] = useState<{ id: number; room: string; sender: string; preview: string }>();
+  const popupGroup = groups.find(g => g.id === popup?.room);
+  useEffect(() => {
+    if (!popup) return;
+    const timer = window.setTimeout(() => setPopup(undefined), 5500);
+    return () => clearTimeout(timer);
+  }, [popup]);
+  useEffect(() => {
+    if (!enabled) return;
+    return subscribe((event) => {
+      if (event.type === "deleted") {
+        setPopup(old => old?.id === event.id ? undefined : old);
+        return;
+      }
+      if (event.type !== "message") return;
+      const m = event.message;
+      if (m.sender === me.uid || m.deleted || preferences[m.room]?.quiet ||
+          alerted.current.has(m.id)) return;
+      alerted.current.add(m.id);
+      if (alerted.current.size > 500)
+        alerted.current.delete(alerted.current.values().next().value!);
+      if (document.visibilityState === "visible") {
+        const preview = m.unavailable ? "New message" :
+          m.body.trim().slice(0, 140) || (m.mime?.startsWith("image/") ? "Photo" : "Attachment");
+        setPopup({ id: m.id, room: m.room, sender: m.name, preview });
+      }
+      if (!document.hasFocus() || document.visibilityState !== "visible")
+        alertUser("You have a new message.", "chat-" + m.room, m.room);
+    });
+  }, [enabled, preferences]);
+
+  useEffect(() => {
+    if (!enabled || !("serviceWorker" in navigator)) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get("inbox") === "1") {
+      url.searchParams.delete("inbox");
+      window.history.replaceState({}, "", url);
+      open("Notifications");
+    }
+    function clicked({ data }: MessageEvent) {
+      if (data?.type !== "loopzyy-notice" || (!data.inbox && data.uid !== me.uid)) return;
+      if (data.room && groups.some((g) => g.id === data.room)) {
+        open(undefined);
+        choose(data.room);
+      } else open("Notifications");
+    }
+    navigator.serviceWorker.addEventListener("message", clicked);
+    return () => navigator.serviceWorker.removeEventListener("message", clicked);
+  }, [enabled, groups, choose]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -254,7 +307,11 @@ export function useFeatures(
             dismissed.current.add(item.callId);
             ring((old) => (old?.call.id === item.callId ? undefined : old));
           }
-          if (item.title) show(item.title + " · " + item.body);
+          if (item.title) {
+            show(item.title + " · " + item.body);
+            if (item.category !== "CHAT" && item.category !== "CALL")
+              alertUser("You have a new notification.", "notice-" + item.id);
+          }
           if (item.category === "EVENT") reload();
           reconcile();
         };
@@ -265,6 +322,7 @@ export function useFeatures(
         if (!stopped) retry = window.setTimeout(listen, 5000);
       }
     }
+    reconcile();
     void listen();
     const timer = setInterval(reconcile, 15000);
     window.addEventListener("online", reconcile);
@@ -303,7 +361,7 @@ export function useFeatures(
     };
   }, [panel, roomId, revision]);
   useEffect(() => {
-    open(undefined);
+    open(old => old === "Notifications" ? old : undefined);
     log([]);
   }, [roomId]);
 
@@ -617,19 +675,53 @@ export function useFeatures(
     setCreating(create);
     open("Events");
   };
+  const unreadChats = groups.filter(g => !preferences[g.id]?.quiet && chatCounts[g.id] > 0);
+  const totalUnread = unreadChats.reduce((n, g) => n + chatCounts[g.id], unread);
   const bell = (
     <button title="Notifications" onClick={() => open("Notifications")}>
       <Bell />
-      {unread > 0 && <strong>{unread}</strong>}
+      {totalUnread > 0 && <strong>{totalUnread > 99 ? "99+" : totalUnread}</strong>}
     </button>
   );
   const update = (promise: Promise<unknown>) =>
     void promise.then(reload).catch(report);
   const incoming = invite && !session && !busy && !link && !pendingCall && !linkBusy ? invite : undefined;
+  const quiet = incoming && preferences[incoming.room]?.quiet;
+  useEffect(() => {
+    if (incoming && !quiet)
+      alertUser("Incoming " + label(incoming.call.type).toLowerCase(), "call-" + incoming.call.id, incoming.room);
+    if (!incoming || quiet || !("serviceWorker" in navigator)) return;
+    return () => {
+      void navigator.serviceWorker.getRegistration("/").then(async reg=>{
+        if (!reg) return;
+        for (const item of await reg.getNotifications({tag:"loopzyy-ring"})) item.close();
+      }).catch(()=>{});
+    };
+  }, [incoming?.call.id, quiet]);
   const visible = !!(busy || panel || session || ended || link || linkBusy || pendingCall);
   const linkedGroup = groups.find((g) => g.id === link?.room);
   const overlay = createPortal(
     <>
+      {enabled && popup && !preferences[popup.room]?.quiet && (
+        <div className="messagePopup" role="status" key={popup.id}>
+          <button className="popupChat" onClick={() => {
+            open(undefined);
+            choose(popup.room);
+            setPopup(undefined);
+          }}>
+            <span className="popupInitial" aria-hidden="true">
+              {(popupGroup?.name || popup.sender || "L").slice(0, 1).toUpperCase()}
+            </span>
+            <span className="popupContent">
+              <strong>{popupGroup?.name || popup.sender}</strong>
+              <span>{popupGroup && !popupGroup.direct && <b>{popup.sender}: </b>}{popup.preview}</span>
+            </span>
+          </button>
+          <button aria-label="Dismiss message notification" onClick={() => setPopup(undefined)}>
+            <X size={18} />
+          </button>
+        </div>
+      )}
       {panel === "Events" && group && (
         <EventPopup
           key={group.id}
@@ -858,6 +950,15 @@ export function useFeatures(
                 {panel !== "Notifications" && <p>{group?.name}</p>}
                 {panel === "Notifications" && (
                   <>
+                    <BrowserAlerts />
+                    {unreadChats.map(chat => (
+                      <div key={chat.id}>
+                        <strong>{chat.name}</strong>
+                        <button onClick={() => { open(undefined); choose(chat.id); }}>
+                          Open chat · {chatCounts[chat.id]} unread
+                        </button>
+                      </div>
+                    ))}
                     {unread > 0 && (
                       <button
                         onClick={() =>
@@ -867,7 +968,7 @@ export function useFeatures(
                         Mark all read
                       </button>
                     )}
-                    {!notices.length && <p>No notifications yet.</p>}
+                    {!notices.length && !unreadChats.length && <p>No notifications yet.</p>}
                     {notices.map((n) => (
                       <div key={n.id}>
                         <strong>{n.title}</strong>

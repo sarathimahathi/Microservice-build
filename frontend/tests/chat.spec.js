@@ -147,7 +147,6 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
     timeout: 25000,
   });
   expect(mediaUploads).toBe(1);
-  await a.page.locator(".chatFile").last().click();
   await expect(a.page.locator(".chatMedia img").last()).toBeVisible();
   const history = await (
     await a.page.request.get(api + "chat/" + room + "/messages", {
@@ -301,7 +300,6 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   await fresh.locator("aside .row").filter({ hasNotText: tag }).first().click();
   await expect(fresh.getByText(message, { exact: true })).toBeVisible();
   await expect(fresh.getByText(offline, { exact: true })).toBeVisible();
-  await fresh.locator(".chatFile").last().click();
   await expect(fresh.locator(".chatMedia img").last()).toBeVisible();
   const next = "After enrollment " + Date.now();
   await a.page.getByLabel("Message", { exact: true }).fill(next);
@@ -363,7 +361,6 @@ test("private chat over WebSocket, receipts, typing, media and isolation", async
   await keySetup(fresh);
   await fresh.locator("aside .row").filter({ hasNotText: tag }).first().click();
   await expect(fresh.getByText(message, { exact: true })).toBeVisible();
-  await fresh.locator(".chatFile").last().click();
   await expect(fresh.locator(".chatMedia img").last()).toBeVisible();
   await fresh.locator("aside .row").filter({ hasText: tag }).click();
   await expect(

@@ -32,6 +32,8 @@ for service in ("groups", "location", "chat", "event-service", "notification-ser
     head = f"\n  {service}:" + (" &chat" if service == "chat" else "") + "\n"
     assert compose.count(head) == 1, service
     image = "circleup-ngrok-calls:shared-links" if service == "call-service" else f"testwhatsappbuild-{service}:latest"
+    if service == "chat":
+        image = "circleup-ngrok-chat:device-delivery"
     compose = compose.replace(head, head + f"    image: {image}\n")
 compose = compose.replace("    build: ../frontend", "    image: caddy:2-alpine")
 assets = deploy.parent / "frontend/dist/.well-known"

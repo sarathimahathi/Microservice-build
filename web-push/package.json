@@ -1,0 +1,1 @@
+{"name":"loopzyy-web-push","private":true,"type":"module","dependencies":{"jose":"^6.3.1","pg":"^8.23.1","web-push":"^4.0.0"}}

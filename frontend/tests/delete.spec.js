@@ -106,7 +106,6 @@ test("long press deletion in private and group chats", async ({ browser }) => {
     .locator("input[type=file]")
     .setInputFiles("public/circle-192.png");
   await a.page.getByLabel("Send message").click();
-  await b.page.locator(".chatFile").click();
   await expect(b.page.locator(".chatMedia img")).toBeVisible();
   const photo = (await history(b, direct.id))[0];
   const hash = createHash("sha256").update(photo.body).digest("hex");
@@ -115,7 +114,7 @@ test("long press deletion in private and group chats", async ({ browser }) => {
       async () => !!(await (await get(b, "backups/" + hash)).json()).envelope,
     )
     .toBe(true);
-  await a.page.locator(".chatFile").click({ button: "right" });
+  await a.page.locator(".chatMedia img").click({ button: "right" });
   await option(a, "Delete for everyone").click();
   await expect(bubble(b, "This message was deleted")).toBeVisible();
   await expect(b.page.locator(".chatMedia img")).toHaveCount(0);

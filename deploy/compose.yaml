@@ -227,6 +227,45 @@ services:
       JWT_AUDIENCE: circle-api
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI: http://keycloak:8080/realms/circle/protocol/openid-connect/certs
       KEYCLOAK_ISSUER: https://${DOMAIN:?}/realms/circle
+  push-setup:
+    image: postgres:17
+    restart: "no"
+    environment:
+      PUSH_PASSWORD: ${PUSH_PASSWORD:?}
+      MAIN_PASSWORD: ${POSTGRES_PASSWORD:?}
+      INBOX_PASSWORD: ${NOTIFICATIONS_PASSWORD:?}
+      RING_PASSWORD: ${CALLS_PASSWORD:-}
+    depends_on:
+      chat: {condition: service_healthy}
+      notification-service: {condition: service_started}
+    volumes: ["../web-push/setup.sql:/setup.sql:ro"]
+    entrypoint: ["/bin/sh","-ec"]
+    command:
+      - |
+        export PGPASSWORD="$$MAIN_PASSWORD"
+        psql -h postgres -U postgres -d groups -v chat=true -f /setup.sql
+        export PGPASSWORD="$$INBOX_PASSWORD"
+        for i in $$(seq 1 60); do
+          if [ "$$(psql -h notifications-db -U postgres -d circleup_notifications -Atc "select to_regclass('public.call_rings') is not null")" = t ]; then break; fi
+          sleep 2
+        done
+        psql -h notifications-db -U postgres -d circleup_notifications -v chat=false -f /setup.sql
+        if [ -n "$$RING_PASSWORD" ] && getent hosts calls-db >/dev/null; then
+          export PGPASSWORD="$$RING_PASSWORD"
+          for i in $$(seq 1 60); do
+            if [ "$$(psql -h calls-db -U postgres -d circleup_calls -Atc "select to_regclass('public.call_invites') is not null")" = t ]; then break; fi
+            sleep 2
+          done
+          psql -h calls-db -U postgres -d circleup_calls -v calls=true -f /setup.sql
+        fi
+  web-push:
+    build: ../web-push
+    restart: unless-stopped
+    depends_on:
+      push-setup: {condition: service_completed_successfully}
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      PUSH_PASSWORD: ${PUSH_PASSWORD:?}
   gateway:
     image: apache/apisix:3.12.0-debian
     restart: unless-stopped

@@ -6,6 +6,8 @@ import tarfile
 
 root = Path(__file__).resolve().parents[1]
 paths = [
+    "web-push/Dockerfile", "web-push/setup.sql", "web-push/server.mjs",
+    "web-push/package.json", "web-push/package-lock.json",
     "deploy/compose.yaml", "deploy/Caddyfile", "deploy/init.sql", "deploy/prepare.py",
     "deploy/smoke.yaml", "docs/Deployment.md", "docs/Chat.md",
     "backend/.dockerignore", "backend/Dockerfile", "backend/api-gateway/config.yaml",

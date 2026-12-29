@@ -1,3 +1,4 @@
+import { syncPush } from "./webPush";
 import { previewOnly } from "./endpoints";
 import { CallMenu } from "./CallMenu";
 import { useFeatures } from "./Features";
@@ -279,6 +280,7 @@ function App() {
     });
     loadDirect().catch(() => {});
     counts();
+    void syncPush().catch(()=>{});
     const disconnect = connect();
     const stopOutbox = startOutbox();
     return () => {
@@ -328,10 +330,11 @@ function App() {
     const next={...prefs,[id]:{...pref,...patch}};
     localStorage.setItem(prefKey,JSON.stringify(next));
     setPrefs(next);
+    void syncPush().catch(()=>warn("Could not update push settings. Please retry."));
     if(patch.list!==undefined)filterBy("All");
   }
   const lists=[...new Set(rooms.map(r=>prefs[r.id]?.list).filter(Boolean))];
-  const features = useFeatures(registered, groups, g, show, choose, prefs, (group) => {
+  const features = useFeatures(registered, groups, g, show, choose, prefs, unread, (group) => {
     setGroups(old => [group, ...old.filter(item => item.id !== group.id)]);
     search("");
     choose(group.id);
