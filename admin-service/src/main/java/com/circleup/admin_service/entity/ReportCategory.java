@@ -1,7 +1,7 @@
 package com.circleup.admin_service.entity;
 
 /**
- * High-level reason category supplied when reporting a CircleUp resource.
+ * High-level reason category supplied when reporting a LooPzyy resource.
  */
 public enum ReportCategory {
     SPAM,

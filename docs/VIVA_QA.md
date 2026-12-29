@@ -1,6 +1,6 @@
-# CircleUp Technical Viva Question Bank
+# LooPzyy Technical Viva Question Bank
 
-Each answer is grounded directly in the verified CircleUp codebase in `Member2-Integration`.
+Each answer is grounded directly in the verified LooPzyy codebase in `Member2-Integration`.
 
 ---
 
@@ -14,7 +14,7 @@ Each domain has distinct scaling, dependency, and security characteristics:
 True database-per-service ownership guarantees loose coupling: no service can bypass another service's domain rules via SQL joins or foreign keys. Cross-service entity references (e.g., `group_id` in `expenses`/`media_assets`, `target_id` in `reports`) are stored as plain identifiers/UUIDs, and Flyway validates each schema independently (`ddl-auto=validate`).
 
 ### 3. Why use Apache APISIX as the API Gateway?
-APISIX provides a single entry point (`http://localhost:9088`) for the React SPA so browser clients do not manage multiple service ports. In [apisix.yaml](file:///C:/Project/CircleUp/Member2-Integration/infra/apisix/apisix.yaml), global plugins enforce **CORS**, generate/propagate **`X-Correlation-Id`**, and strip untrusted identity headers (`X-User-Id`, `X-User-Roles`, `X-Actor-Id`, `X-Forwarded-User`) while forwarding the original RS256 Bearer token for zero-trust verification inside each microservice.
+APISIX provides a single entry point (`http://localhost:9088`) for the React SPA so browser clients do not manage multiple service ports. In [apisix.yaml](file:///C:/Project/LooPzyy/Member2-Integration/infra/apisix/apisix.yaml), global plugins enforce **CORS**, generate/propagate **`X-Correlation-Id`**, and strip untrusted identity headers (`X-User-Id`, `X-User-Roles`, `X-Actor-Id`, `X-Forwarded-User`) while forwarding the original RS256 Bearer token for zero-trust verification inside each microservice.
 
 ### 4. Why use Apache Kafka?
 Kafka decouples services asynchronously after database commits:
@@ -22,8 +22,8 @@ Kafka decouples services asynchronously after database commits:
 - Media emits upload/ready/rejected/deleted events (`circleup.media.lifecycle.v1`).
 - Admin moderation takedowns (`circleup.admin.enforcement.v1`) are processed asynchronously by Media Service so temporary broker/consumer downtime never fails or blocks a moderator's HTTP request.
 
-### 5. What is the Transactional Outbox Pattern and how does CircleUp implement it?
-Writing a database row and sending a Kafka message separately risks dual-write inconsistency (e.g., DB commits but Kafka publish fails). Each CircleUp service writes an `outbox_events` row **inside the exact same `@Transactional` database commit** as the domain mutation (`expenses`, `media_assets`, `reports`). Background publishers claim rows atomically (`claim_token` + lease timeout + `FOR UPDATE SKIP LOCKED`), wait for Kafka broker acknowledgement (`acks=all`), and mark `published_at` only after broker confirmation, with exponential/linear retry backoff on transient errors.
+### 5. What is the Transactional Outbox Pattern and how does LooPzyy implement it?
+Writing a database row and sending a Kafka message separately risks dual-write inconsistency (e.g., DB commits but Kafka publish fails). Each LooPzyy service writes an `outbox_events` row **inside the exact same `@Transactional` database commit** as the domain mutation (`expenses`, `media_assets`, `reports`). Background publishers claim rows atomically (`claim_token` + lease timeout + `FOR UPDATE SKIP LOCKED`), wait for Kafka broker acknowledgement (`acks=all`), and mark `published_at` only after broker confirmation, with exponential/linear retry backoff on transient errors.
 
 ### 6. How does idempotency work in Expense Service?
 `POST .../expenses` and `POST .../settlements` require an `Idempotency-Key` header (`IdempotencyService`):
@@ -41,14 +41,14 @@ Writing a database row and sending a Kafka message separately risks dual-write i
 ### 8. How does MinIO presigned upload work and why not proxy image bytes through Java?
 Streaming multi-megabyte uploads through APISIX and Spring Boot would exhaust gateway/JVM heap and thread pools. Instead:
 1. `MediaUploadController` (`POST .../uploads`) reserves storage quota and returns a short-lived (`300s`) MinIO presigned `POST` policy (`objectKey`, signed fields).
-2. The browser uploads bytes **directly to MinIO** (without sending a CircleUp JWT).
+2. The browser uploads bytes **directly to MinIO** (without sending a LooPzyy JWT).
 3. `POST .../complete` verifies object presence/size/content-type in MinIO, computes SHA-256, and marks `UPLOADED` for async processing. Downloads also use `300s` presigned `GET` URLs after backend membership checks; direct unauthenticated MinIO requests fail `403`.
 
 ### 9. Why integrate ClamAV, and how does scanning run without blocking users?
 User-uploaded images can hide malware payloads or corrupt headers. Media Service separates upload from exposure: after upload completion (`UPLOADED`), `MediaProcessingWorker` streams the object from MinIO over TCP to ClamAV (`clamav:3310`) using chunked **`zINSTREAM`**. Only `CLEAN` files proceed to Thumbnailator (`SMALL`/`MEDIUM`/`LARGE`) and become `READY` in the gallery; `INFECTED` or corrupt files are quarantined/deleted, quota is released, and `MEDIA_REJECTED` is published.
 
 ### 10. How does cross-service moderation enforcement work across Admin, Expense, and Media services?
-CircleUp supports both synchronous internal **gRPC** enforcement (enabled in Compose via `ADMIN_GRPC_ENFORCEMENT_ENABLED=true`) and legacy Kafka outbox enforcement:
+LooPzyy supports both synchronous internal **gRPC** enforcement (enabled in Compose via `ADMIN_GRPC_ENFORCEMENT_ENABLED=true`) and legacy Kafka outbox enforcement:
 - **Target Inspection (`target-view`):** Moderators inspect reported expenses or images via `ExpenseModerationApi.GetExpenseModerationView` (`expense-service:9091`) and `MediaModerationApi.GetMediaModerationView` (`media-service:9095`) with RS256 Bearer JWT propagation and zero raw photo bytes.
 - **Synchronous Command Execution:** When `APPROVE` + `CONTENT_REMOVAL_REQUESTED` is recorded, Admin persists TX1 (`Report=APPROVED`, `ModerationAction`, `ModerationEnforcementExecution=PENDING`), invokes `ApplyExpenseModerationAction` (soft cancellation `CANCEL_EXPENSE` only; `HARD_DELETE_EXPENSE` rejected) or `ApplyMediaModerationAction` (delegating to `ModerationEnforcementService` with idempotent `processed_moderation_events` receipts + post-commit MinIO deletion) with bounded transient retries (`UNAVAILABLE`, `DEADLINE_EXCEEDED`), and persists TX2 (`SUCCEEDED`, `FAILED_RETRYABLE` with HTTP `503` + `/enforcement/retry`, or `FAILED_TERMINAL` with HTTP `502`).
 - **Kafka Coexistence:** In gRPC mode, Admin suppresses duplicate `ADMIN_ENFORCEMENT_REQUESTED` commands (emitting only informational `ADMIN_MODERATION_DECISION_RECORDED`), while Expense (`EXPENSE_CANCELLED`) and Media (`MEDIA_DELETED`) still publish domain lifecycle events to Kafka.
@@ -79,8 +79,8 @@ Expense (`RestGroupMembershipClient`) and Media (`RestClientGroupAuthorizationCl
 - In Admin Service, `AdminAuditLog` is annotated `@Immutable` (Hibernate ignores updates), repositories expose append/read operations without update/delete endpoints, and `GET /api/v1/admin/audit-logs` restricts read access strictly to `ROLE_ADMIN` (`ROLE_MODERATOR` receives `403`).
 
 ### 15. How does Docker Compose orchestrate the entire system cleanly?
-- [compose.member2.yaml](file:///C:/Project/CircleUp/Member2-Integration/compose.member2.yaml) defines healthchecks on PostgreSQL, Kafka, MinIO, ClamAV, Expense, Media, Admin, and APISIX, using `condition: service_healthy` dependency ordering so Spring Boot services start only after Postgres/Kafka/MinIO/ClamAV are ready, `kafka-init` guarantees all 4 topics exist, and persistent named volumes (`postgres_data`, `minio_data`, `clamav_db`) retain state across restarts.
-- [compose.dev-mocks.yaml](file:///C:/Project/CircleUp/Member2-Integration/compose.dev-mocks.yaml) layers `dev-auth-issuer`, `mock-group-service`, `demo-seed`, and dev APISIX routes cleanly on top without altering production files.
+- [compose.member2.yaml](file:///C:/Project/LooPzyy/Member2-Integration/compose.member2.yaml) defines healthchecks on PostgreSQL, Kafka, MinIO, ClamAV, Expense, Media, Admin, and APISIX, using `condition: service_healthy` dependency ordering so Spring Boot services start only after Postgres/Kafka/MinIO/ClamAV are ready, `kafka-init` guarantees all 4 topics exist, and persistent named volumes (`postgres_data`, `minio_data`, `clamav_db`) retain state across restarts.
+- [compose.dev-mocks.yaml](file:///C:/Project/LooPzyy/Member2-Integration/compose.dev-mocks.yaml) layers `dev-auth-issuer`, `mock-group-service`, `demo-seed`, and dev APISIX routes cleanly on top without altering production files.
 
 ### 16. How does the independent demo environment differ from production integration?
 In production, `compose.dev-mocks.yaml` is omitted: Identity Service supplies real OIDC/JWKS/public-key JWTs, Group Service supplies real memberships/rules, an ingress proxy terminates TLS/HTTPS externally, and `demo-seed` does not run. Because microservices communicate via standard RS256 JWTs, Group REST contracts, and Kafka envelopes, swapping local mocks for teammate services requires only environment-variable configuration.

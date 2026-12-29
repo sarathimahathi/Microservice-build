@@ -20,7 +20,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * User-submitted moderation report referencing an external CircleUp resource
+ * User-submitted moderation report referencing an external LooPzyy resource
  * by opaque identifier and storing its moderation queue lifecycle state.
  */
 @Entity

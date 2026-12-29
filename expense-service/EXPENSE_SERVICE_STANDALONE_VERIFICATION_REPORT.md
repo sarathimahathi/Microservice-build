@@ -1,7 +1,7 @@
-﻿# CircleUp Expense Service â€” Standalone Verification Report
+﻿# LooPzyy Expense Service â€” Standalone Verification Report
 
 **Date:** 2026-12-25
-**Target Directory:** `C:\Project\CircleUp\Expense-Service-Verify\expense-service`
+**Target Directory:** `C:\Project\LooPzyy\Expense-Service-Verify\expense-service`
 **Git State:** Detached `HEAD` worktree
 **Commit Verified:** `d6bdef41c7d75fc663b077cba9361b33c86a40a1` (`d6bdef4` â€” `feat(expense): improve security and integration readiness`)
 
@@ -194,7 +194,7 @@ Verified inside isolated Docker network `circleup-verify-net` (`verify-expense-p
 - **Identity & Access Service:** Real JWT `issuer-uri` / `jwk-set-uri` configuration and claim mapping contract.
 - **Group Service:** Confirmed REST endpoint URL, authorization/membership contract, and lifecycle rules before enabling `GROUP_SERVICE_ENABLED=true`.
 - **Apache APISIX Gateway:** Route mapping, header preservation (`Idempotency-Key`, `X-Correlation-Id`, `Authorization`), and edge protection for `/actuator/**` and Swagger.
-- **Team Kafka & Downstream Consumers:** Integration into shared CircleUp Compose/broker and Notification Service `eventId` deduplication verification, plus Admin/Moderation confirmation on audit-event ownership.
+- **Team Kafka & Downstream Consumers:** Integration into shared LooPzyy Compose/broker and Notification Service `eventId` deduplication verification, plus Admin/Moderation confirmation on audit-event ownership.
 
 ---
 

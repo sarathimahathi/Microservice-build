@@ -55,6 +55,20 @@ public class CallRepository {
             """, Boolean.class,id,user,user));
     }
 
+    boolean linkGuest(UUID id, long user) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS(SELECT FROM call_sessions WHERE call_id=? AND user_id=?
+                AND link_guest AND left_at IS NULL AND NOT pending)
+            """,Boolean.class,id,user));
+    }
+
+    boolean openGuestLink(UUID id) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS(SELECT FROM meeting_links WHERE call_id=? AND guest_issuer IS NOT NULL
+                AND expires_at>now())
+            """,Boolean.class,id));
+    }
+
     void close(UUID id, Long user) {
         if (user == null) {
             db.update("UPDATE call_rooms SET ended_at=clock_timestamp() WHERE id=?",id);

@@ -327,7 +327,7 @@ export function DashboardPage() {
       <div className="wa-empty-welcome-wrap">
         <div className="wa-welcome-card">
           <img src={circleUpMark} alt="" width={60} height={60} />
-          <h1 className="wa-welcome-title">CircleUp Workspace</h1>
+          <h1 className="wa-welcome-title">LooPzyy Workspace</h1>
           <p className="wa-welcome-text">
             Select a group from your conversation list to browse shared photos, expenses, and
             group balances in one place.

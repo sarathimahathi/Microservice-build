@@ -1,6 +1,6 @@
-﻿# CircleUp â€” Complete Project-Wide Final Readiness Audit
+﻿# LooPzyy â€” Complete Project-Wide Final Readiness Audit
 
-**Workspace:** `C:\Project\CircleUp\Member2-Integration`
+**Workspace:** `C:\Project\LooPzyy\Member2-Integration`
 **Git Branch:** `member2-integration`
 **Audit Nature:** Strictly Read-Only Comprehensive Audit (zero project code/config edits)
 
@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary
 
-CircleUp comprises three independent **Spring Boot 4.2.1 (Java 21)** backend microservices (**Expense Service**, **Media Service**, **Admin/Moderation Service**), an **Apache APISIX** standalone API Gateway, a **React 19 + Vite + TypeScript** frontend, three separated **PostgreSQL 16** databases (`expense_db`, `media_db`, `admin_db`), **Apache Kafka 4.0** (KRaft), **MinIO**, and **ClamAV**, plus local development substitutes (`dev-auth-issuer`, `mock-group-service`, `demo-seed`).
+LooPzyy comprises three independent **Spring Boot 4.2.1 (Java 21)** backend microservices (**Expense Service**, **Media Service**, **Admin/Moderation Service**), an **Apache APISIX** standalone API Gateway, a **React 19 + Vite + TypeScript** frontend, three separated **PostgreSQL 16** databases (`expense_db`, `media_db`, `admin_db`), **Apache Kafka 4.0** (KRaft), **MinIO**, and **ClamAV**, plus local development substitutes (`dev-auth-issuer`, `mock-group-service`, `demo-seed`).
 
 All three owned backend microservices and the React frontend are functionally complete and integrated for academic demonstration behind APISIX:
 - **End-to-end synchronous workflows** (auth, group discovery, expenses, adjustments, balances, settlements, media uploads/downloads, albums, reporting, moderation, audit logs) operate cohesively across the UI, APISIX, backend services, PostgreSQL, MinIO, and ClamAV.
@@ -69,7 +69,7 @@ Kafka Topic circleup.admin.enforcement.v1 â”€â”€â–¶ Media AdminEnf
 - **Controllers (`6`, `15` operations):** `MediaUploadController`, `MediaCompletionController`, `MediaRetrievalController`, `MediaManagementController`, `AlbumController`, `StorageUsageController`.
 - **Verified Media Lifecycle:**
   1. `UploadSessionService` verifies group upload permission (`rules.photos=true`), reserves quota under pessimistic lock (`storage_usage` `CHECK (used_bytes + reserved_bytes <= quota_limit_bytes)`), writes `PENDING_UPLOAD` + `INITIATED`, and issues `300s` MinIO presigned `POST` policy.
-  2. Browser uploads directly to private bucket `circleup-media` without CircleUp JWT.
+  2. Browser uploads directly to private bucket `circleup-media` without LooPzyy JWT.
   3. `UploadCompletionService` verifies MinIO object existence/size/type, computes SHA-256, transitions asset to `UPLOADED`, and commits quota.
   4. `MediaProcessingWorker` (`5s` scheduler) streams object from MinIO to ClamAV (`zINSTREAM :3310`); infected/corrupt files are deleted from MinIO, quota released, status `REJECTED`, and `MEDIA_REJECTED` enqueued. Clean images produce `SMALL` (`200px`), `MEDIUM` (`600px`), and `LARGE` (`1200px`) thumbnails, status `READY`/`CLEAN`, and `MEDIA_READY` outbox row.
   5. Gallery (`GET /groups/{id}/media`), detail, presigned thumbnails/download (`300s`), uploader-only caption `PATCH`, uploader-only soft `DELETE /media/{id}`, and full album CRUD (`albums`, `album_items`, cover clearing) execute atomically with post-commit MinIO deletion.
@@ -169,7 +169,7 @@ Direct code inspection and read-only live database inspection confirm strict sch
 
 ## 13. CI/CD Audit
 
-- **CI Status:** **C. CI does not exist.** Verified `.github/` directory does not exist anywhere in `C:\Project\CircleUp\Member2-Integration`. There are no automated GitHub Actions workflows for Maven tests, Vitest, TypeScript checks, linting, or Docker builds.
+- **CI Status:** **C. CI does not exist.** Verified `.github/` directory does not exist anywhere in `C:\Project\LooPzyy\Member2-Integration`. There are no automated GitHub Actions workflows for Maven tests, Vitest, TypeScript checks, linting, or Docker builds.
 - **CD Status:** **C. CD does not exist.** Verified zero deployment workflows, automated image tagging/publishing (`ghcr.io` / Docker Hub), environment approvals, or automated rollback pipelines exist.
 
 ---

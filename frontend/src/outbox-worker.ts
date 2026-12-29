@@ -1,3 +1,4 @@
+import { observeChatTime } from "./chatTime";
 import { backend } from "./endpoints";
 import { me } from "./api";
 import { checkConnection } from "./connectivity";
@@ -71,6 +72,7 @@ async function post(session: Session, form: FormData): Promise<ResponseData> {
     credentials: "omit",
     signal: AbortSignal.timeout(20000),
   });
+  observeChatTime(res);
   if (res.status === 409) throw new AudienceChanged();
   if (!res.ok) throw Error("Background delivery unavailable");
   return res.json();

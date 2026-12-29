@@ -54,7 +54,7 @@ function resolveDownloadFilename(
     return primary;
   }
   const fallback = (fallbackFilename ?? '').trim();
-  return fallback || 'circleup-image';
+  return fallback || 'loopzyy-image';
 }
 
 function isExpiredStorageResponse(status: number): boolean {

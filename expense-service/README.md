@@ -1,6 +1,6 @@
-# CircleUp Expense Service
+# LooPzyy Expense Service
 
-Spring Boot 4.2.1 (Java 21) microservice responsible for **expenses, split calculations, adjustments, cancellations, net balances, debt simplification, settlements, audit logging, idempotency, and transactional outbox event recording** in CircleUp.
+Spring Boot 4.2.1 (Java 21) microservice responsible for **expenses, split calculations, adjustments, cancellations, net balances, debt simplification, settlements, audit logging, idempotency, and transactional outbox event recording** in LooPzyy.
 
 For cross-service integration requirements (Group Service, Identity Service, Apache APISIX), unresolved external contracts, and the integration checklist, see [docs/INTEGRATION_READINESS.md](docs/INTEGRATION_READINESS.md).
 

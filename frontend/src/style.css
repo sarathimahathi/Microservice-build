@@ -16,6 +16,14 @@
   border-radius: 34px;
   box-shadow: 0 18px 70px #03291f50;
 }
+.circlePreview .previewLogo {
+  display: block;
+  width: min(232px, 100%);
+  aspect-ratio: 800 / 186;
+  margin-inline: auto;
+  background: #008060;
+  mask: url(/loopzyy-wordmark.svg) center/contain no-repeat;
+}
 .circlePreview p { color: #44655e; line-height: 1.55; }
 :root {
   font:

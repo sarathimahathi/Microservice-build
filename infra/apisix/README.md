@@ -1,6 +1,6 @@
 # Apache APISIX API Gateway (Standalone Mode)
 
-CircleUp runs Apache APISIX `3.11.0-debian` in YAML-backed standalone data-plane mode (`deployment.role: data_plane`, `config_provider: yaml`) with no `etcd` dependency.
+LooPzyy runs Apache APISIX `3.11.0-debian` in YAML-backed standalone data-plane mode (`deployment.role: data_plane`, `config_provider: yaml`) with no `etcd` dependency.
 
 ## Configuration Files
 - `infra/apisix/config.yaml` — APISIX listener (`9080`), `radixtree_uri_with_parameter` router, Control API (`127.0.0.1:9090`), and sanitized JSON access logging.

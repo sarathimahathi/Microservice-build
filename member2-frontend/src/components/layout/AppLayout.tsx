@@ -66,7 +66,7 @@ export function AppLayout() {
         ? 'Album'
         : location.pathname.startsWith('/admin/reports/')
           ? 'Report Review'
-          : (currentRoute?.label ?? 'CircleUp');
+          : (currentRoute?.label ?? 'LooPzyy');
 
   const isTimelineRoute =
     location.pathname === '/dashboard' || location.pathname === '/';

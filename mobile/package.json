@@ -1,5 +1,5 @@
 {
-  "name": "circleup-mobile",
+  "name": "loopzyy-mobile",
   "version": "1.0.0",
   "private": true,
   "overrides": {"metro": {"image-size": "$image-size"}, "semver@6": "6.3.2", "postcss": "8.5.35", "@expo/cli": {"tar": "8.1.9"}},

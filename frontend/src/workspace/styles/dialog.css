@@ -1,0 +1,94 @@
+:host {
+  display: block;
+  height: 100%;
+  color: var(--color-text-primary);
+  background: var(--color-bg-subtle);
+  font: 15px/1.5 var(--font-sans);
+}
+.serviceShell {
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+.serviceBody {
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 26px);
+  overscroll-behavior: contain;
+  flex: 1;
+  scrollbar-width: thin;
+}
+.serviceNav,
+.serviceTabs,
+.serviceNav strong,
+.serviceNav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.serviceNav {
+  flex: none;
+  padding: 12px 18px;
+  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border);
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.serviceNav select {
+  border: 1px solid var(--color-border);
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-weight: 600;
+  max-width: min(32%, 280px);
+  background: var(--color-bg-subtle);
+  color: inherit;
+}
+.serviceNav a {
+  padding: 9px 14px;
+  text-decoration: none;
+  color: inherit;
+  border-radius: 24px;
+  font-weight: 600;
+}
+.serviceNav svg {
+  width: 18px;
+  height: 18px;
+}
+.serviceNav a.active,
+.serviceNav a:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-hover);
+}
+.galleryNote {
+  font-size: 14px;
+  margin: 0 0 16px;
+  color: var(--color-text-secondary);
+  border-left: 3px solid var(--color-accent);
+  padding-left: 12px;
+}
+@media (max-width: 760px) {
+  .serviceNav {
+    padding: 10px;
+  }
+  .serviceNav select {
+    max-width: 75%;
+  }
+  .serviceTabs {
+    width: 100%;
+    order: 3;
+    gap: 3px;
+    justify-content: space-around;
+  }
+  .serviceTabs a {
+    padding: 7px;
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .serviceTabs svg {
+    display: none;
+  }
+}

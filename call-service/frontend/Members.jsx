@@ -86,7 +86,7 @@ export function Members({Studio,setup}){
       }else open(await api('/demo/groups',values))
     })
   }
-  if(!ready)return <main className="wrap">Opening CircleUp…</main>
+  if(!ready)return <main className="wrap">Opening LooPzyy…</main>
   return <>
     {offer&&!occupied&&<section className="ring" role="alert" aria-label="Incoming group call">
       <div><small>INCOMING {offer.recipient?'PRIVATE ':''}{offer.kind} CALL</small><h2>{offer.title}</h2>
@@ -98,7 +98,7 @@ export function Members({Studio,setup}){
     </section>}
     {selected?<Studio key={selected.visit||selected.id} selected={selected} guest={user} setup={setup} back={()=>open(null)}
       logout={reset} answer={answer} answered={()=>setAnswer(null)} occupy={occupy}/>:
-    <div className="welcome"><header><div className="wrap row"><b className="brand"><i><AudioLines/></i>CircleUp</b>
+    <div className="welcome"><header><div className="wrap row"><b className="brand"><i><AudioLines/></i>LooPzyy</b>
     {user&&<button onClick={logout}>Sign out</button>}</div></header>
     <main><small>{user?'SIGNED IN AS '+user.name:first?'PRIVATE SETUP':joining?'GROUP INVITATION':'MEMBER ACCESS'}</small>
     <h1>{!user?create?'Create account':'Sign in':joining?'Join this group?':'Your groups'}</h1>

@@ -1,4 +1,4 @@
-# CircleUp Admin & Moderation Service
+# LooPzyy Admin & Moderation Service
 
 Spring Boot 4.2.1 (Java 21) microservice responsible for **moderation report intake, priority-ordered moderator queues, lifecycle transitions, approve/dismiss moderation decisions, self-moderation protection, immutable audit logging (`AdminAuditLog`), synchronous internal gRPC moderation enforcement, and transactional outbox Kafka publishing (`ADMIN_ENFORCEMENT_REQUESTED` / `ADMIN_MODERATION_DECISION_RECORDED`)**.
 
@@ -102,7 +102,7 @@ With default `SERVER_PORT=8083`:
 ## 5. Standalone Test Execution
 Admin Service tests run automatically with Testcontainers PostgreSQL 16 and `@EmbeddedKafka`:
 ```powershell
-Set-Location 'C:\Project\CircleUp\Member2-Integration\admin-service'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration\admin-service'
 .\mvnw.cmd test
 ```
 

@@ -122,7 +122,7 @@ export function IncomingCall({
       <div className="ringBar">
         <span>
           <MessageCircle aria-hidden="true" />
-          CircleUp
+          LooPzyy
         </span>
         <button
           className="ringSound"
@@ -179,7 +179,7 @@ function TitleBar({
     <div className="callBar">
       <span>
         <MessageCircle />
-        CircleUp
+        LooPzyy
       </span>
       <small>
         <Lock />
@@ -199,6 +199,7 @@ function TitleBar({
 }
 export type Ended = {
   id: string;
+  guest?: boolean;
   name: string;
   type: Kind;
   invitees?: string[];
@@ -222,18 +223,18 @@ export function CallEnded({
         <h2>{ended.name}</h2>
         <p>Call ended</p>
         <div>
-          <button onClick={message}>
+          {!ended.guest && <button onClick={message}>
             <span>
               <MessageSquare />
             </span>
             Message
-          </button>
-          <button onClick={again}>
+          </button>}
+          {!ended.guest && <button onClick={again}>
             <span>
               <Phone />
             </span>
             Call again
-          </button>
+          </button>}
           <button onClick={close}>
             <span>
               <X />
@@ -283,6 +284,16 @@ export function CallWindow({
   const [roster, setRoster] = useState<Roster>({ people: {}, invited: [] });
   const [popup, pop] = useState("");
   const [sending, setSending] = useState(false);
+  const canInviteGuests = !!group && !group.direct && !session.invitees;
+  const liveLink = useRef<{callId: string; url: string} | undefined>(undefined);
+  async function shareUrl() {
+    if (!canInviteGuests) return callUrl(call.id, true);
+    if (liveLink.current?.callId === call.id) return liveLink.current.url;
+    const link = await api<{id: string}>("calls/" + call.id + "/links", "POST");
+    const url = callUrl(link.id);
+    liveLink.current = {callId: call.id, url};
+    return url;
+  }
   async function sendLink() {
     if (!group || sending || session.invitees) return;
     setSending(true);
@@ -291,7 +302,7 @@ export function CallWindow({
         group,
         (call.type === "VIDEO" ? "Video" : "Voice") +
           " call in progress\n" +
-          callUrl(call.id, true),
+            await shareUrl(),
       );
       pop("");
       flash("Call invitation queued");
@@ -564,12 +575,14 @@ export function CallWindow({
             <small>
               {session.invitees
                 ? "Only selected people can join."
+                  : canInviteGuests
+                  ? "Anyone with this link can sign in and join this call. The group chat stays private."
                 : "Only members of this chat can join."}
             </small>
             <button
               onClick={() =>
-                void navigator.clipboard
-                  .writeText(callUrl(call.id, true))
+                  void shareUrl()
+                    .then(url => navigator.clipboard.writeText(url))
                   .then(() => {
                     pop("");
                     flash("Call link copied");
@@ -670,12 +683,12 @@ export function CallWindow({
           >
             <Users />
           </button>
-          <button title="Share call link" onClick={() => tool("link")}>
+          {!session.guest && <button title="Share call link" onClick={() => tool("link")}>
             <Link2 />
-          </button>
-          <button title="Message" onClick={() => minimize(true)}>
+          </button>}
+          {!session.guest && <button title="Message" onClick={() => minimize(true)}>
             <MessageSquare />
-          </button>
+          </button>}
         </div>
         <button
           className="endButton"

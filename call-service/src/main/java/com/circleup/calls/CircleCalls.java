@@ -16,6 +16,10 @@ class CircleCalls {
     private final JdbcTemplate db;
     private final CallService calls;
     private final String chat;
+    @Value("${GROUP_SERVICE_BASE_URL:http://groups:8082}")
+    private String groups;
+    @org.springframework.beans.factory.annotation.Autowired
+    private CallRepository repo;
 
     CircleCalls(JdbcTemplate db, CallService calls, @Value("${CHAT_URL}") String chat) {
         this.db=db;
@@ -24,24 +28,47 @@ class CircleCalls {
     }
 
     record Start(Call.Type type, Set<String> invitees) {}
-    record LinkRequest(Call.Type type, java.time.Instant startsAt) {}
+    record LinkRequest(Call.Type type, java.time.Instant startsAt, boolean allowGuests) {}
     record Link(UUID id, UUID room, Call.Type type, java.time.Instant startsAt,
                 java.time.Instant expiresAt, UUID callId) {}
 
     @PostMapping("/rooms/{room}/links")
     Link createLink(@PathVariable UUID room,@RequestHeader("Authorization") String auth,
                     @RequestBody LinkRequest request) {
-        RoomAccess.require(chat,room,auth);
+        var access=RoomAccess.require(chat,room,auth);
         var now=java.time.Instant.now();
         var start=request.startsAt();
         if(request.type()==null || start!=null && (start.isBefore(now) || start.isAfter(now.plusSeconds(31536000))))
             throw new ResponseStatusException(BAD_REQUEST);
         var link=new Link(UUID.randomUUID(),room,request.type(),start,
             start==null ? now.plusSeconds(86400) : start.plusSeconds(3600),null);
-        db.update("INSERT INTO meeting_links(id,room,kind,starts_at,expires_at) VALUES(?,?,?,?,?)",
+        boolean share=request.allowGuests() && !access.direct();
+        db.update("INSERT INTO meeting_links(id,room,kind,starts_at,expires_at,guest_issuer) VALUES(?,?,?,?,?,?)",
             link.id(),room,request.type().name(),start==null?null:java.sql.Timestamp.from(start),
-            java.sql.Timestamp.from(link.expiresAt()));
+            java.sql.Timestamp.from(link.expiresAt()),share?access.uid():null);
         return link;
+    }
+
+    // An ordinary call ID is visible in history. Never use it as a guest credential.
+    @PostMapping("/{id}/links")
+    @Transactional
+    public Link shareLive(@PathVariable UUID id,@ModelAttribute("context") Context ctx,
+                          @RequestHeader("Authorization") String auth) {
+        var access=RoomAccess.require(chat,ctx.room(),auth);
+        var call=repo.load(id,true);
+        if (!call.isActive()) throw new ResponseStatusException(GONE);
+        if (access.direct() || !call.mutedByUser().containsKey(ctx.user())
+                || Boolean.TRUE.equals(db.queryForObject("SELECT restricted FROM call_rooms WHERE id=?",Boolean.class,id)))
+            throw new ResponseStatusException(FORBIDDEN);
+        var key=UUID.randomUUID();
+        var expiry=java.time.Instant.now().plusSeconds(86400);
+        db.update("INSERT INTO meeting_links(id,room,kind,expires_at,call_id,guest_issuer) VALUES(?,?,?,?,?,?)",
+            key,ctx.room(),call.type().name(),java.sql.Timestamp.from(expiry),id,access.uid());
+        return new Link(key,ctx.room(),call.type(),null,expiry,id);
+    }
+
+    private String issuer(Link link) {
+        return db.queryForObject("SELECT guest_issuer FROM meeting_links WHERE id=?",String.class,link.id());
     }
 
     private Link link(UUID key,String auth,boolean lock) {
@@ -51,7 +78,8 @@ class CircleCalls {
                 r.getTimestamp("expires_at").toInstant(),r.getObject("call_id",UUID.class)),key);
         if(links.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
         var link=links.getFirst();
-        RoomAccess.require(chat,link.room(),auth);
+        if (issuer(link)!=null) RoomAccess.subject(groups,auth);
+        else RoomAccess.require(chat,link.room(),auth);
         if(link.callId()!=null && !calls.get(link.callId()).isActive()) throw new ResponseStatusException(GONE);
         return link;
     }
@@ -67,14 +95,37 @@ class CircleCalls {
         var link=link(key,auth,true);
         if(link.startsAt()!=null && link.startsAt().isAfter(java.time.Instant.now()))
             throw new ResponseStatusException(CONFLICT,"Scheduled call has not started");
+        if(issuer(link)!=null) {
+            try {
+                RoomAccess.require(chat,link.room(),auth);
+            } catch(ResponseStatusException ex) {
+                if(ex.getStatusCode().value()!=403) throw ex;
+                return enterGuest(link,RoomAccess.subject(groups,auth));
+            }
+        }
         if(link.callId()==null) {
-            var call=start(link.room(),auth,new Start(link.type(),null));
+            var call=startRoom(link.room(),auth,new Start(link.type(),null),issuer(link)!=null);
             db.update("UPDATE meeting_links SET call_id=? WHERE id=?",call.id(),key);
             return Map.of("call",call,"host",true);
         }
         var ctx=context(Map.of("id",link.callId().toString()),auth);
         var joined=action(link.callId(),"join",ctx);
         return Map.of("call",joined,"host",calls.get(link.callId()).hostId()==ctx.user());
+    }
+
+    private Map<String,Object> enterGuest(Link link,String subject) {
+        long user=account(subject);
+        Call call;
+        if (link.callId()==null) {
+            call=calls.startLinkedCall(callGroup(link.room()),user,link.type());
+            db.update("UPDATE meeting_links SET call_id=? WHERE id=?",call.id(),link.id());
+            db.update("INSERT INTO call_invites(call_id,recipient) VALUES(?,?)",call.id(),issuer(link));
+        } else {
+            call=calls.joinLinkedCall(link.callId(),user);
+        }
+        db.update("UPDATE call_sessions SET link_guest=true WHERE call_id=? AND user_id=? AND left_at IS NULL",
+            call.id(),user);
+        return Map.of("call",call,"host",call.hostId()==user,"guest",true);
     }
     record Context(long group, long user, UUID room) {}
 
@@ -88,13 +139,19 @@ class CircleCalls {
     @PostMapping("/rooms/{room}")
     @Transactional
     public Call start(@PathVariable UUID room,@RequestHeader("Authorization") String auth,@RequestBody Start input) {
-        var access=RoomAccess.require(chat,room,auth);
-        long group=db.queryForObject("""
+        return startRoom(room,auth,input,false);
+    }
+    private long callGroup(UUID room) {
+        return db.queryForObject("""
             INSERT INTO demo_groups(title,invite,room) VALUES(?,gen_random_uuid(),?)
             ON CONFLICT(room) DO UPDATE SET room=excluded.room RETURNING id
             """,Long.class,room.toString(),room);
+    }
+    private Call startRoom(UUID room,String auth,Start input,boolean shareable) {
+        var access=RoomAccess.require(chat,room,auth);
+        long group=callGroup(room);
         var others=access.members().stream().filter(uid->!uid.equals(access.uid())).toList();
-        if(others.isEmpty() || access.direct() && others.size()!=1) throw new ResponseStatusException(FORBIDDEN);
+        if((others.isEmpty() && !shareable) || access.direct() && others.size()!=1) throw new ResponseStatusException(FORBIDDEN);
         if(input.invitees()!=null) {
             if(input.invitees().isEmpty() || !others.containsAll(input.invitees()) ||
                     input.invitees().size()>=CallService.MAX_PARTICIPANTS)
@@ -129,7 +186,16 @@ class CircleCalls {
         var call=calls.get(UUID.fromString(path.get("id")));
         UUID room=db.queryForObject("SELECT room FROM demo_groups WHERE id=?",UUID.class,call.groupId());
         if(room==null) throw new ResponseStatusException(FORBIDDEN);
-        var access=RoomAccess.require(chat,room,auth);
+        RoomAccess access;
+        try {
+            access=RoomAccess.require(chat,room,auth);
+        } catch(ResponseStatusException ex) {
+            if(ex.getStatusCode().value()!=403 || !call.isActive()) throw ex;
+            String subject=RoomAccess.subject(groups,auth);
+            var guests=db.queryForList("SELECT id FROM demo_guests WHERE subject=?",Long.class,subject);
+            if(guests.isEmpty() || !repo.linkGuest(call.id(),guests.getFirst())) throw ex;
+            return new Context(call.groupId(),guests.getFirst(),room);
+        }
         var ids=db.queryForList("SELECT id FROM demo_guests WHERE subject=?",Long.class,access.uid());
         long user=ids.isEmpty()?account(access.uid()):ids.getFirst();
         if(call.recipientId()!=null && user!=call.hostId() && user!=call.recipientId())
@@ -145,6 +211,9 @@ class CircleCalls {
     @GetMapping("/{id}")
     Map<String,Object> get(@PathVariable UUID id,@ModelAttribute("context") Context ctx) {
         var call=calls.get(id);
+        if (repo.linkGuest(id,ctx.user()))
+            return Map.of("room",ctx.room(),"call",call,"user",ctx.user(),"people",Map.of(),
+                "restricted",false,"invited",List.of());
         var people=new HashMap<Long,String>();
         db.query("""
             SELECT DISTINCT g.id,g.subject FROM demo_guests g JOIN call_sessions s ON s.user_id=g.id
@@ -160,6 +229,7 @@ class CircleCalls {
         long user=ctx.user();
         return switch(action) {
             case "join" -> {
+                if (repo.linkGuest(id,user)) throw new ResponseStatusException(FORBIDDEN);
                 db.update("INSERT INTO demo_members VALUES(?,?) ON CONFLICT DO NOTHING",ctx.group(),user);
                 yield calls.join(id,user);
             }

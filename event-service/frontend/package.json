@@ -1,5 +1,5 @@
 {
-  "name": "circleup-events",
+  "name": "loopzyy-events",
   "private": true,
   "scripts": {
     "build": "esbuild app.jsx --bundle --minify --outfile=../src/main/resources/static/app.js"

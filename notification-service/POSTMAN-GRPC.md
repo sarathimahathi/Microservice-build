@@ -1,4 +1,4 @@
-# CircleUp notifications • Test gRPC in Postman
+# LooPzyy notifications • Test gRPC in Postman
 
 ## 1. Start the service
 

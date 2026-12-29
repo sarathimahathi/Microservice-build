@@ -26,9 +26,10 @@ else:
 
 with env.open("a") as out:
     existing = env.read_text().splitlines()
-    for key in ("CALLS_PASSWORD", "EVENTS_PASSWORD", "NOTIFICATIONS_PASSWORD", "REPLICATION_PASSWORD", "PATRONI_PASSWORD", "REDIS_PASSWORD"):
+    for key in ("CALLS_PASSWORD", "EVENTS_PASSWORD", "NOTIFICATIONS_PASSWORD", "REPLICATION_PASSWORD", "PATRONI_PASSWORD", "REDIS_PASSWORD",
+                "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "GRPC_INTERNAL_SHARED_SECRET", "EXPENSE_DB_PASSWORD", "MEDIA_DB_PASSWORD", "ADMIN_DB_PASSWORD"):
         if not any(line.startswith(key + "=") for line in existing):
-            print("\n" + key + "=" + secrets.token_hex(32), file=out)
+            print("\n" + key + "=" + secrets.token_hex(10 if key == "MINIO_ACCESS_KEY" else 32), file=out)
 
 origin = "https://" + domain
 # An optional, exact frontend origin for a separate Vercel deployment.

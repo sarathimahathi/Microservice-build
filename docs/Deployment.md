@@ -1,4 +1,4 @@
-# CircleUp deployment and PostgreSQL
+# LooPzyy deployment and PostgreSQL
 
 ## Android passkeys
 
@@ -53,7 +53,7 @@ docker compose -p circle-rehearsal -f compose.yaml -f smoke.yaml down
 For the public server follow these steps.
 
 1. Point the DNS A record for your app to the server. Only set AAAA if IPv6 works. Allow inbound TCP 80 and 443 and restrict SSH to trusted administrators. Keep port 5432 private.
-2. Run `python deploy/package.py` from the full project root with Python 3.9 or newer. Transfer `dist/CircleUp-server.tar.gz` privately to an empty directory on the server. Run `tar -xzf CircleUp-server.tar.gz` and then `cd circleup`. This server bundle excludes local accounts, chat history, media, credentials and mobile build tools. Keep the full project on your development computer for building the APK. If you need existing accounts and chats, plan the migration before switching clients to the new address.
+2. Run `python deploy/package.py` from the full project root with Python 3.9 or newer. Transfer `dist/LooPzyy-server.tar.gz` privately to an empty directory on the server. Run `tar -xzf LooPzyy-server.tar.gz` and then `cd circleup`. This server bundle excludes local accounts, chat history, media, credentials and mobile build tools. Keep the full project on your development computer for building the APK. If you need existing accounts and chats, plan the migration before switching clients to the new address.
 3. Run the following from the extracted project root on the server. Replace app.example.com with your real domain throughout.
 
 ```sh
@@ -150,7 +150,7 @@ Test on staging first. Rebuild the corresponding service with docker compose up 
 
 ## 4. Install the clients
 
-**Windows** — Open your HTTPS site in Microsoft Edge. Sign in, use the app installation icon or the Apps menu and choose to install CircleUp. Launch it from Start. It uses a standalone window and requires the server to be online. There is no separate Windows executable. Android Chrome also supports installation from the browser.
+**Windows** — Open your HTTPS site in Microsoft Edge. Sign in, use the app installation icon or the Apps menu and choose to install LooPzyy. Launch it from Start. It uses a standalone window and requires the server to be online. There is no separate Windows executable. Android Chrome also supports installation from the browser.
 
 **Android ARM64** — Use the project on Windows with Android Studio, SDK, Node and JDK keytool available. Create a private release key once outside the repository. Choose a strong password and keep the key and password backed up separately. Reuse the same key for updates. The script expects the circleup alias and matching store and key passwords.
 
@@ -159,7 +159,7 @@ keytool -genkeypair -storetype PKCS12 -keystore "$HOME\circleup.p12" -alias circ
 .\build-android.ps1 -Domain app.example.com -Keystore "$HOME\circleup.p12" -VersionCode 1
 ```
 
-Use CircleUp-release.apk. Increase VersionCode on each release. The application ID is dev.circle.groups. Confirm it before publishing. CircleUp-local.apk is for local testing. A browser-installed app and a signed APK are different installation options. Test permissions, logout, background sharing and token expiry on a physical phone. The shell holds only a short-lived access token in memory. Continuous background updates after token expiry are not guaranteed.
+Use LooPzyy-release.apk. Increase VersionCode on each release. The application ID is dev.circle.groups. Confirm it before publishing. LooPzyy-local.apk is for local testing. A browser-installed app and a signed APK are different installation options. Test permissions, logout, background sharing and token expiry on a physical phone. The shell holds only a short-lived access token in memory. Continuous background updates after token expiry are not guaranteed.
 
 ## 5. Operations before going live
 

@@ -53,7 +53,7 @@ try {
     if (!$user) {throw 'Missing subject in the Keycloak token.'}
     $headers=@{Authorization="Bearer $token"}
     $url="$api/api/notifications"
-    $data=@{eventId=[guid]::NewGuid().ToString();recipient=$user;category='EVENT';title='Docker test';body='CircleUp reminder'} | ConvertTo-Json
+    $data=@{eventId=[guid]::NewGuid().ToString();recipient=$user;category='EVENT';title='Docker test';body='LooPzyy reminder'} | ConvertTo-Json
     $req=@{Uri=$url;Method='Post';Headers=$headers;ContentType='application/json';Body=$data}
     $result=Invoke-RestMethod @req
     if ($result.status -ne 'CREATED') {throw 'Create failed'}

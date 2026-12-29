@@ -20,7 +20,7 @@ public class OpenApiConfig {
     public OpenAPI adminServiceOpenApi() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("CircleUp Admin & Moderation Service API")
+                        .title("LooPzyy Admin & Moderation Service API")
                         .description(
                                 "REST APIs for submitting moderation reports, triaging the moderation queue, "
                                         + "managing report lifecycle transitions, recording moderation decisions, "
@@ -36,7 +36,7 @@ public class OpenApiConfig {
                                         .type(SecurityScheme.Type.HTTP)
                                         .scheme("bearer")
                                         .bearerFormat("JWT")
-                                        .description("JWT Bearer access token issued by the CircleUp Identity Service.")
+                                        .description("JWT Bearer access token issued by the LooPzyy Identity Service.")
                         ));
     }
 }

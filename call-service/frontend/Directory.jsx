@@ -82,10 +82,10 @@ export function Directory({Studio,setup}){
   if(selected)return <Studio setup={setup} key={selected.id} guest={guest} selected={selected} logout={logout}
     back={()=>{sessionStorage.removeItem('group');choose(null)}}/>
   return <div className="welcome">
-    <header><div className="wrap row"><b className="brand"><i><AudioLines/></i>CircleUp</b>
+    <header><div className="wrap row"><b className="brand"><i><AudioLines/></i>LooPzyy</b>
       {guest&&<button onClick={logout}>New guest</button>}</div></header>
     <main><small>GROUP CALLS</small>
-      <h1>{link?'Group invitation':guest?'Your groups':'Join CircleUp'}</h1>
+      <h1>{link?'Group invitation':guest?'Your groups':'Join LooPzyy'}</h1>
       <p>{link?'Enter your name to open the group. Your microphone and camera stay off until you choose to join a call.':guest?'Signed in as '+guest.name+' · Guest #'+guest.id:'Use a display name for this tab. Each guest gets a separate identity.'}</p>
       {error&&<div role="status">{error}</div>}
       {guest&&groups.map(g=><button className="entry" key={g.id} onClick={()=>open(g)}>

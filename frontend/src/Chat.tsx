@@ -18,6 +18,7 @@ import {
   Headphones,
   User,
   ChartBar,
+  ReceiptText,
   CalendarDays,
   Sticker,
   MapPin,
@@ -58,6 +59,8 @@ const attachments = [
   ["Audio", Headphones, "#ff662e"],
   ["Location", MapPin, "#00a866"],
   ["Contact", User, "#049ce0"],
+  ["Expenses", ReceiptText, "#128468"],
+  ["Group gallery", Images, "#008c91"],
   ["Poll", ChartBar, "#e79910"],
   ["Event", CalendarDays, "#ed3272"],
   ["New sticker", Sticker, "#00b794"],
@@ -682,7 +685,7 @@ export function Chat({
             />
             <div className="attachMenu" aria-label="Attachments">
               {attachments
-                .filter(([label]) => !g.direct || (label !== "Location" && label !== "Event"))
+                .filter(([label]) => !g.direct || !["Location","Event","Expenses","Group gallery"].includes(label))
                 .map(([label, Icon, color]) => (
                   <button
                     key={label}

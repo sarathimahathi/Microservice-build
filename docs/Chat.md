@@ -1,4 +1,4 @@
-# Chat in CircleUp
+# Chat in LooPzyy
 
 Run the local stack with docker compose up -d --build from the project root. Start Vite with npm.cmd run live from frontend. Open http://localhost:5173 in separate browser profiles for two different users.
 
@@ -82,7 +82,7 @@ Deletion events reach connected devices over the chat socket. Reconnecting clien
 
 ## pgAdmin
 
-Refresh **CircleUp Docker → Databases → groups → Schemas → chat → Tables**. Look for messages, directs and receipts. Open Query Tool on groups to inspect metadata without downloading file bytes.
+Refresh **LooPzyy Docker → Databases → groups → Schemas → chat → Tables**. Look for messages, directs and receipts. Open Query Tool on groups to inspect metadata without downloading file bytes.
 
 ```sql
 SELECT id, room, name, encrypted, sent_at, mime, bytes, recipients, delivered, seen

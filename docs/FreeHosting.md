@@ -1,4 +1,4 @@
-# CircleUp on Vercel and a free Ubuntu server
+# LooPzyy on Vercel and a free Ubuntu server
 
 This is a small test deployment. The VM runs the existing production Compose stack. Vercel serves the browser app. Your laptop can be switched off after deployment. The server starts with empty databases. It does not copy local accounts, chats or attachments.
 
@@ -23,7 +23,7 @@ Run these commands in the repository root. Change the key filename and example I
 $key = "$HOME\Downloads\circleup.key"
 $ip = "203.0.113.10"
 python deploy/package.py
-scp -i $key .\dist\CircleUp-server.tar.gz "ubuntu@${ip}:~/"
+scp -i $key .\dist\LooPzyy-server.tar.gz "ubuntu@${ip}:~/"
 ssh -i $key "ubuntu@$ip"
 ```
 
@@ -35,7 +35,7 @@ For a fresh Ubuntu VM, follow [Docker's Ubuntu installation guide](https://docs.
 sudo docker version
 sudo docker compose version
 cd ~
-tar -xzf CircleUp-server.tar.gz
+tar -xzf LooPzyy-server.tar.gz
 cd circleup/deploy
 python3 prepare.py circleup-example.duckdns.org
 nano .env

@@ -1,6 +1,6 @@
-# CircleUp Setup & Execution Guide (Windows PowerShell)
+# LooPzyy Setup & Execution Guide (Windows PowerShell)
 
-This guide enables another developer or reviewer to start, verify, reset, and troubleshoot CircleUp independently on Windows using PowerShell.
+This guide enables another developer or reviewer to start, verify, reset, and troubleshoot LooPzyy independently on Windows using PowerShell.
 
 ---
 
@@ -44,7 +44,7 @@ Member2-Integration/
 Copy the environment templates if `.env` files do not already exist locally (never commit `.env`):
 
 ```powershell
-Set-Location 'C:\Project\CircleUp\Member2-Integration'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration'
 if (-not (Test-Path '.env')) { Copy-Item '.env.example' '.env' }
 if (-not (Test-Path 'member2-frontend\.env')) { Copy-Item 'member2-frontend\.env.example' 'member2-frontend\.env' }
 ```
@@ -83,7 +83,7 @@ openssl rsa -pubout -in 'infra\keys\dev-jwt-private.pem' -out 'infra\keys\dev-jw
 
 ### Step 1: Validate Compose and Start Containers
 ```powershell
-Set-Location 'C:\Project\CircleUp\Member2-Integration'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration'
 docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml config -q
 docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d
 ```
@@ -108,7 +108,7 @@ Invoke-RestMethod http://localhost:8083/actuator/health/readiness
 
 ### Step 3: Install & Start Frontend
 ```powershell
-Set-Location 'C:\Project\CircleUp\Member2-Integration\member2-frontend'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration\member2-frontend'
 npm install   # first run only
 npm run dev
 ```
@@ -121,7 +121,7 @@ Open **`http://localhost:5173`** in your browser.
 Re-run idempotent seeding anytime without duplicating rows or disturbing user-created records:
 
 ```powershell
-Set-Location 'C:\Project\CircleUp\Member2-Integration'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration'
 docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml run --rm demo-seed
 ```
 
@@ -139,7 +139,7 @@ docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml run --rm demo-s
 To stop containers while keeping `postgres_data`, `minio_data`, and `clamav_db` intact:
 
 ```powershell
-Set-Location 'C:\Project\CircleUp\Member2-Integration'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration'
 docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml stop
 ```
 

@@ -6,4 +6,4 @@ Docker Compose v2.39.4 parsed and validated the default and test configurations.
 
 For a complete host check, follow README.md. After creating an event, stop and restart the stack, then confirm it is still visible in the same group. Keep .env and the named volumes. Check docker compose logs if anything fails.
 
-The standalone scope ends at publishing ReminderDue. No Call Service, notification delivery, Keycloak or other CircleUp integration is included.
+The standalone scope ends at publishing ReminderDue. No Call Service, notification delivery, Keycloak or other LooPzyy integration is included.

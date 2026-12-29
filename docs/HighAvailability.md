@@ -1,4 +1,4 @@
-# CircleUp failover deployment
+# LooPzyy failover deployment
 
 The optional deploy/ha.yaml overlay creates a separate cluster for a **fresh** installation. The ordinary development stack and its pgAdmin port still use the existing PostgreSQL 16 volume. Never attach a PostgreSQL 16 data directory to PostgreSQL 17.
 

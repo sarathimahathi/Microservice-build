@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile for CircleUp Admin Service (Java 21, Spring Boot 4.2.1)
+# Multi-stage Dockerfile for LooPzyy Admin Service (Java 21, Spring Boot 4.2.1)
 FROM eclipse-temurin:21-jdk-noble AS builder
 
 WORKDIR /workspace

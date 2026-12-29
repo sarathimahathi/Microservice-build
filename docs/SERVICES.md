@@ -1,4 +1,4 @@
-# CircleUp Independent Service Documentation
+# LooPzyy Independent Service Documentation
 
 Each backend microservice owns its database, enforces fail-closed authentication and authorization, runs Flyway migrations automatically on startup, and can be started and tested independently.
 
@@ -43,7 +43,7 @@ Managed via `expense-service/src/main/resources/db/migration` (`ddl-auto=validat
 ```powershell
 docker run -d --rm --name exp-pg -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=test_pg -p 127.0.0.1:15432:5432 postgres:16-alpine
 docker exec exp-pg psql -U postgres -c "CREATE DATABASE expense_db;"
-Set-Location 'C:\Project\CircleUp\Member2-Integration\expense-service'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration\expense-service'
 $env:DB_URL='jdbc:postgresql://127.0.0.1:15432/expense_db'; $env:DB_USERNAME='postgres'; $env:DB_PASSWORD='test_pg'
 .\mvnw.cmd test
 docker rm -f exp-pg
@@ -74,7 +74,7 @@ Managed via `media-service/src/main/resources/db/migration`:
 - **Upload & Completion:** `POST /groups/{groupId}/media/uploads` reserves `expectedSizeBytes` and creates `PENDING_UPLOAD` + `INITIATED` session (max `10 MB`; MIME/extension whitelist for JPEG/PNG/GIF). Browser uploads directly to MinIO without JWT headers. `POST /media/{id}/complete` verifies object presence/size/type in MinIO, computes SHA-256, moves status to `UPLOADED`, and commits quota (`used_bytes += size_bytes`, `reserved_bytes -= reserved`).
 - **ClamAV & Thumbnails:** `MediaProcessingWorker` claims `UPLOADED` assets, streams bytes over TCP (`clamav:3310`, `zINSTREAM` chunked scan), rejects & deletes infected/corrupt files (releasing quota and emitting `MEDIA_REJECTED`), or generates `SMALL` (200px), `MEDIUM` (600px), `LARGE` (1200px) thumbnails stored privately in MinIO, setting status `READY` / `CLEAN` and emitting `MEDIA_READY`.
 - **Albums & Quota:** Supports album creation, adding/removing `READY` items, album deletion, and soft deletion (`DELETE /media/{id}`) which clears album covers/associations, releases committed quota, emits `MEDIA_DELETED`, and schedules post-commit MinIO cleanup of original + thumbnails.
-- **Moderation Consumer:** Listens on `circleup.admin.enforcement.v1` (`group-id: media-service-moderation-enforcement`, manual ack, `FixedBackOff` retry + optional DLQ in [ModerationConsumerConfig.java](file:///C:/Project/CircleUp/Member2-Integration/media-service/src/main/java/com/circleup/media_service/config/ModerationConsumerConfig.java)). Uses `processed_moderation_events` + `Propagation.REQUIRES_NEW` conflict checks so duplicates are idempotent and non-UUID/unsupported events skip cleanly without crashing.
+- **Moderation Consumer:** Listens on `circleup.admin.enforcement.v1` (`group-id: media-service-moderation-enforcement`, manual ack, `FixedBackOff` retry + optional DLQ in [ModerationConsumerConfig.java](file:///C:/Project/LooPzyy/Member2-Integration/media-service/src/main/java/com/circleup/media_service/config/ModerationConsumerConfig.java)). Uses `processed_moderation_events` + `Propagation.REQUIRES_NEW` conflict checks so duplicates are idempotent and non-UUID/unsupported events skip cleanly without crashing.
 - **Authentication & Authorization:** Fail-closed RS256 OAuth2 Resource Server + `RestClientGroupAuthorizationClient` (verifies canonical UUID `groupId`, membership, and `rules.photos=true`; missing permission or photos-disabled group returns `403`, unconfigured client returns `503`).
 
 ### Run & Test Independently (PowerShell)
@@ -82,7 +82,7 @@ Managed via `media-service/src/main/resources/db/migration`:
 docker run -d --rm --name med-pg -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=test_pg -p 127.0.0.1:15432:5432 postgres:16-alpine
 docker run -d --rm --name med-minio -e MINIO_ROOT_USER=minio_test_access -e MINIO_ROOT_PASSWORD=minio_test_secret -p 127.0.0.1:19000:9000 pgsty/minio:latest server /data
 docker exec med-pg psql -U postgres -c "CREATE DATABASE media_db;"
-Set-Location 'C:\Project\CircleUp\Member2-Integration\media-service'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration\media-service'
 $env:DB_HOST='127.0.0.1'; $env:DB_PORT='15432'; $env:DB_NAME='media_db'; $env:DB_USERNAME='postgres'; $env:DB_PASSWORD='test_pg'
 $env:MINIO_ENDPOINT='http://127.0.0.1:19000'; $env:MINIO_PUBLIC_ENDPOINT='http://127.0.0.1:19000'; $env:MINIO_ACCESS_KEY='minio_test_access'; $env:MINIO_SECRET_KEY='minio_test_secret'
 .\mvnw.cmd test
@@ -122,6 +122,6 @@ Managed via `admin-service/src/main/resources/db/migration`:
 ### Run & Test Independently (PowerShell)
 ```powershell
 # Uses Testcontainers PostgreSQL + EmbeddedKafka automatically
-Set-Location 'C:\Project\CircleUp\Member2-Integration\admin-service'
+Set-Location 'C:\Project\LooPzyy\Member2-Integration\admin-service'
 .\mvnw.cmd test
 ```

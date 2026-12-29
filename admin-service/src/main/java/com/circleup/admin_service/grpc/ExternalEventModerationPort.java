@@ -5,7 +5,7 @@ import java.util.UUID;
 
 /**
  * Documented pending integration port for the teammate-owned Event Service.
- * CircleUp's Event Service is developed independently by teammates; Admin Service does not
+ * LooPzyy's Event Service is developed independently by teammates; Admin Service does not
  * fabricate Event Service endpoints, schemas, or database state ahead of contract delivery.
  */
 public interface ExternalEventModerationPort {

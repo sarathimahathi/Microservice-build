@@ -1,4 +1,4 @@
-# CircleUp Admin Service — Phase 4 API Specification
+# LooPzyy Admin Service — Phase 4 API Specification
 
 Base port: `8083`\
 Authentication: Bearer JWT verified by Spring Security OAuth2 Resource Server (fail-closed; arbitrary identity headers are ignored).\

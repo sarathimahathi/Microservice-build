@@ -1,9 +1,15 @@
+param([switch]$Rebuild)
+
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 docker desktop start
 if ($LASTEXITCODE -ne 0) { throw 'Start Docker Desktop and retry.' }
-docker compose up --build -d
-if ($LASTEXITCODE -ne 0) { throw 'Docker build failed. Check the output above.' }
+if ($Rebuild) {
+    docker compose up --build -d
+} else {
+    docker compose up -d
+}
+if ($LASTEXITCODE -ne 0) { throw 'Docker startup failed. Check the service error above and run docker compose ps -a.' }
 
 Write-Host 'Waiting for Keycloak, Groups, Chat and Location...'
 for ($attempt = 1; $attempt -le 90; $attempt++) {

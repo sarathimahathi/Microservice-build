@@ -1,4 +1,4 @@
-# Declarative Apache APISIX standalone configuration for CircleUp local integration.
+# Declarative Apache APISIX standalone configuration for LooPzyy local integration.
 # Reloaded automatically by APISIX when modified; must end with #END.
 
 upstreams:

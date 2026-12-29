@@ -1,8 +1,8 @@
-# CircleUp Admin Service — Integration Readiness Guide
+# LooPzyy Admin Service — Integration Readiness Guide
 
 ## 1. Service Overview
 
-`admin-service` is the administrative moderation and audit microservice for CircleUp. It receives user-submitted moderation reports, manages a deterministic pending moderation queue, enforces the report lifecycle state machine (`PENDING`, `UNDER_REVIEW`, `APPROVED`, `DISMISSED`), records immutable moderation decisions (`ModerationAction`), and writes append-only administrative audit logs (`AdminAuditLog`) in an isolated PostgreSQL database (`admin_db`).
+`admin-service` is the administrative moderation and audit microservice for LooPzyy. It receives user-submitted moderation reports, manages a deterministic pending moderation queue, enforces the report lifecycle state machine (`PENDING`, `UNDER_REVIEW`, `APPROVED`, `DISMISSED`), records immutable moderation decisions (`ModerationAction`), and writes append-only administrative audit logs (`AdminAuditLog`) in an isolated PostgreSQL database (`admin_db`).
 
 - **Technology Stack:** Java 21, Spring Boot `4.2.1`, Spring Data JPA (Hibernate `7.4.18.Final`), Flyway PostgreSQL, Spring Security OAuth2 Resource Server (JWT), Spring Boot Actuator, SpringDoc OpenAPI `3.3.0`, Docker.
 - **Artifact:** `com.circleup:admin-service:0.0.1-SNAPSHOT`
@@ -181,7 +181,7 @@ Stack traces, SQL errors, raw tokens, and credentials are never included in HTTP
 ## 13. External Dependencies
 
 1. **PostgreSQL (`admin_db`):** Dedicated database provisioned via Compose/infrastructure.
-2. **CircleUp Identity Service:** Live OIDC issuer / JWKS endpoint and finalized JWT claim contract (`userId`, `roles`, `aud`).
+2. **LooPzyy Identity Service:** Live OIDC issuer / JWKS endpoint and finalized JWT claim contract (`userId`, `roles`, `aud`).
 3. **Apache APISIX API Gateway:** Route configuration forwarding `/api/v1/reports`, `/api/v1/admin/**`, `Authorization`, and `X-Correlation-Id` headers to `admin-service:8083`.
 4. **Downstream Services (User, Group, Expense, Media):** Optional future target validation and enforcement event/API integration.
 
@@ -191,7 +191,7 @@ Stack traces, SQL errors, raw tokens, and credentials are never included in HTTP
 
 - **Deferred Downstream Enforcement:** `EnforcementInstruction` values (`CONTENT_REMOVAL_REQUESTED`, `USER_WARNED`, `USER_SUSPENSION_REQUESTED`, `GROUP_RESTRICTED`) are recorded in `moderation_actions` and handed to `NoOpEnforcementDispatchAdapter`, which logs locally without modifying external services.
 - **No Target Existence Lookup:** `targetType` and `targetId` are persisted as opaque references without remote cross-service verification.
-- **External System Integration Pending:** While isolated Docker runtime smoke testing succeeded against a disposable PostgreSQL 18.7 container and a temporary RSA-2048 public key, live integration with the CircleUp Identity Service (actual JWT issuer, JWKS endpoint, and role-claim contract), Apache APISIX gateway routing, Compose-managed `admin_db`, and downstream moderation enforcement has not yet been verified; therefore, production deployment readiness is not claimed.
+- **External System Integration Pending:** While isolated Docker runtime smoke testing succeeded against a disposable PostgreSQL 18.7 container and a temporary RSA-2048 public key, live integration with the LooPzyy Identity Service (actual JWT issuer, JWKS endpoint, and role-claim contract), Apache APISIX gateway routing, Compose-managed `admin_db`, and downstream moderation enforcement has not yet been verified; therefore, production deployment readiness is not claimed.
 
 ---
 
@@ -215,7 +215,7 @@ Stack traces, SQL errors, raw tokens, and credentials are never included in HTTP
 - **Docker Image Verification:** `docker build -t circleup/admin-service:latest .` succeeded; verified non-root `uid=100(appuser) gid=101(appgroup)`, `EXPOSE 8083`, `HEALTHCHECK` readiness probe, and fail-closed startup failure when DB is absent.
 
 ### Awaiting External Integration
-- Actual CircleUp Identity Service JWT issuer, JWKS endpoint, and role-claim integration
+- Actual LooPzyy Identity Service JWT issuer, JWKS endpoint, and role-claim integration
 - Live connection to shared/Compose-managed `admin_db` PostgreSQL infrastructure
 - Apache APISIX API Gateway routing and end-to-end gateway verification
 - Downstream moderation enforcement dispatch to User, Group, Expense, and Media services

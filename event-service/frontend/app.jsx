@@ -195,7 +195,7 @@ function App() {
             <span className="logo">
               <Mountain />
             </span>
-            CircleUp
+            LooPzyy
           </strong>
           <span className="local">Local workspace</span>
           <div className="push" />

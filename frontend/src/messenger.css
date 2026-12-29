@@ -183,6 +183,8 @@ footer form button {
 }
 .app article {
   position: relative;
+  /* Keep long member lists from widening the thread and composer together. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: #f6f1ea;
 }
@@ -499,7 +501,8 @@ article > header .avatar {
 @media (pointer:coarse) { .history .bubble[aria-haspopup] { user-select:none; -webkit-user-select:none; } }
 .app footer .threadNotice { position:absolute; bottom:calc(100% + 6px); left:10px; max-width:90%; background:white; color:#006a54; padding:6px 12px; border-radius:14px; box-shadow:0 2px 8px #0002; font-size:13px; overflow-wrap:anywhere }
 .app .threadNotice button,.app .chatFile { width:auto; height:auto; color:#006650; background:#ffffff85; border-radius:8px; padding:6px; overflow-wrap:anywhere; text-align:left }
-.chatMedia { display:grid; gap:6px; max-width:min(310px,60vw) }
+.app .chatFile { max-width: 100%; }
+.chatMedia { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; max-width:min(310px,60vw,100%) }
 .chatMedia img,.chatMedia video,.chatMedia audio { max-width:100%; max-height:320px; border-radius:6px }
 .chatMedia a { font-size:13px; color:#035e66; overflow-wrap:anywhere }
 .app footer input[hidden] { display:none }

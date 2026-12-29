@@ -1,4 +1,4 @@
-name: CircleUp checks
+name: LooPzyy checks
 on: [push, pull_request]
 jobs:
   build:

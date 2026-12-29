@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api, me, type Group } from "./api";
 import { sendOrQueue } from "./outbox";
+import { invitationUrl, readInvitation } from "./invitations";
 import type { Kind } from "./Features";
 import "./calls.css";
 
@@ -26,25 +27,12 @@ export type MeetingLink = {
 };
 type Mode = "Select people" | "Send call link" | "Schedule call";
 export function callUrl(id: string, live = false) {
-  return location.origin + "/?" + (live ? "call" : "meeting") + "=" + id;
+  return invitationUrl(live ? "call" : "meeting", id);
 }
 export function parseLink(value: string) {
-  try {
-    const url = new URL(value);
-    if (url.origin !== location.origin || url.pathname !== "/") return;
-    for (const param of ["meeting", "call"]) {
-      const id = url.searchParams.get(param);
-      if (
-        id &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-          id,
-        )
-      )
-        return { id, live: param === "call" };
-    }
-  } catch {
-    return;
-  }
+  const link = readInvitation(value);
+  if (link && link.kind !== "join")
+    return { id: link.id, live: link.kind === "call" };
 }
 
 export function CallMessage({
@@ -55,9 +43,17 @@ export function CallMessage({
   visit: (url: string) => void;
 }) {
   const rows = body.split("\n");
-  const url = rows.at(-1)!;
-  if (!parseLink(url))
+  const link = readInvitation(rows.at(-1)!);
+  if (!link)
     return <span style={{ whiteSpace: "pre-wrap" }}>{body}</span>;
+  const url = invitationUrl(link.kind, link.id);
+  if (link.kind === "join")
+    return (
+      <span style={{ whiteSpace: "pre-wrap" }}>
+        {rows.length > 1 && rows.slice(0, -1).join("\n") + "\n"}
+        <a href={url}>Open group invitation</a>
+      </span>
+    );
   return (
     <div className="callMessage">
       <strong>
@@ -161,7 +157,7 @@ export function CallMenu({
         const created = await api<MeetingLink>(
           "calls/rooms/" + group.id + "/links",
           "POST",
-          { type, startsAt: at?.toISOString() },
+          { type, startsAt: at?.toISOString(), allowGuests: !group.direct },
         );
         url = callUrl(created.id);
         if (at && !group.direct) {
@@ -321,7 +317,9 @@ export function CallMenu({
                     </label>
                   )}
                   <small>
-                    Only members of this chat can join.{" "}
+                    {!group.direct
+                      ? "Anyone with this link can sign in and join the call. The group chat stays private."
+                      : "Only members of this chat can join."}{" "}
                     {scheduled
                       ? "Available for one hour from the scheduled start. " +
                         (!group.direct

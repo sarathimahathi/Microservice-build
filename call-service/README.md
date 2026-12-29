@@ -1,4 +1,4 @@
-# CircleUp one-to-one calls
+# LooPzyy one-to-one calls
 
 Follow START-HERE.txt for Windows setup. Group calls remain available. Direct calls use the same group membership and a separate two-person room. A group call and multiple independent private calls can run in the same group.
 
@@ -54,7 +54,7 @@ can send a registration link to other people. Keep the link private.
 - TeamAccess gates routes in member mode. Requests send X-Circle-App and use same-origin cookies. DemoDirectory maps a valid session to the member ID. CallController checks group membership, and CallService checks participation and host privileges.
 - Members.jsx polls GET /api/v1/account/incoming every three seconds while idle, including on the groups screen and in other lobbies. Accept joins the exact pending call with the microphone. Decline dismisses group prompts locally and ends private calls on the server. There is no native push or background worker. People who already joined can rejoin from the group.
 - The call creator is the host for that call. A different member can host the next one. Only the host can end for everyone. The final participant leaving also closes the call. Call history retains the original mode. Camera changes leave the room and timer intact.
-- This temporary account directory is separate from the future Identity and Group services. It does not issue CircleUp JWTs. The backend still issues LiveKit tokens.
+- This temporary account directory is separate from the future Identity and Group services. It does not issue LooPzyy JWTs. The backend still issues LiveKit tokens.
 - This demo has a shared login rate limit, no account recovery, no administrator dashboard and no invitation revocation UI. Avoid sensitive data. It is intended for a small trusted team.
 
 ## Build and tests

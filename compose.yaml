@@ -42,6 +42,10 @@ services:
       ADMIN_PASSWORD: localadmin
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      CIRCLE_SMTP_HOST: ${CIRCLE_SMTP_HOST:-smtp.gmail.com}
+      CIRCLE_SMTP_PORT: ${CIRCLE_SMTP_PORT:-587}
+      CIRCLE_SMTP_USER: ${CIRCLE_SMTP_USER:-}
+      CIRCLE_SMTP_PASSWORD: ${CIRCLE_SMTP_PASSWORD:-}
   roles:
     image: quay.io/keycloak/keycloak:26.2.5
     depends_on: [keycloak]
@@ -111,7 +115,8 @@ services:
       PGPASSWORD: local-postgres
       CHAT_PASSWORD: local-chat
     volumes: ["./backend/chat/init.sh:/init-chat.sh:ro"]
-    command: ["sh", "/init-chat.sh"]
+    # A Windows checkout can leave CRLF in this bind-mounted shell script.
+    command: ["sh", "-ec", "sed 's/\\r$$//' /init-chat.sh > /tmp/init-chat.sh && sh /tmp/init-chat.sh"]
   chat: &chat
     healthcheck:
       test:
@@ -249,7 +254,6 @@ services:
       - ./backend/api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./backend/api-gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
   member2-db:
-    profiles: ["member2"]
     image: postgres:16-alpine
     restart: "no"
     depends_on:
@@ -258,7 +262,6 @@ services:
     volumes: ["./infra/postgres/init-databases.sql:/init-databases.sql:ro"]
     command: psql -h postgres -U postgres -v ON_ERROR_STOP=1 -f /init-databases.sql
   member2-topics:
-    profiles: ["member2"]
     image: apache/kafka:3.9.1
     restart: "no"
     depends_on:
@@ -286,7 +289,6 @@ services:
             --replication-factor 1
         done
   minio:
-    profiles: ["member2"]
     image: pgsty/minio:latest
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -301,7 +303,6 @@ services:
       timeout: 3s
       retries: 10
   clamav:
-    profiles: ["member2"]
     image: clamav/clamav:1.5-debian
     restart: unless-stopped
     environment:
@@ -317,7 +318,6 @@ services:
       retries: 5
       start_period: 360s
   expense-service:
-    profiles: ["member2"]
     build:
       context: ./expense-service
       dockerfile: Dockerfile
@@ -359,7 +359,6 @@ services:
       retries: 5
       start_period: 30s
   media-service:
-    profiles: ["member2"]
     build:
       context: ./media-service
       dockerfile: Dockerfile
@@ -372,7 +371,7 @@ services:
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-local-postgres}
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_PUBLIC_ENDPOINT: http://localhost:9080
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9080}
       MINIO_REGION: us-east-1
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-local-minio}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-local-minio-password}
@@ -414,7 +413,6 @@ services:
       retries: 5
       start_period: 30s
   admin-service:
-    profiles: ["member2"]
     build:
       context: ./admin-service
       dockerfile: Dockerfile

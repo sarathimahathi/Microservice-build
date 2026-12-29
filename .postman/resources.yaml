@@ -8,9 +8,9 @@ localResources:
     - ../event-service/src/main/proto/events.proto
     - ../notification-service/src/main/proto/notifications.proto
   collections:
-    - ../docs/CircleUp – First API tests
-    - ../docs/CircleUp · Local microservices
-    - ../event-service/CircleUp Events • Local
-    - ../event-service/CircleUp • ReminderDue
-    - ../notification-service/CircleUp Notifications • Local sandbox
-    - ../notification-service/CircleUp JWT • Delivery tests
+    - ../docs/LooPzyy – First API tests
+    - ../docs/LooPzyy · Local microservices
+    - ../event-service/LooPzyy Events • Local
+    - ../event-service/LooPzyy • ReminderDue
+    - ../notification-service/LooPzyy Notifications • Local sandbox
+    - ../notification-service/LooPzyy JWT • Delivery tests

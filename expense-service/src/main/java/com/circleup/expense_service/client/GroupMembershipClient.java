@@ -3,7 +3,7 @@ package com.circleup.expense_service.client;
 import java.util.Set;
 
 /**
- * Integration boundary for validating group existence and membership with CircleUp Group Service.
+ * Integration boundary for validating group existence and membership with LooPzyy Group Service.
  */
 public interface GroupMembershipClient {
 

@@ -1,5 +1,5 @@
 {
-  "name": "circleup",
+  "name": "loopzyy",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,7 +16,8 @@
     "maplibre-gl": "^6.22.0",
     "openpgp": "6.3.3",
     "react": "19.2.5",
-    "react-dom": "19.2.5"
+    "react-dom": "19.2.5",
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

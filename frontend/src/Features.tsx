@@ -3,6 +3,7 @@ import { EventPopup } from "./EventPopup";
 import "./features.css";
 import { CallWindow, CallEnded, IncomingCall, type Ended } from "./CallWindow";
 import { parseLink, type MeetingLink } from "./CallMenu";
+import { readInvitation } from "./invitations";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell, X } from "lucide-react";
@@ -31,6 +32,7 @@ type Notice = {
 };
 export type Session = {
   id: string;
+  guest?: boolean;
   invitees?: string[];
   room: Room;
   call: Call;
@@ -50,6 +52,7 @@ export function useFeatures(
   show: (s: string) => void,
   choose: (id: string) => void,
   preferences:Record<string,{quiet?:boolean}>,
+  joined: (group: Group) => void,
 ) {
   const [panel, open] = useState<Panel>();
   const [notices, inbox] = useState<Notice[]>([]);
@@ -122,11 +125,18 @@ export function useFeatures(
   const [ended, finish] = useState<Ended>();
   const [mini, minimize] = useState(false);
   const [link, viewLink] = useState<MeetingLink>();
+  const [pendingCall, setPendingCall] = useState("");
+  const [accessError, setAccessError] = useState("");
+  const [joining, setJoining] = useState(false);
   const initialLink = useRef(location.href);
   const [linkBusy, resolving] = useState(false);
-  async function visit(url: string) {
+  function clearCallUrl() {
+    if (parseLink(location.href)) window.history.replaceState({}, "", "/");
+  }
+  async function visit(url: string, afterJoin = false) {
     const parsed = parseLink(url);
     if (!parsed || active.current || connecting.current) return;
+    setAccessError("");
     resolving(true);
     finish(undefined);
     open(undefined);
@@ -143,21 +153,52 @@ export function useFeatures(
           expiresAt: "",
         });
       } else viewLink(await api<MeetingLink>("calls/links/" + parsed.id));
-    } catch {
-      show("Call unavailable. Check your membership or request a new link.");
+      setPendingCall("");
+      clearCallUrl();
+    } catch (e) {
+      if ((e as { status?: number }).status === 403) {
+        setPendingCall(url);
+        if (afterJoin) setAccessError("You joined the group, but this call still requires an invitation from the host.");
+      } else {
+        setPendingCall("");
+        show("Call unavailable. Check your connection or request a new link.");
+      }
     } finally {
       resolving(false);
+    }
+  }
+  async function joinForCall(value: string) {
+    if (joining) return;
+    const invite = readInvitation(value.trim());
+    if (invite?.kind !== "join") {
+      setAccessError("Paste a group invitation link from the group owner.");
+      return;
+    }
+    setJoining(true);
+    setAccessError("");
+    try {
+      const group = await api<Group>("groups/join/" + invite.id, "POST", {});
+      joined(group);
+      await visit(pendingCall, true);
+    } catch (e) {
+      setAccessError((e as Error).message);
+    } finally {
+      setJoining(false);
     }
   }
   useEffect(() => {
     if (!enabled || !parseLink(initialLink.current)) return;
     void visit(initialLink.current);
     initialLink.current = "";
-    window.history.replaceState({}, "", "/");
   }, [enabled]);
   const active = useRef<Session | undefined>(undefined);
   const dismissed = useRef(new Set<string>());
   const connecting = useRef(false);
+  const lastHangup = useRef<{
+    room: string;
+    time: number;
+    released: Promise<unknown>;
+  } | undefined>(undefined);
   const roomId = group?.id;
   const report = (e: Error) => {
     warn(e.message);
@@ -274,14 +315,22 @@ export function useFeatures(
       name: current.name,
       type: current.call.type,
       invitees: current.invitees,
+      guest: current.guest,
     });
     minimize(false);
     setDialing(undefined);
     setSession(undefined);
     video(undefined);
     warn("");
-    void current.room.disconnect();
-    if (verb) void action(current.call, verb).catch(() => {});
+    // The remote peer can receive RoomDeleted before the DB transaction commits.
+    lastHangup.current = {
+      room: current.id,
+      time: Date.now(),
+      released: Promise.allSettled([
+        current.room.disconnect(),
+        ...(verb ? [action(current.call, verb)] : []),
+      ]),
+    };
   }
   useEffect(
     () => () => {
@@ -321,30 +370,51 @@ export function useFeatures(
 
   useEffect(() => {
     const el = preview.current;
-    if (!session || !camera || !el) return;
-    const track = camera.mediaStreamTrack;
-    el.srcObject = new MediaStream([track]);
-    const ended = () =>
-      setCameraError(
-        "The webcam stopped sending video. Choose another camera or retry.",
-      );
-    track.addEventListener("ended", ended);
-    const check = setTimeout(() => {
-      if (!el.videoWidth || el.paused || track.muted)
-        setCameraError(
-          "No camera picture. Check your webcam shutter or choose another camera, then retry.",
-        );
-    }, 5000);
-    void el.play().catch(() => {
-      if (preview.current === el)
-        setCameraError("Your camera preview is paused. Select Retry camera.");
-    });
+    if (!session || !camera || !el || changing) return;
+    // LiveKit reattaches the replacement track when a camera is restarted.
+    camera.attach(el);
+    let disposed = false, retried = false, recovering = false;
+    let lastTime = -1, stalled = 0;
+    const check = window.setInterval(async () => {
+      if (disposed || recovering || active.current !== session) return;
+      const track = camera.mediaStreamTrack;
+      if (el.videoWidth && !el.paused && el.currentTime > lastTime &&
+          track.readyState === "live" && !track.muted) {
+        lastTime = el.currentTime;
+        stalled = 0;
+        setCameraError("");
+        return;
+      }
+      if (document.hidden || ++stalled < 5) return;
+      if (retried || camera.isMuted) {
+        setCameraError("No camera picture. Check your webcam or select Retry camera.");
+        return;
+      }
+      // Give LiveKit's own recovery time first. Never switch to another
+      // physical camera, prompt for permission again, or retry indefinitely.
+      recovering = retried = true;
+      try {
+        const permission = await navigator.permissions.query({ name: "camera" as PermissionName });
+        if (disposed || active.current !== session || camera.isMuted) return;
+        if (permission.state !== "granted" || !device) throw Error();
+        await camera.restartTrack({
+          deviceId: { exact: device },
+          resolution: { width: 320, height: 240, frameRate: 15 },
+        });
+        stalled = 0;
+        lastTime = -1;
+      } catch {
+        if (!disposed) setCameraError("Camera unavailable. Select Retry camera.");
+      } finally {
+        recovering = false;
+      }
+    }, 1000);
     return () => {
-      clearTimeout(check);
-      track.removeEventListener("ended", ended);
-      el.srcObject = null;
+      disposed = true;
+      clearInterval(check);
+      camera.detach(el);
     };
-  }, [session, camera, device]);
+  }, [session, camera, device, changing]);
 
   async function changeCamera(
     current: Session,
@@ -410,10 +480,27 @@ export function useFeatures(
     ring(undefined);
     let call: Call | undefined, room: Room | undefined;
     try {
+      const previous = lastHangup.current;
+      await previous?.released;
+      async function startCall() {
+        // Only retry explicit conflicts immediately after a same-chat hangup.
+        // A timeout could mean a call was created, so never replay it.
+        for (const delay of [0, 300, 700, 1500]) {
+          if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+          try {
+            return await api<Call>("calls/rooms/" + id, "POST", { type, invitees });
+          } catch (e) {
+            if ((e as { status?: number }).status !== 409 ||
+                previous?.room !== id || Date.now() - previous.time > 10000 ||
+                delay === 1500) throw e;
+          }
+        }
+        throw Error("Previous call is still closing.");
+      }
       const { Room, RoomEvent, DisconnectReason } =
         await import("livekit-client");
       const linked = linkId
-        ? await api<{ call: Call; host: boolean }>(
+        ? await api<{ call: Call; host: boolean; guest?: boolean }>(
             "calls/links/" + linkId + "/join",
             "POST",
           )
@@ -422,7 +509,7 @@ export function useFeatures(
         ? linked.call
         : existing
           ? await api<Call>("calls/" + existing.id + "/join", "POST")
-          : await api<Call>("calls/rooms/" + id, "POST", { type, invitees });
+          : await startCall();
       const outgoing =
         !existing && (!linked || linked.host) && !call.answeredAt;
       if (outgoing) setDialing(call);
@@ -458,6 +545,7 @@ export function useFeatures(
         call,
         name,
         host: linked?.host ?? (details ? details.user === call.hostId : true),
+        guest: linked?.guest,
         invitees,
       };
       room.on(RoomEvent.Disconnected, (reason) =>
@@ -537,8 +625,8 @@ export function useFeatures(
   );
   const update = (promise: Promise<unknown>) =>
     void promise.then(reload).catch(report);
-  const incoming = invite && !session && !busy && !link ? invite : undefined;
-  const visible = !!(busy || panel || session || ended || link || linkBusy);
+  const incoming = invite && !session && !busy && !link && !pendingCall && !linkBusy ? invite : undefined;
+  const visible = !!(busy || panel || session || ended || link || linkBusy || pendingCall);
   const linkedGroup = groups.find((g) => g.id === link?.room);
   const overlay = createPortal(
     <>
@@ -682,6 +770,27 @@ export function useFeatures(
                 <figcaption>You</figcaption>
               </figure>
             </CallWindow>
+          ) : pendingCall ? (
+            <>
+              <button className="closeFeature" aria-label="Close" disabled={joining}
+                onClick={() => { setPendingCall(""); clearCallUrl(); }}>
+                <X />
+              </button>
+              <h2>Call invitation</h2>
+              <p>Only invited chat members can join. For a group call, ask the owner for a group invitation and paste it here.</p>
+              <form onSubmit={(event) => {
+                event.preventDefault();
+                void joinForCall(String(new FormData(event.currentTarget).get("invitation") || ""));
+              }}>
+                <label>Group invitation link
+                  <input type="url" name="invitation" required disabled={joining}
+                    placeholder="https://…" autoComplete="off" style={{width:"100%", boxSizing:"border-box"}} />
+                </label>
+                {accessError && <p role="alert">{accessError}</p>}
+                <button disabled={joining}>{joining ? "Joining…" : "Join group and return to call"}</button>
+              </form>
+              <button disabled={joining} onClick={() => void visit(pendingCall)}>Check access again</button>
+            </>
           ) : link ? (
             <>
               <button

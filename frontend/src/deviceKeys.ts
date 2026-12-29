@@ -1,3 +1,4 @@
+import { chatDate } from "./chatTime";
 import * as pgp from "openpgp";
 import { activity } from "./chatActivity";
 import { api, me } from "./api";
@@ -45,6 +46,7 @@ async function save(key: string, value: unknown, remove?: string) {
 // this profile's non-exportable AES key. Neither local record goes to the API.
 async function wrap(label: string, text: string): Promise<Wrapped> {
   const ciphertext = await pgp.encrypt({
+    date: chatDate(),
     message: await pgp.createMessage({ text }),
     encryptionKeys: identity.toPublic(),
     format: "binary",
@@ -69,6 +71,7 @@ async function unwrap(label: string, value: Wrapped) {
   );
   return (
     await pgp.decrypt({
+      date: chatDate(),
       message: await pgp.readMessage({ binaryMessage: new Uint8Array(data) }),
       decryptionKeys: identity,
     })
@@ -142,7 +145,7 @@ function statement(k: Omit<Slot, "signature">) {
     k.publicKey,
   ]);
 }
-const now = () => Math.floor(Date.now() / 1000);
+const now = () => Math.floor(chatDate().getTime() / 1000);
 let lastCheck = 0;
 let timer: number | undefined;
 async function refill(force = false) {
@@ -155,6 +158,7 @@ async function refill(force = false) {
       for (let i = count; i < 32; i++) {
         const id = crypto.randomUUID();
         const pair = await pgp.generateKey({
+          date: chatDate(),
           type: "ecc",
           curve: "curve25519Legacy",
           userIDs: [{ name: id }],
@@ -167,6 +171,7 @@ async function refill(force = false) {
           publicKey: pair.publicKey,
         };
         const signature = await pgp.sign({
+          date: chatDate(),
           message: await pgp.createMessage({ text: statement(key) }),
           signingKeys: identity,
           detached: true,
@@ -429,6 +434,7 @@ export async function claim(
       throw Error("Invalid device key");
     devices.add(k.device);
     const result = await pgp.verify({
+      date: chatDate(),
       message: await pgp.createMessage({ text: statement(k) }),
       signature: await pgp.readSignature({ armoredSignature: k.signature }),
       verificationKeys: signer,
@@ -469,6 +475,7 @@ export async function openOnce<T>(
         armoredKey: await unwrap(id, value),
       });
       const [key] = await pgp.decryptSessionKeys({
+        date: chatDate(),
         message: await pgp.readMessage({ armoredMessage }),
         decryptionKeys: privateKey,
       });

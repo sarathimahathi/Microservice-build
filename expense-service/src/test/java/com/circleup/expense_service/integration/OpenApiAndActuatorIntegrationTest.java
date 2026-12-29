@@ -37,7 +37,7 @@ class OpenApiAndActuatorIntegrationTest {
 
         JsonNode spec = objectMapper.readTree(result.getResponse().getContentAsString());
 
-        assertEquals("CircleUp Expense Service API", spec.path("info").path("title").asText());
+        assertEquals("LooPzyy Expense Service API", spec.path("info").path("title").asText());
         assertEquals("v1", spec.path("info").path("version").asText());
 
         JsonNode paths = spec.path("paths");

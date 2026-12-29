@@ -13,19 +13,22 @@ paths = [
     "frontend/.dockerignore", "frontend/Dockerfile", "frontend/admin.html", "frontend/index.html",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.js",
     "frontend/public/circle.svg", "frontend/public/hands.png", "frontend/public/circle-ring.wav", "frontend/public/app.webmanifest", "frontend/public/circle-192.png",
-    "frontend/public/circle-512.png", "frontend/public/doodles.svg",
+    "frontend/public/circle-512.png", "frontend/public/doodles.svg", "frontend/public/loopzyy-wordmark.svg",
 ]
 paths.extend(["backend/identity/oauth.sh", "docs/OAuth.md", "docs/FreeHosting.md"])
 paths.extend(f"backend/identity/circleup/**/*.{ext}" for ext in ("ftl","css","js","properties","svg","png"))
+paths.extend(["expense-service/Dockerfile", "expense-service/mvnw", "expense-service/.mvn/wrapper/maven-wrapper.properties"])
+paths.extend(["media-service/Dockerfile", "media-service/mvnw", "media-service/.mvn/wrapper/maven-wrapper.properties"])
+paths.extend(["admin-service/Dockerfile", "admin-service/mvnw", "admin-service/.mvn/wrapper/maven-wrapper.properties"])
 paths.append("backend/Feature.Dockerfile")
-for feature in ("call-service","event-service","notification-service"):
+for feature in ("expense-service", "media-service", "admin-service", "call-service","event-service","notification-service"):
     paths.append(f"{feature}/pom.xml")
     paths.extend(f"{feature}/src/main/**/*.{ext}" for ext in ("java","proto","properties","sql"))
 for service in ("group", "location", "chat"):
     paths.append(f"backend/{service}/pom.xml")
     paths.extend(f"backend/{service}/src/**/*.{ext}" for ext in ("java", "properties", "sql"))
 paths.extend(f"frontend/src/**/*.{ext}" for ext in ("ts", "tsx", "css"))
-output = root / "dist" / "CircleUp-server.tar.gz"
+output = root / "dist" / "LooPzyy-server.tar.gz"
 output.parent.mkdir(exist_ok=True)
 with tarfile.open(output, "w:gz") as archive:
     for pattern in paths:
@@ -42,9 +45,11 @@ with tarfile.open(output, "w:gz") as archive:
                 realm["users"] = []
                 realm["clients"] = [c for c in realm["clients"] if c["clientId"] == "circle-web"]
                 data = json.dumps(realm, indent=2).encode()
-            if source.suffix in (".sh",".sql"):
+            if source.name == "mvnw" or source.suffix in (".sh",".sql"):
                 data = data.replace(b"\r\n", b"\n")
             info = tarfile.TarInfo("circleup/" + name)
+            # Maven can skip resources with a zero modification time on a clean build.
+            info.mtime = int(source.stat().st_mtime)
             info.size = len(data)
             info.mode = 0o755 if source.suffix == ".sh" else 0o644
             archive.addfile(info, BytesIO(data))

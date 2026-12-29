@@ -1,10 +1,10 @@
-# CircleUp Event Service 4.0 · Windows setup
+# LooPzyy Event Service 4.0 · Windows setup
 
-This package includes the Spring Boot JAR, React UI, Java and React source, Flyway migrations, Postman collection, a local Apache Kafka 3.9.2 broker, and a Kafka verification tool. PostgreSQL and a full JDK are the only prerequisites for the demo. No Docker, Node, cloud account, separate ZooKeeper server, or other CircleUp service is needed. The local user selector is for development. Keep all listeners on loopback.
+This package includes the Spring Boot JAR, React UI, Java and React source, Flyway migrations, Postman collection, a local Apache Kafka 3.9.2 broker, and a Kafka verification tool. PostgreSQL and a full JDK are the only prerequisites for the demo. No Docker, Node, cloud account, separate ZooKeeper server, or other LooPzyy service is needed. The local user selector is for development. Keep all listeners on loopback.
 
 ## 1. Prepare your laptop
 
-1. Stop the old Event Service with Ctrl+C. Extract the entire ZIP to a short writable path such as D:\CircleUpV3. Open the event-service folder that contains pom.xml. Do not run from inside the ZIP or overwrite V2.
+1. Stop the old Event Service with Ctrl+C. Extract the entire ZIP to a short writable path such as D:\LooPzyyV3. Open the event-service folder that contains pom.xml. Do not run from inside the ZIP or overwrite V2.
 2. Open PowerShell in this folder and run the following commands. A full JDK includes both java and javac. Java 21 was used for verification. If you use Java 25, keep java and javac on the same JDK.
 
 ~~~powershell
@@ -81,7 +81,7 @@ java --class-path ".;lib/*" VerifyReminder.java
 
 ## APIs and testing
 
-Import CircleUp-Events.postman_collection.json into Postman. Run the 25 requests sequentially using the desktop app. The tests create data including two future occurrences. Expected 403 and 409 responses verify permission and capacity rules. The collection sets future times and IDs automatically.
+Import LooPzyy-Events.postman_collection.json into Postman. Run the 25 requests sequentially using the desktop app. The tests create data including two future occurrences. Expected 403 and 409 responses verify permission and capacity rules. The collection sets future times and IDs automatically.
 
 Use X-User-Id for local actions. GET /api/local returns the directory. POST /api/local/users, /api/local/groups and /api/local/groups/{group}/members take {"id":"alex"} with a user or group ID as appropriate.
 

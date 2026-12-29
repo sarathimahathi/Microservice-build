@@ -33,7 +33,7 @@ export function SubmitReportPage() {
             <Badge tone="info">Trust &amp; Safety</Badge>
           </div>
           <p className="wa-section-subtitle">
-            Flag suspected abuse, fraud, spam, or inappropriate content for review by CircleUp
+            Flag suspected abuse, fraud, spam, or inappropriate content for review by LooPzyy
             moderators.
           </p>
         </div>

@@ -79,7 +79,7 @@ test('applyDirectoryGroupsToWorkspace auto-selects first group when none selecte
   const groups: GroupDetailsResponse[] = [
     {
       id: '11111111-1111-4111-8111-111111111111',
-      name: 'CircleUp Dev Shared Group',
+      name: 'LooPzyy Dev Shared Group',
       description: 'Primary demo group',
       owner: 'dev-user-alice',
       members: [
@@ -90,7 +90,7 @@ test('applyDirectoryGroupsToWorkspace auto-selects first group when none selecte
     },
     {
       id: '22222222-2222-4222-8222-222222222222',
-      name: 'CircleUp Dev Photos Disabled Group',
+      name: 'LooPzyy Dev Photos Disabled Group',
       owner: 'dev-user-alice',
       members: [{ uid: 'dev-user-alice', name: 'Alice (Dev)', role: 'OWNER' }],
       rules: { expenses: true, photos: false },

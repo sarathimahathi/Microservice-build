@@ -149,7 +149,7 @@ export function SubmitReportPanel({
     <Card title="Submit Policy Report">
       <form className="stacked-form" onSubmit={handleSubmit} noValidate>
         <p className="field-help">
-          Submits a report to CircleUp Trust &amp; Safety via <code>POST /api/v1/reports</code>.
+          Submits a report to LooPzyy Trust &amp; Safety via <code>POST /api/v1/reports</code>.
           Reporter identity is resolved strictly from your authenticated session.
         </p>
 

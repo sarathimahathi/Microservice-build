@@ -152,7 +152,7 @@ export function LoginPage() {
             <img src={circleUpMark} alt="" width={36} height={36} />
             <div>
               <h1 id="login-heading" className="auth-heading">
-                Sign in to CircleUp
+                Sign in to LooPzyy
               </h1>
               <p className="auth-subheading">
                 Collaborative group expenses, settlements, and shared media
@@ -178,7 +178,7 @@ export function LoginPage() {
           <div className="stacked-form">
             <div className="notice">
               <p className="notice-text">
-                Sign in with your CircleUp Keycloak account (PKCE S256, realm{' '}
+                Sign in with your LooPzyy Keycloak account (PKCE S256, realm{' '}
                 <code>{AUTH_CONFIG.realm || 'unconfigured'}</code>, client{' '}
                 <code>{AUTH_CONFIG.clientId || 'unconfigured'}</code>).
               </p>
@@ -256,7 +256,7 @@ export function LoginPage() {
                   className="btn btn-primary"
                   disabled={isSigningIn || !API_CONFIG.isConfigured}
                 >
-                  {isSigningIn ? 'Signing In...' : 'Continue to CircleUp'}
+                  {isSigningIn ? 'Signing In...' : 'Continue to LooPzyy'}
                 </button>
               </div>
             </form>

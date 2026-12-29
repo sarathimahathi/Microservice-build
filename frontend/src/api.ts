@@ -1,3 +1,4 @@
+import { observeChatTime } from "./chatTime";
 import { backend, identity } from "./endpoints";
 import Keycloak from "keycloak-js";
 
@@ -23,6 +24,15 @@ export type Group = {
 };
 export const me = { uid: "me", name: "You" };
 let auth: Keycloak;
+export async function workspaceToken() {
+  await auth.updateToken(30);
+  if (!auth.token) throw Error("Sign in again to continue.");
+  return auth.token;
+}
+export function workspaceRoles(): string[] {
+  const roles = auth.tokenParsed?.roles;
+  return Array.isArray(roles) ? roles.map((r:string) => r.toUpperCase().replace(/^ROLE_/, "").replace(/^CIRCLE-ADMIN$/, "ADMIN")) : [];
+}
 export async function login() {
   auth = new Keycloak({
     url: identity,
@@ -78,6 +88,7 @@ export async function api<T>(
     },
     body: body instanceof FormData ? body : JSON.stringify(body),
   });
+  if (path.startsWith("chat/")) observeChatTime(response);
   if (response.status === 428 && path.endsWith("/claim"))
     throw new DeviceKeysPending();
   if (!response.ok && /^(calls|notifications|events)\//.test(path)) {

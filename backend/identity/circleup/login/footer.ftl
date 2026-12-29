@@ -5,13 +5,13 @@
     <#if !signup && client.clientId == "circle-web" && !message?? && !usernameHidden?? && realm.registrationAllowed>
       <section id="welcome">
         <span class="mark" aria-hidden="true"></span>
-        <h1>Welcome to CircleUp</h1>
+        <h1>Welcome to LooPzyy</h1>
         <a class="primary" href="#signin">Sign in</a>
         <a class="create" href="${url.registrationUrl}">Create account</a>
       </section>
     </#if>
     <header class="intro">
-      <div class="brand"><span class="mark" aria-hidden="true"></span>CircleUp</div>
+      <div class="mark brand" role="img" aria-label="LooPzyy"></div>
       <h1><#if signup>Create your account<#else>Welcome back</#if></h1>
       <nav aria-label="Account">
         <#if signup>

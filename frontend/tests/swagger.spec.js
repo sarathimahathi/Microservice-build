@@ -22,7 +22,7 @@ test("Swagger exposes two specifications and keeps the APIs protected", async ({
       expect((await request.get(origin + endpoint)).status()).toBe(401);
     }
     await page.goto(base + "/swagger-ui/index.html");
-    await expect(page.locator(".info .title")).toContainText("CircleUp");
+    await expect(page.locator(".info .title")).toContainText("LooPzyy");
     await expect(page.locator(".auth-wrapper button.authorize")).toBeVisible();
   }
 });

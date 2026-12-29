@@ -110,15 +110,15 @@ export function Sidebar({ onNavigate }: SidebarProps) {
   };
 
   return (
-    <aside className="app-sidebar wa-left-rail" aria-label="CircleUp groups and navigation">
+    <aside className="app-sidebar wa-left-rail" aria-label="LooPzyy groups and navigation">
       {/* Far-Left Compact App Icon Rail (WhatsApp Web Left Navigation Bar) */}
       <nav className="wa-icon-rail" aria-label="Workspace navigation">
         <div className="wa-icon-rail-top">
           <NavLink
             to={buildGroupRouteWithQuery('/dashboard', activeGroupId)}
             className="wa-rail-brand-btn"
-            aria-label="CircleUp Home"
-            title="CircleUp"
+            aria-label="LooPzyy Home"
+            title="LooPzyy"
             onClick={() => {
               setMobilePane('center');
               onNavigate?.();

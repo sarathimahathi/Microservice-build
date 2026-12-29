@@ -14,7 +14,7 @@ import java.util.Map;
  */
 @Schema(description = "Request payload for submitting a moderation report")
 public record CreateReportRequest(
-        @Schema(description = "Type of CircleUp resource being reported", example = "EXPENSE")
+        @Schema(description = "Type of LooPzyy resource being reported", example = "EXPENSE")
         @NotNull(message = "targetType is required")
         TargetType targetType,
 

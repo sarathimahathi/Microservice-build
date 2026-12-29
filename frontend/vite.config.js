@@ -87,6 +87,9 @@ export default defineConfig({
     {
       name: "circle-backend-origin",
       configResolved(config) {
+        const web = config.env.VITE_PUBLIC_ORIGIN?.trim().replace(/\/$/, "");
+        if (web && (!web.startsWith("https://") || new URL(web).origin !== web))
+          throw Error("VITE_PUBLIC_ORIGIN must be an HTTPS origin without a path.");
         const value = config.env.VITE_BACKEND_ORIGIN?.trim().replace(/\/$/, "");
         if (value && (!value.startsWith("https://") || new URL(value).origin !== value)) {
           throw Error("VITE_BACKEND_ORIGIN must be a public HTTPS origin without a path.");

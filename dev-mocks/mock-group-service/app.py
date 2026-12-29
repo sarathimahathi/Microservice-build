@@ -1,5 +1,5 @@
 """
-DEVELOPMENT-ONLY Mock Group Service for local CircleUp E2E integration testing.
+DEVELOPMENT-ONLY Mock Group Service for local LooPzyy E2E integration testing.
 
 NOT FOR PRODUCTION USE. Mirrors the real Group Service endpoints:
   - GET /api/groups -> plain JSON list of caller's groups (428 if profile unregistered)
@@ -156,7 +156,7 @@ def create_app(
         yield
 
     application = FastAPI(
-        title="CircleUp Development Mock Group Service",
+        title="LooPzyy Development Mock Group Service",
         description="Temporary local testing substitute matching real Group Service contracts.",
         version="0.2.0-dev-mock",
         lifespan=lifespan,

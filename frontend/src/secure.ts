@@ -1,3 +1,4 @@
+import { chatDate, messageDate } from "./chatTime";
 import * as pgp from "openpgp";
 import { activity } from "./chatActivity";
 import { api, me, DeviceKeysPending } from "./api";
@@ -63,6 +64,7 @@ export async function startEncryption(
           v.toString(16).padStart(2, "0"),
         ).join("");
       const pair = await pgp.generateKey({
+        date: chatDate(),
         type: "ecc",
         curve: "curve25519Legacy",
         userIDs: [{ name: me.uid }],
@@ -244,6 +246,7 @@ export async function prepareMessage(
     const mime = await scan(data, file.name);
     const fileKey = crypto.getRandomValues(new Uint8Array(32));
     const bytes = await pgp.encrypt({
+      date: chatDate(),
       message: await pgp.createMessage({ binary: data }),
       sessionKey: { algorithm: "aes256", data: fileKey },
       signingKeys: secret,
@@ -295,6 +298,7 @@ export async function seal(
     nonce: crypto.randomUUID(),
   });
   const encrypted = await pgp.encrypt({
+    date: chatDate(),
     message: await pgp.createMessage({ text }),
     encryptionKeys,
     signingKeys: secret,
@@ -328,6 +332,7 @@ export async function reveal(m: Message): Promise<Message> {
     const unlockedKey = secret;
     async function verify(sessionKeys?: pgp.SessionKey): Promise<Message> {
       const result = await pgp.decrypt({
+        date: messageDate(m.sentAt),
         message: await pgp.readMessage({ armoredMessage }),
         verificationKeys: signingKey,
         ...(sessionKeys ? { sessionKeys } : { decryptionKeys: unlockedKey }),
@@ -426,6 +431,7 @@ export async function verifiedBlob(m: Message, blob: Blob) {
     if (!secret || !m.hash || (await digest(bytes)) !== m.hash)
       throw Error("Attachment verification failed");
     const result = await pgp.decrypt({
+      date: messageDate(m.sentAt),
       message: await pgp.readMessage({ binaryMessage: bytes }),
       verificationKeys: await author(m),
       ...(m.fileKey

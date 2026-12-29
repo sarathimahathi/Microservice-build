@@ -24,14 +24,14 @@ public class OpenApiConfig {
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
                                 .bearerFormat("JWT")
-                                .description("JWT Bearer token issued by CircleUp Identity Service")))
+                                .description("JWT Bearer token issued by LooPzyy Identity Service")))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH))
                 .info(new Info()
-                        .title("CircleUp Expense Service API")
+                        .title("LooPzyy Expense Service API")
                         .version("v1")
                         .description("""
                                 Shared group expense, adjustment, settlement, balance calculation,
-                                and debt simplification APIs for CircleUp.
+                                and debt simplification APIs for LooPzyy.
 
                                 Key conventions:
                                 - All `/api/v1/**` endpoints require an authenticated JWT Bearer principal.

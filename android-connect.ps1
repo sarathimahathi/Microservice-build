@@ -7,4 +7,4 @@ foreach ($port in 5173,8180,8081) {
     & $adb reverse "tcp:$port" "tcp:$port"
     if ($LASTEXITCODE -ne 0) { throw "Failed to forward port $port" }
 }
-Write-Host 'USB forwarding ready. Open http://localhost:5173 in Chrome on your phone, or start the installed CircleUp app.'
+Write-Host 'USB forwarding ready. Open http://localhost:5173 in Chrome on your phone, or start the installed LooPzyy app.'

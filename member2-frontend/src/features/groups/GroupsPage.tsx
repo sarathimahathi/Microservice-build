@@ -22,7 +22,7 @@ export function GroupsPage() {
     <div className="dashboard-stack">
       <PageHeader
         title="Groups"
-        description="Inspect your authorized CircleUp groups, member rosters, ownership roles, and group feature policies."
+        description="Inspect your authorized LooPzyy groups, member rosters, ownership roles, and group feature policies."
         actions={
           <button
             type="button"
@@ -62,7 +62,7 @@ export function GroupsPage() {
         <Card title="No Group Memberships">
           <div className="empty-state" role="status">
             <Badge tone="warning">0 Groups</Badge>
-            <h3 className="empty-state-title">You are not a member of any CircleUp group</h3>
+            <h3 className="empty-state-title">You are not a member of any LooPzyy group</h3>
             <p className="empty-state-text">
               This demo account is intentionally ungrouped so unauthorized access boundaries (HTTP
               403) can be demonstrated. Enter a group ID in the left rail to test access enforcement.

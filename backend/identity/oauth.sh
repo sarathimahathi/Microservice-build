@@ -8,9 +8,26 @@ for i in {1..45}; do
   sleep 3
 done
 
-# --import-realm skips an existing realm. Update only the theme and configured brokers.
+# --import-realm skips an existing realm.
 realm=${CIRCLE_REALM:-circle}
 admin update "realms/$realm" -s loginTheme=circleup
+
+# Assign the action on account creation. Realm-wide verifyEmail would also
+# challenge existing unverified members on their next sign-in.
+if [[ -n "${CIRCLE_SMTP_USER:-}" || -n "${CIRCLE_SMTP_PASSWORD:-}" ]]; then
+  : "${CIRCLE_SMTP_USER:?Set the sender email in .env}"
+  : "${CIRCLE_SMTP_PASSWORD:?Set the sender app password in .env}"
+  admin update "realms/$realm" \
+    -s "smtpServer.host=$CIRCLE_SMTP_HOST" -s "smtpServer.port=$CIRCLE_SMTP_PORT" \
+    -s 'smtpServer.auth="true"' -s 'smtpServer.starttls="true"' -s 'smtpServer.ssl="false"' \
+    -s "smtpServer.from=$CIRCLE_SMTP_USER" -s smtpServer.fromDisplayName=LooPzyy \
+    -s "smtpServer.user=$CIRCLE_SMTP_USER" -s "smtpServer.password=$CIRCLE_SMTP_PASSWORD"
+  admin update authentication/required-actions/VERIFY_EMAIL -r "$realm" \
+    -s enabled=true -s defaultAction=true
+  echo "Email verification is required for new LooPzyy accounts."
+else
+  echo "No SMTP sender supplied. Existing email verification settings remain unchanged."
+fi
 
 if [[ -z "$GOOGLE_CLIENT_ID" && -z "$GOOGLE_CLIENT_SECRET" ]]; then exit 0; fi
 if [[ -z "$GOOGLE_CLIENT_ID" || -z "$GOOGLE_CLIENT_SECRET" ]]; then

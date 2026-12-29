@@ -1,4 +1,4 @@
-# Development-only Apache APISIX configuration extending the base CircleUp routes
+# Development-only Apache APISIX configuration extending the base LooPzyy routes
 # with the single exact dev-auth token issuance route: POST /api/v1/dev-auth/token.
 # Base infra/apisix/apisix.yaml remains untouched and free of dev-auth exposure.
 # Must end with #END.

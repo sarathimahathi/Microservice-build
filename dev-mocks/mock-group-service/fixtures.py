@@ -26,7 +26,7 @@ GROUP_ORDER: tuple[str, ...] = (
 _FIXTURE_GROUPS: dict[str, dict[str, Any]] = {
     PRIMARY_GROUP_ID: {
         "id": PRIMARY_GROUP_ID,
-        "name": "CircleUp Dev Shared Group",
+        "name": "LooPzyy Dev Shared Group",
         "owner": USER_ALICE,
         "invite": "99999999-9999-4999-8999-999999999111",
         "members": [
@@ -61,7 +61,7 @@ _FIXTURE_GROUPS: dict[str, dict[str, Any]] = {
     },
     PHOTOS_DISABLED_GROUP_ID: {
         "id": PHOTOS_DISABLED_GROUP_ID,
-        "name": "CircleUp Dev Photos Disabled Group",
+        "name": "LooPzyy Dev Photos Disabled Group",
         "owner": USER_ALICE,
         "invite": "99999999-9999-4999-8999-999999999222",
         "members": [

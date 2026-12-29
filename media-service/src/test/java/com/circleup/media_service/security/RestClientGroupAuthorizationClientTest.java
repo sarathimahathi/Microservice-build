@@ -268,7 +268,7 @@ class RestClientGroupAuthorizationClientTest {
     /**
      * TEST-ONLY PROVISIONAL FIXTURE.
      * Demonstrates how an eventual Group Service contract plugs into {@link GroupAuthorizationContract};
-     * this endpoint path and JSON structure are NOT a production CircleUp contract.
+     * this endpoint path and JSON structure are NOT a production LooPzyy contract.
      */
     private static final class ProvisionalTestGroupContract implements GroupAuthorizationContract {
 

@@ -86,7 +86,7 @@ export function Header({ pageTitle, isSidebarOpen, onToggleSidebar }: HeaderProp
           </button>
         ) : (
           <div className="wa-header-static-id">
-            <Avatar label="CircleUp" size="md" kind="brand" />
+            <Avatar label="LooPzyy" size="md" kind="brand" />
             <div className="header-context">
               <h2 className="header-title">{groupName}</h2>
               <span className="wa-header-subtitle">{memberSummary}</span>

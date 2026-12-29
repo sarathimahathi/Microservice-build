@@ -1,5 +1,5 @@
 """
-DEVELOPMENT-ONLY RS256 JWT Token Issuer for local CircleUp testing.
+DEVELOPMENT-ONLY RS256 JWT Token Issuer for local LooPzyy testing.
 
 NOT FOR PRODUCTION USE.
 Loads infra/keys/dev-jwt-private.pem read-only and mints short-lived tokens
@@ -149,7 +149,7 @@ def create_app(
         yield
 
     application = FastAPI(
-        title="CircleUp Development-Only JWT Token Issuer",
+        title="LooPzyy Development-Only JWT Token Issuer",
         description="Temporary local testing token issuer. Do not deploy to production.",
         version="0.1.0-dev-only",
         lifespan=lifespan,

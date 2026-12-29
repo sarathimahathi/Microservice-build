@@ -22,6 +22,16 @@ public class CallService {
         if (groupId <= 0 || type == null) throw new ResponseStatusException(BAD_REQUEST, "Check group ID and call type");
         if (recipient!=null && recipient==user) throw new ResponseStatusException(BAD_REQUEST,"Choose another member");
         checkAccess(groupId,user,recipient);
+        return create(groupId,user,type,recipient);
+    }
+
+    // Only used after the controller has locked and verified a guest invitation.
+    Call startLinkedCall(long groupId,long user,Call.Type type) {
+        checkPolicy(groupId,null);
+        return create(groupId,user,type,null);
+    }
+
+    private Call create(long groupId,long user,Call.Type type,Long recipient) {
         UUID id = UUID.randomUUID();
         int inserted = repo.db().update("INSERT INTO call_rooms(id,group_id,host_id,kind,recipient_id) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING",
                 id,groupId,user,type.name(),recipient);
@@ -54,6 +64,10 @@ public class CallService {
             if(repo.db().queryForList("SELECT guest_id FROM demo_members WHERE group_id=? AND guest_id=? FOR SHARE",
                     Long.class,group,member).isEmpty()) throw new ResponseStatusException(FORBIDDEN,"Group membership required");
         }
+        checkPolicy(group,recipient);
+    }
+
+    private void checkPolicy(long group, Long recipient) {
         var rules=repo.db().queryForList("SELECT * FROM call_policy WHERE group_id=? FOR SHARE",group);
         if(!rules.isEmpty() && (!Boolean.TRUE.equals(rules.getFirst().get("enabled")) ||
                 recipient!=null && !Boolean.TRUE.equals(rules.getFirst().get("allow_direct"))))
@@ -87,6 +101,19 @@ public class CallService {
     public Call join(UUID id, long user) {
         Call c = active(id);
         checkAccess(c.groupId(),user,c.recipientId());
+        return admit(c,user);
+    }
+
+    Call joinLinkedCall(UUID id,long user) {
+        Call c=active(id);
+        if(c.recipientId()!=null || !repo.openGuestLink(id))
+            throw new ResponseStatusException(FORBIDDEN);
+        checkPolicy(c.groupId(),null);
+        return admit(c,user);
+    }
+
+    private Call admit(Call c,long user) {
+        UUID id=c.id();
         if (c.mutedByUser().containsKey(user)) return c;
         if(c.recipientId()!=null) {
             if(c.recipientId()!=user) throw new ResponseStatusException(FORBIDDEN,"Private call");
@@ -99,7 +126,7 @@ public class CallService {
                 throw new ResponseStatusException(CONFLICT,"Reservation expired");
             return get(id);
         }
-        if (c.answeredAt()==null && c.startedAt().plusSeconds(45).compareTo(java.time.Instant.now())<=0)
+        if (c.answeredAt()==null && c.startedAt().plusSeconds(45).compareTo(java.time.Instant.now())<=0 && !repo.openGuestLink(id))
             throw new ResponseStatusException(CONFLICT,"Invitation expired");
         if (c.mutedByUser().size() >= c.capacity()) throw new ResponseStatusException(CONFLICT, "Call is full");
         repo.add(id,user,false);
@@ -115,7 +142,8 @@ public class CallService {
 
     public LiveKit.Connection token(UUID id, long user) {
         Call c = participant(id,user);
-        checkAccess(c.groupId(),user,c.recipientId());
+        if (repo.linkGuest(id,user)) checkPolicy(c.groupId(),null);
+        else checkAccess(c.groupId(),user,c.recipientId());
         if (!repo.hasMedia(id,null)) media.ensureRoom(id,c.capacity());
         repo.db().update("UPDATE call_sessions SET media_seen=clock_timestamp() WHERE call_id=? AND user_id=? AND left_at IS NULL",id,user);
         return media.ticket(c,user);
@@ -172,7 +200,7 @@ public class CallService {
     public void expire(UUID id,long user) {
         Call c = repo.load(id,true);
         if (!c.isActive()) return;
-        if(c.answeredAt()==null && c.startedAt().plusSeconds(45).compareTo(java.time.Instant.now())<=0) {
+        if(c.answeredAt()==null && c.startedAt().plusSeconds(45).compareTo(java.time.Instant.now())<=0 && !repo.openGuestLink(id)) {
             finish(id,"MISSED",true);
             return;
         }

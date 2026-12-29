@@ -1,14 +1,14 @@
-# CircleUp Notification Service | Windows test guide
+# LooPzyy Notification Service | Windows test guide
 
-Use Docker Desktop in Linux container mode, PowerShell and Postman Desktop. The Docker build includes Maven and Java 25. No other CircleUp services or Firebase account are needed for steps 1–6.
+Use Docker Desktop in Linux container mode, PowerShell and Postman Desktop. The Docker build includes Maven and Java 25. No other LooPzyy services or Firebase account are needed for steps 1–6.
 
 ## 1. Upgrade your existing test project
 
-Keep the old source and back up valuable test data. The ZIP contains a single notification-service folder. Extract it to D:\CircleUp-Notification-Complete. Open PowerShell and run the following for the previously running circleup-notification-test stack.
+Keep the old source and back up valuable test data. The ZIP contains a single notification-service folder. Extract it to D:\LooPzyy-Notification-Complete. Open PowerShell and run the following for the previously running circleup-notification-test stack.
 
 ```powershell
-Set-Location D:\CircleUp-Notification-Complete\notification-service
-$old = 'D:\CircleUp-Notification-gRPC\notification-service'
+Set-Location D:\LooPzyy-Notification-Complete\notification-service
+$old = 'D:\LooPzyy-Notification-gRPC\notification-service'
 if (!(Test-Path .test.env)) { Copy-Item "$old\.test.env" .test.env -ErrorAction Stop }
 docker compose ls
 ```
@@ -45,8 +45,8 @@ Expect BAD_TEST on the dead-letter topic and no inbox record. Retriable processi
 
 ## 4. Set up Postman and WebSocket
 
-1. Import Delivery.postman_collection.json. The older CircleUp collection is for the local sandbox.
-2. Create and select an environment named CircleUp JWT. Add jwtHeader and subjectId. Use local values only. Mark jwtHeader sensitive.
+1. Import Delivery.postman_collection.json. The older LooPzyy collection is for the local sandbox.
+2. Create and select an environment named LooPzyy JWT. Add jwtHeader and subjectId. Use local values only. Mark jwtHeader sensitive.
 3. Run the command below. Paste the clipboard into jwtHeader first. It already includes Bearer and a space. Then copy the printed Recipient UUID into subjectId. Save the environment. Keep the collection's manual Authorization header and No Auth setting. Leave X-User-Id off.
 4. Send 01 Inbox and expect 200. If you see 401, rerun the command, refresh jwtHeader and reconnect the socket.
 5. Open New → WebSocket → ws://127.0.0.1:8084/ws/notifications. Under Headers add Authorization with value {{jwtHeader}}. Click Connect and leave the tab open.

@@ -1,4 +1,4 @@
-# CircleUp — 15–20 Minute Live Demonstration Script
+# LooPzyy — 15–20 Minute Live Demonstration Script
 
 Designed for academic evaluation and project viva using the independent local demo environment (`compose.member2.yaml` + `compose.dev-mocks.yaml`).
 
@@ -13,21 +13,21 @@ Designed for academic evaluation and project viva using the independent local de
 | **Carol (Dev)** | `dev-user-carol` | `USER`, `MODERATOR`, `ADMIN` | Photos-Disabled Group (`OWNER`) |
 | **Outsider (Dev)** | `dev-user-outsider` | `USER` | None (`0` groups; used to demo `403` isolation) |
 
-- **Primary Demo Group ID:** `11111111-1111-4111-8111-111111111111` (`CircleUp Dev Shared Group`, `photos=true`, `expenses=true`)
-- **Photos-Disabled Group ID:** `22222222-2222-4222-8222-222222222222` (`CircleUp Dev Photos Disabled Group`, `photos=false`, `expenses=true`)
+- **Primary Demo Group ID:** `11111111-1111-4111-8111-111111111111` (`LooPzyy Dev Shared Group`, `photos=true`, `expenses=true`)
+- **Photos-Disabled Group ID:** `22222222-2222-4222-8222-222222222222` (`LooPzyy Dev Photos Disabled Group`, `photos=false`, `expenses=true`)
 
 ---
 
 ## Step-by-Step Timing & Execution Plan
 
 ### Part 1 — Introduction & Architecture (Minutes 0:00–3:00)
-1. **Problem Statement:** CircleUp solves fragmented group coordination by unifying shared expense splitting, private malware-scanned photo sharing, and community moderation inside a single group workspace.
+1. **Problem Statement:** LooPzyy solves fragmented group coordination by unifying shared expense splitting, private malware-scanned photo sharing, and community moderation inside a single group workspace.
 2. **Microservices Architecture:** Walk through [ARCHITECTURE.md](ARCHITECTURE.md) — React 19 UI -> Apache APISIX Gateway (`:9088`) -> Expense (`:8081`), Media (`:8082`), and Admin (`:8083`) Spring Boot services, each owning a separate PostgreSQL schema (`expense_db`, `media_db`, `admin_db`), communicating asynchronously via Kafka transactional outbox, with MinIO + ClamAV for media security.
 
 ### Part 2 — Start Independent Local Environment (Minutes 3:00–5:00)
 3. **Verify / Start Stack (PowerShell):**
    ```powershell
-   Set-Location 'C:\Project\CircleUp\Member2-Integration'
+   Set-Location 'C:\Project\LooPzyy\Member2-Integration'
    docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d
    docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml ps -a
    ```
@@ -35,7 +35,7 @@ Designed for academic evaluation and project viva using the independent local de
 
 ### Part 3 — Login, Group Auto-Discovery & Dashboard (Minutes 5:00–7:00)
 4. **Log In:** On `/login`, point out the **Demo Accounts & Group Access** card, select **`dev-user-alice`** with persona **`USER`**, and click **Sign In (Dev Token)** (`POST /api/v1/dev-auth/token`).
-5. **Open Demo Group & Dashboard:** Show that **`CircleUp Dev Shared Group`** opens automatically without typing any UUID. Point out the WhatsApp-inspired 3-pane layout, Right Info Panel roster (`Alice (Dev) OWNER`, `Bob (Dev) MEMBER`), chronological activity timeline (3 seeded expenses, `$15.00` settlement, both MinIO PNG thumbnails), and initial net balance (**Bob owes Alice USD 35.00**).
+5. **Open Demo Group & Dashboard:** Show that **`LooPzyy Dev Shared Group`** opens automatically without typing any UUID. Point out the WhatsApp-inspired 3-pane layout, Right Info Panel roster (`Alice (Dev) OWNER`, `Bob (Dev) MEMBER`), chronological activity timeline (3 seeded expenses, `$15.00` settlement, both MinIO PNG thumbnails), and initial net balance (**Bob owes Alice USD 35.00**).
 
 ### Part 4 — Expense Splitting, Balances & Settlement (Minutes 7:00–10:30)
 6. **Create & Adjust Expense:** Navigate to **Expenses** (`/expenses`), click **New Expense**, enter description `Team lunch`, amount `1200` minor units (`USD 12.00`), `EQUAL` split between `dev-user-alice` and `dev-user-bob`, payer `dev-user-alice`, and submit (`Idempotency-Key` attached automatically). Open its detail view and add a `+200` minor-unit (`USD 2.00`) adjustment (`+100` each) -> highlight **Effective Total = USD 14.00** while original `USD 12.00` remains auditable.

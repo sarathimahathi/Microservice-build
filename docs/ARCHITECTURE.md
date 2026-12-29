@@ -1,8 +1,8 @@
-# CircleUp Architecture Documentation
+# LooPzyy Architecture Documentation
 
 ## 1. System Overview
 
-CircleUp enables groups to share expenses, simplify group balances, upload and curate photos into albums safely, and enforce community moderation across content and expenses. The workspace implements three independent bounded contexts behind an Apache APISIX gateway and a WhatsApp-inspired React 19 + TypeScript workspace client.
+LooPzyy enables groups to share expenses, simplify group balances, upload and curate photos into albums safely, and enforce community moderation across content and expenses. The workspace implements three independent bounded contexts behind an Apache APISIX gateway and a WhatsApp-inspired React 19 + TypeScript workspace client.
 
 ```mermaid
 flowchart LR
@@ -62,7 +62,7 @@ flowchart TD
 
 ## 3. Apache APISIX API Gateway
 
-- Configured declaratively in standalone mode via [infra/apisix/apisix.yaml](file:///C:/Project/CircleUp/Member2-Integration/infra/apisix/apisix.yaml) (production baseline) and overridden in local demo mode via [dev-mocks/apisix/apisix.dev-mocks.yaml](file:///C:/Project/CircleUp/Member2-Integration/dev-mocks/apisix/apisix.dev-mocks.yaml).
+- Configured declaratively in standalone mode via [infra/apisix/apisix.yaml](file:///C:/Project/LooPzyy/Member2-Integration/infra/apisix/apisix.yaml) (production baseline) and overridden in local demo mode via [dev-mocks/apisix/apisix.dev-mocks.yaml](file:///C:/Project/LooPzyy/Member2-Integration/dev-mocks/apisix/apisix.dev-mocks.yaml).
 - **Edge Security & Normalization (`global_rules`):**
   - Enforces CORS for frontend origins (`http://localhost:5173`, `http://127.0.0.1:5173`, `http://localhost:3000`, `http://127.0.0.1:3000`), permitting `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Correlation-Id`, and `X-Request-Id`.
   - Generates or propagates `X-Correlation-Id` end-to-end.
@@ -150,7 +150,7 @@ sequenceDiagram
 
 - **Zero Dual Command Execution:** When `ADMIN_GRPC_ENFORCEMENT_ENABLED=true`, Admin Service enforces moderation via internal gRPC (`expense-service:9091` / `media-service:9095`), persists outcomes in `moderation_enforcement_executions` (`V3`), and skips emitting `ADMIN_ENFORCEMENT_REQUESTED` commands to Kafka (emitting only informational `ADMIN_MODERATION_DECISION_RECORDED`). Expense cancellation (`HARD_DELETE_EXPENSE` is strictly rejected) still emits `EXPENSE_CANCELLED`, and Media removal still emits `MEDIA_DELETED`.
 - **Internal-Only gRPC Ports:** Ports `9091` and `9095` are bound exclusively inside `circleup-net` (`compose.member2.yaml` does not expose them on localhost or APISIX). Both gRPC servers independently verify RS256 Bearer JWTs, require `ROLE_ADMIN` or `ROLE_MODERATOR`, validate `X-Caller-Service` and constant-time `X-Internal-Service-Token`, and enforce idempotent `operation_id` replay semantics.
-- **Event Service Moderation Contract:** Teammate-owned Event Service integration is abstracted behind [ExternalEventModerationPort.java](file:///C:/Project/CircleUp/Member2-Integration/admin-service/src/main/java/com/circleup/admin_service/grpc/ExternalEventModerationPort.java) and remains a documented pending interface.
+- **Event Service Moderation Contract:** Teammate-owned Event Service integration is abstracted behind [ExternalEventModerationPort.java](file:///C:/Project/LooPzyy/Member2-Integration/admin-service/src/main/java/com/circleup/admin_service/grpc/ExternalEventModerationPort.java) and remains a documented pending interface.
 
 ---
 

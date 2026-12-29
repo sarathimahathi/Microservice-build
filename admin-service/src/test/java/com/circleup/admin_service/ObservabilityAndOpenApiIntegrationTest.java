@@ -93,7 +93,7 @@ class ObservabilityAndOpenApiIntegrationTest {
 
         mockMvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.info.title").value("CircleUp Admin & Moderation Service API"))
+                .andExpect(jsonPath("$.info.title").value("LooPzyy Admin & Moderation Service API"))
                 .andExpect(jsonPath("$.info.version").value("v1"))
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))

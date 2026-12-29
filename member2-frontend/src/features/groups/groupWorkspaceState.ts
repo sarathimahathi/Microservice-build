@@ -107,7 +107,7 @@ export function filterOpenedGroups(
 export function formatGroupDisplayName(groupId: string): string {
   const trimmed = groupId.trim();
   if (!trimmed) {
-    return 'CircleUp Workspace';
+    return 'LooPzyy Workspace';
   }
   if (trimmed.length <= 24) {
     return `Group ${trimmed}`;

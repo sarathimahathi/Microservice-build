@@ -1,7 +1,7 @@
 -- =============================================================================
--- CircleUp - Shared PostgreSQL Multi-Database Initialization Script
+-- LooPzyy - Shared PostgreSQL Multi-Database Initialization Script
 -- =============================================================================
--- Creates the isolated databases owned by each CircleUp microservice:
+-- Creates the isolated databases owned by each LooPzyy microservice:
 --   - expense_db (Expense Service)
 --   - media_db   (Media Service)
 --   - admin_db   (Admin Service)

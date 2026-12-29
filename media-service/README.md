@@ -1,4 +1,4 @@
-# CircleUp Media Service
+# LooPzyy Media Service
 
 Spring Boot 4.2.1 (Java 21) microservice responsible for **presigned MinIO photo uploads, ClamAV malware scanning (`zINSTREAM`), image format/dimension validation, multi-size thumbnail generation, group galleries, original downloads, group storage quota tracking, group-wise photo albums, and Kafka moderation takedown enforcement**.
 

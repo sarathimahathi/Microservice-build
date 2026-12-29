@@ -1,5 +1,6 @@
 import { ShieldCheck, Users, Flag, Settings2, Search } from "lucide-react";
 import "./admin.css";
+import { ServicePanel } from "./ServicePanel";
 import { useState, useEffect } from "react";
 import { api, me, type Rules } from "./api";
 type Person = {
@@ -26,7 +27,7 @@ export function Registration({ done }: { done: (name: string) => void }) {
       <section>
         <h2>Complete registration</h2>
         <p>
-          CircleUp uses your date of birth to check registration and group age
+          LooPzyy uses your date of birth to check registration and group age
           limits.
         </p>
         <p>Chat encryption keys are created automatically on this device.</p>
@@ -64,6 +65,7 @@ export function Registration({ done }: { done: (name: string) => void }) {
 }
 
 export function Management() {
+  const [moderate, showModeration] = useState(false);
   const [data, set] = useState<Dashboard>();
   const [scope, select] = useState("global");
   const [rules, edit] = useState<Rules>();
@@ -157,7 +159,7 @@ export function Management() {
         <div className="adminHero">
           <a href="/">
             <img src="/circle.svg" width="32" alt="" />
-            CircleUp · Back to chats
+            LooPzyy · Back to chats
           </a>
           <h1>
             <ShieldCheck /> Admin centre
@@ -168,24 +170,35 @@ export function Management() {
             permissions.
           </p>
           {data && (
-            <div className="stats">
-              {[
-                [data.people.length, "Members"],
-                [data.groups.length, "Groups"],
-                [
-                  data.reports.filter((r) => !r.resolved).length,
-                  "Open reports",
-                ],
-              ].map(([n, title]) => (
-                <a
-                  key={title}
-                  href={"#" + (title === "Open reports" ? "Reports" : title)}
-                >
-                  <strong>{n}</strong>
-                  {title}
-                </a>
-              ))}
-            </div>
+            <>
+              <button className="primary" onClick={() => showModeration(true)}>
+                <ShieldCheck /> Moderation and audit logs
+              </button>
+              {moderate && (
+                <ServicePanel
+                  initial="/admin"
+                  close={() => showModeration(false)}
+                />
+              )}
+              <div className="stats">
+                {[
+                  [data.people.length, "Members"],
+                  [data.groups.length, "Groups"],
+                  [
+                    data.reports.filter((r) => !r.resolved).length,
+                    "Open reports",
+                  ],
+                ].map(([n, title]) => (
+                  <a
+                    key={title}
+                    href={"#" + (title === "Open reports" ? "Reports" : title)}
+                  >
+                    <strong>{n}</strong>
+                    {title}
+                  </a>
+                ))}
+              </div>
+            </>
           )}
         </div>
         <div className="adminStatus" role="status">
@@ -423,9 +436,9 @@ export function Management() {
             </div>
             <div className="adminCard">
               <h2 id="Reports">
-                <Flag /> Reports
+                <Flag /> Earlier group reports
               </h2>
-              {!data.reports.length && <p>No reports yet.</p>}
+              {!data.reports.length && <p>No earlier group reports.</p>}
               {data.reports.map((r) => (
                 <p key={r.id}>
                   <b>{r.name}</b> · {r.reason}{" "}

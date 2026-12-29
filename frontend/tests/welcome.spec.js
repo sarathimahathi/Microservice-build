@@ -24,7 +24,7 @@ for (const screen of ["Sign in", "Create account"]) {
 test("welcome, password login and registration", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Welcome to CircleUp" }),
+    page.getByRole("heading", { name: "Welcome to LooPzyy" }),
   ).toBeVisible();
   await page.screenshot({ path: "../.logs/welcome.png" });
   await page.getByRole("link", { name: "Sign in", exact: true }).click();

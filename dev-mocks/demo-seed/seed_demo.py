@@ -1,5 +1,5 @@
 """
-Deterministic, idempotent CircleUp Phase 4 demo dataset seeder.
+Deterministic, idempotent LooPzyy Phase 4 demo dataset seeder.
 
 Seeds realistic, clearly tagged `[Demo]` records for development demonstrations across:
   - expense_db (expenses with EQUAL/CUSTOM/PERCENTAGE splits, shares, adjustment, settlement)
@@ -472,7 +472,7 @@ def seed_media_db_and_minio() -> None:
                     ALBUM_TRIP_ID,
                     DEMO_GROUP_ID,
                     "[Demo] Weekend Trip Highlights",
-                    "Curated receipts and shoreline snapshots from the CircleUp demo trip.",
+                    "Curated receipts and shoreline snapshots from the LooPzyy demo trip.",
                     MEDIA_SUNSET_ID,
                     USER_ALICE,
                 ),
@@ -759,7 +759,7 @@ def reset_demo_data() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="CircleUp Phase 4 Demo Data Seeder")
+    parser = argparse.ArgumentParser(description="LooPzyy Phase 4 Demo Data Seeder")
     parser.add_argument(
         "--reset",
         action="store_true",

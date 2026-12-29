@@ -19,7 +19,7 @@ public class AdminInfoContributor implements InfoContributor {
 
     public AdminInfoContributor(
             @Value("${spring.application.name}") String appName,
-            @Value("${info.app.description:CircleUp Admin and Moderation Service}") String appDescription,
+            @Value("${info.app.description:LooPzyy Admin and Moderation Service}") String appDescription,
             @Value("${info.app.version:0.0.1-SNAPSHOT}") String appVersion
     ) {
         this.appName = appName;

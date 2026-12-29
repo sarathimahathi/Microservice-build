@@ -1,4 +1,4 @@
-# CircleUp Testing & Verification Evidence Summary
+# LooPzyy Testing & Verification Evidence Summary
 
 This summary cleanly distinguishes **automated unit/integration suites** from **live API, security, and browser end-to-end verification**, and specifies the exact phase in which each verification ran.
 

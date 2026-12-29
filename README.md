@@ -1,6 +1,16 @@
-# CircleUp · Identity, Groups, Chat and Location
+# LooPzyy · Identity, Groups, Chat and Location
 
-[CircleUp sign-in and social provider setup](docs/OAuth.md)
+[LooPzyy sign-in and social provider setup](docs/OAuth.md)
+
+### Verify email for new accounts
+
+Use a dedicated sender mailbox. For Gmail, enable [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification), then create an [app password](https://myaccount.google.com/apppasswords) named LooPzyy. In the untracked root `.env`, set `CIRCLE_SMTP_USER` to the full sender address and `CIRCLE_SMTP_PASSWORD` to the app password without spaces. Keep Google OAuth credentials separate. Other authenticated STARTTLS providers can override `CIRCLE_SMTP_HOST` and `CIRCLE_SMTP_PORT`.
+
+With the local stack running, apply the settings from the project root with `docker compose run --rm --no-deps oauth`. Register with an inbox you control, check that access waits for confirmation, and open the emailed link on the computer running LooPzyy. Localhost links only work on that computer.
+
+Keycloak assigns the Verify Email required action to new accounts. Existing accounts keep their previous status. Without sender credentials the setup script leaves the realm unchanged. Removing credentials from the file later does not erase stored Keycloak settings. For deployment, configure the sender separately on the server and use the public HTTPS login address.
+
+[Expenses, group media and moderation — integration map and local checks](docs/IntegratedServices.md)
 
 See [database and Redis failover](docs/HighAvailability.md) for the separate HA deployment and migration requirements.
 
@@ -27,9 +37,11 @@ Install Docker Desktop with Linux containers and Node.js 22. From the project ro
 .\start.ps1
 ```
 
+Normal startup reuses installed images and builds missing ones. After pulling backend changes, run `.\start.ps1 -Rebuild` to rebuild the services.
+
 For manual startup run **docker compose up -d --build** and then **npm.cmd ci** and **npm.cmd run live** inside frontend. After changing branches, reinstall the frontend dependencies with npm ci. Run **docker compose ps** from the root to check containers.
 
-Open [CircleUp](http://localhost:5173/) as asha or ravi. The [admin portal](http://localhost:5173/admin.html) uses manager. These seeded local accounts use CircleDemo47! for development only. Keep the stack private. Use the exact localhost origin for login.
+Open [LooPzyy](http://localhost:5173/) as asha or ravi. The [admin portal](http://localhost:5173/admin.html) uses manager. These seeded local accounts use CircleDemo47! for development only. Keep the stack private. Use the exact localhost origin for login.
 
 - [Step-by-step guide](docs/Guide.md)
 - [Verification and test commands](docs/Verification.md)

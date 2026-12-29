@@ -1,6 +1,6 @@
-# CircleUp implementation walkthrough
+# LooPzyy implementation walkthrough
 
-Run `.\start.ps1` from the project root in PowerShell. Docker Desktop and Node.js 22 are prerequisites. Use [CircleUp](http://localhost:5173), [Admin](http://localhost:5173/admin.html) and [Swagger](http://localhost:9080/swagger.html). The demo accounts and password are in [README](../README.md).
+Run `.\start.ps1` from the project root in PowerShell. Docker Desktop and Node.js 22 are prerequisites. Use [LooPzyy](http://localhost:5173), [Admin](http://localhost:5173/admin.html) and [Swagger](http://localhost:9080/swagger.html). The demo accounts and password are in [README](../README.md).
 
 ## 1. Startup
 
@@ -16,7 +16,7 @@ Run `.\start.ps1` from the project root in PowerShell. Docker Desktop and Node.j
 
 ## 3. Follow a group change
 
-In Swagger choose Groups, authorize as asha and POST /api/groups with `{"name":"Weekend"}`. Copy the id. PUT /api/groups/{id} with a new name to rename it. In Group info copy the invitation or send an inbox invitation to ravi@example.test. This delivers inside CircleUp. No external SMS or email provider is configured.
+In Swagger choose Groups, authorize as asha and POST /api/groups with `{"name":"Weekend"}`. Copy the id. PUT /api/groups/{id} with a new name to rename it. In Group info copy the invitation or send an inbox invitation to ravi@example.test. This delivers inside LooPzyy. No external SMS or email provider is configured.
 
 [Groups.java](../backend/group/src/main/java/dev/circle/Groups.java) checks membership and ownership. Joining locks the group row before checking age and available seats. A member can leave. The owner transfers ownership first. Removal rotates the invitation code. Each new membership gets a new UUID.
 

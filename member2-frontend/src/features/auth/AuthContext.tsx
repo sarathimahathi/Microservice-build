@@ -52,7 +52,7 @@ interface AuthProviderProps {
 }
 
 /**
- * In-memory authentication session provider for CircleUp.
+ * In-memory authentication session provider for LooPzyy.
  * Supports mock dev-token login (standalone) and Keycloak PKCE S256 (team mode)
  * controlled by VITE_AUTH_MODE without persisting Bearer JWTs to browser storage.
  */

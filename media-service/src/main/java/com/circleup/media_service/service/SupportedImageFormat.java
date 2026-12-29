@@ -4,7 +4,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Image formats natively supported by Java 21 ImageIO and CircleUp Media Service.
+ * Image formats natively supported by Java 21 ImageIO and LooPzyy Media Service.
  */
 public enum SupportedImageFormat {
 

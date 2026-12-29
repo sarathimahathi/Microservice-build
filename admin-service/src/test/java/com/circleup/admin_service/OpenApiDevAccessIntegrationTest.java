@@ -35,7 +35,7 @@ class OpenApiDevAccessIntegrationTest {
     void allowsDocsWhenExplicitlyEnabledWithoutWeakeningAdminOrActuatorSecurity() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.info.title").value("CircleUp Admin & Moderation Service API"));
+                .andExpect(jsonPath("$.info.title").value("LooPzyy Admin & Moderation Service API"));
 
         mockMvc.perform(get("/swagger-ui/index.html"))
                 .andExpect(status().isOk());

@@ -22,7 +22,7 @@ The local broker may take several seconds to start. For reproducible interruptio
 
 ## Postman
 
-Import CircleUp-Events.postman_collection.json for the original 25 REST cases. These check event operations and expected rejection codes. Kafka-Reminder.postman_collection.json is a separate three-request check. Run Create first, wait 20–40 seconds, then run Status. Repeat Status if queued. Run Cancel last. To test cancellation before a reminder is due, change reminders to [1] in Create and run Cancel immediately. A published event cannot be recalled.
+Import LooPzyy-Events.postman_collection.json for the original 25 REST cases. These check event operations and expected rejection codes. Kafka-Reminder.postman_collection.json is a separate three-request check. Run Create first, wait 20–40 seconds, then run Status. Repeat Status if queued. Run Cancel last. To test cancellation before a reminder is due, change reminders to [1] in Create and run Cancel immediately. A published event cannot be recalled.
 
 ## Automated coverage
 

@@ -24,7 +24,7 @@ npm.cmd run check
 if($LASTEXITCODE -ne 0){throw 'TypeScript check failed'}
 Set-Location android
 $options = @(':app:assembleRelease','--no-daemon','--max-workers=2','-PreactNativeArchitectures=arm64-v8a')
-$output = 'CircleUp-local.apk'
+$output = 'LooPzyy-local.apk'
 try {
     $env:EXPO_PUBLIC_APP_ORIGIN='http://localhost:5173'
     if ($Domain -or $Keystore) {
@@ -35,7 +35,7 @@ try {
         $env:CIRCLE_KEYSTORE=(Resolve-Path -LiteralPath $Keystore).Path
         $env:CIRCLE_KEY_PASSWORD=[Net.NetworkCredential]::new('',(Read-Host 'Signing password' -AsSecureString)).Password
         $options += @('-PcircleProduction',"-PcircleVersionCode=$VersionCode")
-        $output = 'CircleUp-release.apk'
+        $output = 'LooPzyy-release.apk'
     }
     # The Expo URL is an environment variable, outside Gradle's normal file inputs.
     & .\gradlew.bat @options --rerun-tasks

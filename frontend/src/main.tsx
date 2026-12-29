@@ -10,6 +10,7 @@ import {
   EllipsisVertical,
   Archive,
   Phone,
+  ReceiptText,
   Moon,
   Sun,
 
@@ -46,6 +47,7 @@ import "./style.css";
 import "./messenger.css";
 import "./group.css";
 import "./appearance.css";
+import { ServicePanel } from "./ServicePanel";
 import {GroupInfo,type Preferences} from "./GroupInfo";
 
 const themeKey = "circleup-appearance";
@@ -95,6 +97,7 @@ function Avatar({ g }: { g: Group }) {
   );
 }
 function App() {
+  const [service, setService] = useState("");
   const [ready, unlocked] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [linkNeeded, requireLink] = useState(false);
@@ -328,7 +331,11 @@ function App() {
     if(patch.list!==undefined)filterBy("All");
   }
   const lists=[...new Set(rooms.map(r=>prefs[r.id]?.list).filter(Boolean))];
-  const features = useFeatures(registered, groups, g, show, choose,prefs);
+  const features = useFeatures(registered, groups, g, show, choose, prefs, (group) => {
+    setGroups(old => [group, ...old.filter(item => item.id !== group.id)]);
+    search("");
+    choose(group.id);
+  });
   const visible = groups.filter(
     (item) =>
       (filter === "All" ||
@@ -477,6 +484,7 @@ function App() {
   return (
     <div className={"app " + (mobile && g ? "focused" : "")}>
       {features.overlay}
+      {service && <ServicePanel initial={service} groups={rooms} selected={!g?.direct ? g?.id : undefined} close={()=>setService("")}/>}
 
       <nav>
         <button
@@ -516,7 +524,10 @@ function App() {
         <a title="Admin" href="/admin.html">
           <Settings />
         </a>
-        <button title="Media" onClick={() => pending("Media")}>
+        <button title="Expenses" onClick={() => setService("/expenses")}>
+          <ReceiptText />
+        </button>
+        <button title="Media" onClick={() => setService("/media")}>
           <Images />
         </button>
         <button title="Sign out" onClick={logout}>
@@ -543,8 +554,8 @@ function App() {
 
         <header>
           <h1 className="wordmark">
-            <img src="/circleup-wordmark.png" width="800" height="136" alt="" />
-            <span>CircleUp</span>
+            <img src="/loopzyy-wordmark.svg" width="800" height="186" alt="" />
+            <span>LooPzyy</span>
           </h1>
           {features.bell}
           <button
@@ -767,7 +778,12 @@ function App() {
               visit={features.visit}
               key={g.id}
               g={g}
-              pending={(name) => name === "Event" ? features.calendar(true) : pending(name)}
+              pending={(name) => {
+                if (name === "Event") features.calendar(true);
+                else if (name === "Expenses") setService("/expenses");
+                else if (name === "Group gallery") setService("/media");
+                else pending(name);
+              }}
               onPreview={(id, text) =>
                 preview((old) =>
                   old[g.id]?.id === id && old[g.id]?.text === text
@@ -781,7 +797,7 @@ function App() {
       ) : (
         <main>Select or create a group</main>
       )}
-      {panel==="Group info"&&g&&!g.direct ? <GroupInfo key={id} g={g} close={()=>open("")} load={load} manage={manage} direct={startDirect} archive={()=>archive(id,true)} remove={()=>deleteGroup(g)} starred={stars.includes(id)} star={()=>toggleStar(id)} pref={pref} change={change} ready={ready}/> : panel && (
+      {panel==="Group info"&&g&&!g.direct ? <GroupInfo service={setService} key={id} g={g} close={()=>open("")} load={load} manage={manage} direct={startDirect} archive={()=>archive(id,true)} remove={()=>deleteGroup(g)} starred={stars.includes(id)} star={()=>toggleStar(id)} pref={pref} change={change} ready={ready}/> : panel && (
         <div
           className={
             panel === "Chat encryption" ? "overlay encryptionPanel" : "overlay"
@@ -900,9 +916,9 @@ if (location.origin === "http://127.0.0.1:5173") {
     root.render(
       <div className="circlePreview">
         <div>
-          <img src="/circle.svg" width="62" height="62" alt="" />
-          <h1>Welcome to CircleUp</h1>
-          <p>This preview is waiting for the CircleUp server. Sign-in and notifications are unavailable.</p>
+          <span className="previewLogo" aria-hidden="true" />
+          <h1>Welcome to LooPzyy</h1>
+          <p>This preview is waiting for the LooPzyy server. Sign-in and notifications are unavailable.</p>
         </div>
       </div>,
     );

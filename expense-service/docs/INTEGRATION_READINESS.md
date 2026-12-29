@@ -1,6 +1,6 @@
 # Expense Service — Integration Readiness & External Contracts
 
-This document tracks how **Expense Service** (`server.port=${SERVER_PORT:8081}`) integrates with the rest of the CircleUp platform and separates **verified internal behavior** from **pending cross-service work**.
+This document tracks how **Expense Service** (`server.port=${SERVER_PORT:8081}`) integrates with the rest of the LooPzyy platform and separates **verified internal behavior** from **pending cross-service work**.
 
 > **Important:** External contracts with Group Service, Identity Service, Apache APISIX, and Notification Service are **not yet confirmed or wired**. All cross-service details below marked **Pending** must be confirmed with their respective service owners before implementation.
 
@@ -66,7 +66,7 @@ According to [requirements.txt](../../requirements.txt), **Identity & Access** o
 
 ## 4. API Gateway (Apache APISIX) Integration Requirements (Pending Confirmation)
 
-According to CircleUp architecture rules and [requirements.txt](../../requirements.txt), **Apache APISIX** acts as the API Gateway / BFF (`Routing, auth token validation, rate limiting, request correlation`).
+According to LooPzyy architecture rules and [requirements.txt](../../requirements.txt), **Apache APISIX** acts as the API Gateway / BFF (`Routing, auth token validation, rate limiting, request correlation`).
 
 ### Current Service Surface
 - **Base path:** `/api/v1/**` on port `${SERVER_PORT:8081}`

@@ -7,11 +7,11 @@ async function login(page, name, path = "/") {
     if (msg.text().includes("reload")) console.log("Vite reload");
   });
   await page.goto(path);
-  await page.getByRole("link", {name:"Sign in",exact:true}).click();
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await page.locator("#username").fill(name);
   await page.locator("#password").fill("CircleDemo47!");
   await page.locator("#kc-login").click();
-  await expect(page.getByText("CircleUp", { exact: true })).toBeVisible();
+  await expect(page.getByText("LooPzyy", { exact: true })).toBeVisible();
 }
 
 test("owner and mobile-width member share a group", async ({
@@ -90,17 +90,55 @@ test("in-app invite, report, and scoped policy without restart", async ({
   ).toBeVisible();
   await ravi.locator(".row").filter({ hasText: name }).click();
   await ravi.getByTitle("Group info").click();
-  ravi.once("dialog", (d) => d.accept("Test report " + name));
   await ravi.getByText("Report group").click();
-  await expect(ravi.getByText("Report submitted")).toBeVisible();
+  await ravi.getByLabel(/^Category/).selectOption("OTHER");
+  await ravi.getByLabel(/^Reason/).fill("Test report " + name);
+  const submitted = ravi.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/v1/reports") && r.request().method() === "POST",
+  );
+  await ravi
+    .getByRole("button", { name: "Submit Report", exact: true })
+    .click();
+  const response = await submitted;
+  expect(response.status()).toBe(201);
+  const report = await response.json();
   const manager = await browser.newPage();
   await login(manager, "manager");
   await manager.goto("/admin.html");
-  const report = manager
-    .locator("p")
-    .filter({ hasText: "Test report " + name });
-  await report.getByText("Resolve").click();
-  await expect(report).toContainText("Closed");
+  await manager.getByText("Moderation and audit logs").click();
+  await manager
+    .locator('a[href="/admin/reports/' + report.id + '"]')
+    .first()
+    .click();
+  await expect(
+    manager.getByText("Test report " + name, { exact: true }),
+  ).toBeVisible();
+  const claim = manager.waitForResponse(
+    (r) =>
+      r.request().method() === "PATCH" &&
+      r.url().endsWith(report.id + "/status"),
+  );
+  await manager.getByText("Claim for Review", { exact: true }).click();
+  const claimed = await claim;
+  expect(claimed.ok()).toBe(true);
+  const { version } = await claimed.json();
+  const decision = await manager.request.post(
+    "http://localhost:9080/api/v1/admin/reports/" + report.id + "/decisions",
+    {
+      headers: {
+        authorization: await claimed.request().headerValue("authorization"),
+      },
+      data: {
+        decision: "DISMISS",
+        reason: "Automated test complete",
+        expectedVersion: version,
+        enforcementInstruction: "NONE",
+      },
+    },
+  );
+  expect((await decision.json()).newStatus).toBe("DISMISSED");
+  await manager.getByLabel("Close services").click();
   const scope = "test" + Date.now();
   await manager.locator("form:not(.line) input[name=scope]").fill(scope);
   await manager.getByText("Load scope").click();

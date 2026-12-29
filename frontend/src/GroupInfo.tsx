@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import {
   Archive,
+  ReceiptText,
+  Images,
   Bell,
   Camera,
   Check,
@@ -24,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { api, me, type Group } from "./api";
+import { invitationUrl } from "./invitations";
 import { Fingerprints } from "./Unlock";
 import { reveal } from "./secure";
 import { visibleMessage, type Message } from "./realtime";
@@ -64,6 +67,7 @@ async function crop(file: File) {
 }
 
 type Props = {
+  service: (path: string) => void;
   g: Group;
   close: () => void;
   load: () => Promise<void>;
@@ -78,6 +82,7 @@ type Props = {
   ready: boolean;
 };
 export function GroupInfo({
+  service,
   g,
   close,
   load,
@@ -93,7 +98,7 @@ export function GroupInfo({
 }: Props) {
   const own = g.owner === me.uid;
   const base = "groups/" + g.id;
-  const link = g.invite ? location.origin + "/?join=" + g.invite : "";
+  const link = g.invite ? invitationUrl("join", g.invite) : "";
   const [query, search] = useState("");
   const [status, note] = useState("");
   const [busy, wait] = useState(false);
@@ -129,25 +134,14 @@ export function GroupInfo({
     await api(base + path, "PUT", body);
     await load();
   }
-  function ask(action: "invite" | "report") {
-    const value = prompt(
-      action === "invite"
-        ? "Registered verified email or phone including country code"
-        : "Why are you reporting this group?",
+  function inviteMember() {
+    const contact = prompt(
+      "Registered verified email or phone including country code",
     )?.trim();
-    if (value)
-      void run(
-        async () => {
-          await api(
-            base + "/" + action,
-            "POST",
-            action === "invite" ? { contact: value } : { reason: value },
-          );
-        },
-        action === "invite"
-          ? "Matching members receive an in-app invite."
-          : "Report submitted",
-      );
+    if (contact)
+      void run(async () => {
+        await api(base + "/invite", "POST", { contact });
+      }, "Matching members receive an in-app invite.");
   }
   function copy() {
     void run(() => navigator.clipboard.writeText(link), "Invite link copied");
@@ -343,6 +337,16 @@ export function GroupInfo({
         )}
       </div>
       <div className="giBlock">
+        <button className="giRow" onClick={() => service("/expenses")}>
+          <ReceiptText />
+          Expenses and settlements
+        </button>
+        <button className="giRow" onClick={() => service("/media")}>
+          <Images />
+          Group gallery and albums
+        </button>
+      </div>
+      <div className="giBlock">
         <input
           type="search"
           aria-label="Search members"
@@ -351,7 +355,7 @@ export function GroupInfo({
           onChange={(e) => search(e.target.value)}
         />
         {own && (
-          <button className="giRow add" onClick={() => ask("invite")}>
+          <button className="giRow add" onClick={inviteMember}>
             <UserPlus />
             <span>
               Add member<small>Invite by email or phone</small>
@@ -558,7 +562,14 @@ export function GroupInfo({
             Leave group
           </button>
         )}
-        <button className="giRow danger" onClick={() => ask("report")}>
+        <button
+          className="giRow danger"
+          onClick={() =>
+            service(
+              "/report?targetType=GROUP&targetId=" + encodeURIComponent(g.id),
+            )
+          }
+        >
           <ThumbsDown />
           Report group
         </button>

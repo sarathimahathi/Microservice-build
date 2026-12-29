@@ -1,6 +1,6 @@
-# CircleUp — Group Expense, Shared Media & Moderation Platform
+# LooPzyy — Group Expense, Shared Media & Moderation Platform
 
-CircleUp is a microservices-based group collaboration platform comprising three independent **Spring Boot 4.2.1 (Java 21)** backend services (**Expense Service**, **Media Service**, **Admin/Moderation Service**), an **Apache APISIX** API Gateway, a **React 19 + TypeScript** single-page frontend, and dedicated infrastructure (**PostgreSQL 16**, **Apache Kafka 4.0**, **MinIO**, and **ClamAV**).
+LooPzyy is a microservices-based group collaboration platform comprising three independent **Spring Boot 4.2.1 (Java 21)** backend services (**Expense Service**, **Media Service**, **Admin/Moderation Service**), an **Apache APISIX** API Gateway, a **React 19 + TypeScript** single-page frontend, and dedicated infrastructure (**PostgreSQL 16**, **Apache Kafka 4.0**, **MinIO**, and **ClamAV**).
 
 > **Independent Local Demo Mode:** Teammate-owned external services (**Identity Service** and **Group Service**) are substituted locally using development-only mock containers ([dev-auth-issuer](dev-mocks/dev-auth-issuer/README.md) and [mock-group-service](dev-mocks/mock-group-service/README.md)) layered via `compose.dev-mocks.yaml`, leaving production configuration fail-closed.
 
@@ -22,7 +22,7 @@ CircleUp is a microservices-based group collaboration platform comprising three 
 
 ## Quick Start (Independent Demo Environment)
 
-From `C:\Project\CircleUp\Member2-Integration` in **Windows PowerShell**:
+From `C:\Project\LooPzyy\Member2-Integration` in **Windows PowerShell**:
 
 ```powershell
 # 1. Start PostgreSQL, Kafka, MinIO, ClamAV, backend services, APISIX, dev mocks, and demo-seed

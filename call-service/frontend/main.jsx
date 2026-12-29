@@ -181,7 +181,7 @@ function App({guest,selected,back,logout,setup,answer,answered,occupy}){
   const history=list.filter(x=>!x.active)
   const mode=live?'LiveKit':'API only'
   return <>
-    <header><div className="wrap row"><b className="brand"><i><AudioLines/></i>CircleUp</b>
+    <header><div className="wrap row"><b className="brand"><i><AudioLines/></i>LooPzyy</b>
       <span className="status"><em className={offline?'off':''}/>{offline?'API offline':setup.team?'Team workspace':'Local workspace'}</span></div></header>
     <main className="wrap">
       <small>CALLS / GROUP #{group}</small>
@@ -195,7 +195,7 @@ function App({guest,selected,back,logout,setup,answer,answered,occupy}){
         </div>
       </div>
       {setup.team&&location.protocol!=='https:'&&<div role="status">Open the public HTTPS address from share.ps1 before copying an invite.</div>}
-      {(offline||beatFailed)&&<div role="status">CircleUp server connection interrupted. Retrying… {room?.state==='connected'?'LiveKit is still connected.':''}</div>}
+      {(offline||beatFailed)&&<div role="status">LooPzyy server connection interrupted. Retrying… {room?.state==='connected'?'LiveKit is still connected.':''}</div>}
       {incoming&&<section className="incoming" role="status">
         <div><b><Phone size={17}/> {active.recipientId?'Incoming private call':'Incoming group call'}</b>
         <p>{name(active.hostId)} is calling in {selected.name}. Choose whether to share video before joining.</p></div>

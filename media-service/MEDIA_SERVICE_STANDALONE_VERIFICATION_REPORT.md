@@ -1,8 +1,8 @@
-﻿# CircleUp Media Service â€” Standalone Verification Report
+﻿# LooPzyy Media Service â€” Standalone Verification Report
 
 **Report Date:** 25 December 2026
 **Service:** `media-service` (`com.circleup.media_service`)
-**Workspace Path:** `C:\Project\CircleUp\CircleUp-Team\media-service`
+**Workspace Path:** `C:\Project\LooPzyy\LooPzyy-Team\media-service`
 **Standalone Readiness Verdict:** **READY â€” Standalone / Containerized Media Service Core, Pending Platform Integration Wiring**
 
 ---
@@ -10,7 +10,7 @@
 ## 1. Source Identity & Git Workspace Inspection
 
 - **Target Branch (`media-service` / `origin/media-service`):** `96ca559 feat(media): complete media service implementation` (parent commit `8990899 feat(media): implement secure upload sessions` is an older ancestor commit on `media-service`). Byte-level comparison against `media-service` `96ca559` confirmed `0` content differences across all 169 tracked files in `media-service/`.
-- **Main Workspace Context (`C:\Project\CircleUp\CircleUp-Team`):** Currently checked out on `admin-service` (`a158688 docs(admin): record Docker runtime verification`), causing `compose.yaml` and `media-service/` to appear untracked (`??`) relative to `admin-service`.
+- **Main Workspace Context (`C:\Project\LooPzyy\LooPzyy-Team`):** Currently checked out on `admin-service` (`a158688 docs(admin): record Docker runtime verification`), causing `compose.yaml` and `media-service/` to appear untracked (`??`) relative to `admin-service`.
 - **Source Equivalence Verification:**
   - Latest file modification in `media-service/` (excluding `target/`): **`2026-12-24 21:31:53`** (`MinioStorageServiceTest.java`, `application.properties`, `.env.example`, `MinioStorageService.java`, `MinioConfig.java`, `MinioProperties.java`).
   - Verified Maven Surefire run completion: **`2026-12-24 21:33:17`** across `40` report files.
@@ -41,7 +41,7 @@
 These are genuine observations strictly within the standalone `media-service` scope (none break standalone functionality):
 
 1. **Shared Workspace Isolation (`admin-service` Checked Out in Main Directory):**
-   While all Phase 4â€“8D Media Service implementation files are already committed at `media-service` HEAD (`96ca559`), the main workspace directory (`C:\Project\CircleUp\CircleUp-Team`) is currently checked out on `admin-service` (`a158688`), so `media-service/` (plus `compose.yaml` and local `HELP.md`) appear untracked relative to `admin-service`. Additions to `media-service` (including this report) should be committed via a separate worktree rather than switching branches inside `CircleUp-Team`.
+   While all Phase 4â€“8D Media Service implementation files are already committed at `media-service` HEAD (`96ca559`), the main workspace directory (`C:\Project\LooPzyy\LooPzyy-Team`) is currently checked out on `admin-service` (`a158688`), so `media-service/` (plus `compose.yaml` and local `HELP.md`) appear untracked relative to `admin-service`. Additions to `media-service` (including this report) should be committed via a separate worktree rather than switching branches inside `LooPzyy-Team`.
 2. **Failed Object Cleanup Replay Requires Manual / Operational Action:**
    Post-commit MinIO delete failures for permanently rejected (`REJECTED_OBJECT_CLEANUP_FAILED`) or soft-deleted (`DELETED_OBJECT_CLEANUP_FAILED`) assets are logged safely and persisted in `media_audit_log` without undoing DB commits or quota release, but no automated background retry job currently replays those failed MinIO deletions.
 3. **Combined Live HTTP Unmocked Pipeline Test Not Consolidated:**
@@ -51,9 +51,9 @@ These are genuine observations strictly within the standalone `media-service` sc
 
 ---
 
-## 4. Pending CircleUp Platform Integrations (External Dependencies â€” Not Standalone Failures)
+## 4. Pending LooPzyy Platform Integrations (External Dependencies â€” Not Standalone Failures)
 
-The following items intentionally remain disabled / fail-closed until unified CircleUp infrastructure is assembled:
+The following items intentionally remain disabled / fail-closed until unified LooPzyy infrastructure is assembled:
 
 1. **Keycloak / Identity Provider (`JWT_*`):**
    `SecurityConfig` supports OIDC JWKS verification, `expected-issuer` split-horizon validation, `audience` checks, and `roles` claim conversion (`ROLE_circle-member`, `ROLE_circle-admin`), failing closed (`401`) until `JWT_EXPECTED_ISSUER`, `JWT_JWK_SET_URI`, and `JWT_AUDIENCE` are supplied from Keycloak (`circle` realm).
@@ -62,4 +62,4 @@ The following items intentionally remain disabled / fail-closed until unified Ci
 3. **External Kafka Broker & DLQ (`KAFKA_BOOTSTRAP_SERVERS`, `MEDIA_OUTBOX_PUBLISHER_*`):**
    `media.outbox.publisher.enabled` (`false`) and `media.outbox.publisher.dlq-enabled` (`false`) remain off by default until live external Kafka broker addresses, lifecycle topic name, DLQ topic name, and downstream consumer contracts are confirmed.
 4. **Shared Root Docker Compose PostgreSQL Configuration:**
-   Root `compose.yaml` defines `minio` and `clamav` only; containerized standalone verification connected to host PostgreSQL (`media_db` on `host.docker.internal:5432`). Unified CircleUp Compose orchestration must attach PostgreSQL, Keycloak, Group Service, Kafka, MinIO, ClamAV, APISIX, and Media Service onto one shared network.
+   Root `compose.yaml` defines `minio` and `clamav` only; containerized standalone verification connected to host PostgreSQL (`media_db` on `host.docker.internal:5432`). Unified LooPzyy Compose orchestration must attach PostgreSQL, Keycloak, Group Service, Kafka, MinIO, ClamAV, APISIX, and Media Service onto one shared network.

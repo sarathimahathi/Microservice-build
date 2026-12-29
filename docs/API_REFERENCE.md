@@ -1,4 +1,4 @@
-# CircleUp Verified API & OpenAPI Reference
+# LooPzyy Verified API & OpenAPI Reference
 
 ---
 
@@ -128,10 +128,10 @@ Response (`201 Created`): returns `mediaAssetId`, `uploadSessionId`, `uploadUrl`
 
 ### Internal gRPC Service Contracts (Docker Network Only — Never Publicly Exposed)
 
-- **`circleup.expense.moderation.v1.ExpenseModerationApi`** (`expense-service:9091`, proto: [expense_moderation_v1.proto](file:///C:/Project/CircleUp/Member2-Integration/expense-service/src/main/proto/expense_moderation_v1.proto)):
+- **`circleup.expense.moderation.v1.ExpenseModerationApi`** (`expense-service:9091`, proto: [expense_moderation_v1.proto](file:///C:/Project/LooPzyy/Member2-Integration/expense-service/src/main/proto/expense_moderation_v1.proto)):
   - `GetExpenseModerationView(GetExpenseModerationViewRequest)` -> expense amounts, effective adjusted amount, participant split shares, adjustment count.
   - `ApplyExpenseModerationAction(ApplyExpenseModerationActionRequest)` -> idempotent soft cancellation (`CANCEL_EXPENSE` only; `HARD_DELETE_EXPENSE` rejected cleanly) using `operation_id`.
-- **`circleup.media.moderation.v1.MediaModerationApi`** (`media-service:9095`, proto: [media_moderation_v1.proto](file:///C:/Project/CircleUp/Member2-Integration/media-service/src/main/proto/media_moderation_v1.proto)):
+- **`circleup.media.moderation.v1.MediaModerationApi`** (`media-service:9095`, proto: [media_moderation_v1.proto](file:///C:/Project/LooPzyy/Member2-Integration/media-service/src/main/proto/media_moderation_v1.proto)):
   - `GetMediaModerationView(GetMediaModerationViewRequest)` -> sanitized image metadata, status, scan status, ready thumbnail variants (zero raw bytes/object keys).
   - `ApplyMediaModerationAction(ApplyMediaModerationActionRequest)` -> idempotent takedown delegating to `ModerationEnforcementService` (DB status + quota release + album cleanup + `MEDIA_DELETED` outbox + post-commit MinIO deletion).
 

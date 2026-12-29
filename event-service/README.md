@@ -1,4 +1,4 @@
-# CircleUp Event Service V4
+# LooPzyy Event Service V4
 
 Use the Docker path below or follow [WINDOWS.md](WINDOWS.md) to run the prebuilt ZIP locally. Both include the React UI, REST, nine gRPC methods, Flyway, PostgreSQL and Kafka reminder publishing. The Windows-safe replay test keeps one dedicated topic between runs. This is a standalone development setup. Call, Notification, Identity, Group, Policy and gateway services are not connected.
 

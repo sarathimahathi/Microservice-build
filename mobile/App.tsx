@@ -109,7 +109,7 @@ export default function App() {
         distanceInterval: 10,
         showsBackgroundLocationIndicator: true,
         foregroundService: {
-          notificationTitle: "CircleUp",
+          notificationTitle: "LooPzyy",
           notificationBody: "Sharing your live location",
         },
       });

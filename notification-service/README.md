@@ -1,6 +1,6 @@
 **Start with [START-HERE.md](START-HERE.md) for the Docker upgrade, JWT, gRPC, Kafka and ring tests.** The local sandbox below uses separate settings.
 
-# CircleUp Notification Service
+# LooPzyy Notification Service
 
 Spring Boot 3.5.16 • Java 25 • PostgreSQL 17 • HTTP 8084
 
@@ -37,7 +37,7 @@ $env:DB_PASSWORD=[System.Net.NetworkCredential]::new('',(Read-Host 'PostgreSQL p
 
 ## Postman and pgAdmin
 
-Open Postman Desktop → Import → select CircleUp.postman_collection.json. Run requests in order. The collection uses a local test account named sasmitha. The Create request generates a new event ID and saves the response ID. Replay reuses that event ID. The Read all request marks the entire test user's inbox as read. Use a dedicated test account and leave Firebase disabled for this collection.
+Open Postman Desktop → Import → select LooPzyy.postman_collection.json. Run requests in order. The collection uses a local test account named sasmitha. The Create request generates a new event ID and saves the response ID. Replay reuses that event ID. The Read all request marks the entire test user's inbox as read. Use a dedicated test account and leave Firebase disabled for this collection.
 
 To see live notifications, first open New → WebSocket in Postman. Enter ws://127.0.0.1:8084/ws/notifications and add X-User-Id with value sasmitha in Headers before clicking Connect. Send Create in the HTTP collection. Expect one JSON message. Replay should send none. Check the database before Delete by opening the Query Tool on circleup_notifications.
 

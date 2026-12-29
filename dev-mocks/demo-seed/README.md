@@ -1,12 +1,12 @@
-# CircleUp Local Independent Demo Environment
+# LooPzyy Local Independent Demo Environment
 
-Development-only startup, seeding, and reset guide for running CircleUp independently using `compose.member2.yaml` + `compose.dev-mocks.yaml`.
+Development-only startup, seeding, and reset guide for running LooPzyy independently using `compose.member2.yaml` + `compose.dev-mocks.yaml`.
 
 > **Important:** `dev-auth-issuer`, `mock-group-service`, `demo-seed`, and `compose.dev-mocks.yaml` are temporary local demo substitutes for external Identity and Group services. Production `compose.member2.yaml`, `infra/apisix/apisix.yaml`, and backend authorization remain strict and fail-closed.
 
 ## 1. Start the Full Demo Stack + Seed Data
 
-From `C:\Project\CircleUp\Member2-Integration`:
+From `C:\Project\LooPzyy\Member2-Integration`:
 
 ```powershell
 docker compose -f compose.member2.yaml -f compose.dev-mocks.yaml up -d

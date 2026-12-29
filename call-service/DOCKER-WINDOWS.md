@@ -1,4 +1,4 @@
-# CircleUp Call Service — real LiveKit Docker deployment
+# LooPzyy Call Service — real LiveKit Docker deployment
 
 Requires Docker Desktop with Linux containers and Compose v2, and a real LiveKit Cloud project. No Java, Node or PostgreSQL installation is required on the host. This is a single-host development/staging deployment with production-oriented container settings, not a certified production deployment.
 

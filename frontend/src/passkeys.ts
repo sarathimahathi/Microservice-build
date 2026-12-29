@@ -1,3 +1,4 @@
+import { chatDate } from "./chatTime";
 import * as pgp from "openpgp";
 import { api, me } from "./api";
 
@@ -26,6 +27,7 @@ export async function linkedPasskeys(key: pgp.Key) {
   for (const entry of entries) {
     try {
       const result = await pgp.verify({
+        date: chatDate(),
         message: await pgp.createMessage({ text: statement(key, entry) }),
         signature: await pgp.readSignature({
           armoredSignature: entry.signature,
@@ -103,7 +105,7 @@ export async function createRestorePasskey(
   const name = me.name || me.uid;
   const created = await navigator.credentials.create({
     publicKey: {
-      rp: { name: "CircleUp chat backup", id: location.hostname },
+      rp: { name: "LooPzyy chat backup", id: location.hostname },
       user: { id: random(), name, displayName: name + " · Chat backup" },
       challenge: random(),
       pubKeyCredParams: [
@@ -138,6 +140,7 @@ export async function createRestorePasskey(
     envelope: btoa(String.fromCharCode(...iv, ...new Uint8Array(data))),
   };
   const signature = await pgp.sign({
+    date: chatDate(),
     message: await pgp.createMessage({ text: statement(key, entry) }),
     signingKeys: key,
     detached: true,
