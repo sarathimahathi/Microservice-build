@@ -1,0 +1,782 @@
+/* Conversation workspace */
+.brandIcon,
+.app .idleSend,
+.rowMembers {
+  display: none;
+}
+.privacyThread svg {
+  vertical-align: -2px;
+}
+@media (max-width: 520px) {
+  .app .quickCamera {
+    display: none;
+  }
+}
+:root[data-appearance] {
+  &[data-appearance="dark"] {
+    --panel: #181720;
+    --field: #272534;
+    --raised: #211f2b;
+    --soft: #121119;
+    --line: #383544;
+    --secondary: #b4afc4;
+    --text: #f8f7ff;
+    --accent: #bb9bff;
+  }
+  --gradient: linear-gradient(115deg, #7138ea, #a343e1 55%, #d449a4);
+  --glass: linear-gradient(125deg, #191820f7, #16151df5);
+  --edge: 1px solid #ffffff20;
+  .app {
+    width: 100%;
+    position: relative;
+    isolation: isolate;
+    height: 100dvh;
+    background: linear-gradient(120deg, #111018, #0c0b11 58%, #100e17);
+    --soft: #201e2b;
+    --line: #353240;
+    --green: #9665fc;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  .app button:focus-visible,
+  .app a:focus-visible,
+  .app input:focus-visible {
+    outline-color: #b48aff;
+  }
+  .app nav :is(button, a) svg,
+  .app header button svg,
+  .app footer button svg {
+    stroke-width: 1.65;
+    width: 19px;
+    height: 19px;
+  }
+  .app aside {
+    background: var(--glass);
+    border: 0;
+    border-right: var(--edge);
+    border-radius: 0;
+    scrollbar-color: #494559 transparent;
+  }
+  .app .wordmark span {
+    display: block;
+    position: static;
+    clip-path: none;
+    width: fit-content;
+    height: auto;
+    font-size: clamp(20px, 1.85vw, 29px);
+    font-weight: 740;
+    letter-spacing: -1.15px;
+    background: linear-gradient(105deg, #875aff 8%, #bd5ae4 62%, #ec6aae);
+    background-clip: text;
+    color: transparent;
+  }
+  .app header button:not(.createChat, .title) {
+    color: #d5d2e2;
+  }
+  .app .chatCount {
+    background: #8949e9;
+    color: white;
+  }
+  .app aside .privacyNotice {
+    border: 1px solid #9554ff40;
+    background: #8f5ef51a;
+    color: #c0b6d7;
+    font-weight: 400;
+    font-size: 12px;
+    min-height: 31px;
+    padding: 6px 4px;
+    margin-bottom: 12px;
+  }
+  .app aside .search {
+    background: #101017;
+    border: var(--edge);
+    margin-inline: 16px;
+    color: var(--secondary);
+  }
+  .app aside .search input {
+    font-size: 14px;
+    padding: 10px 6px;
+    color: var(--text);
+  }
+  .app aside .filters {
+    padding: 11px 16px 9px;
+    gap: 7px;
+  }
+  .app .filters button {
+    font-size: 12px;
+    min-height: 31px;
+    color: #d9d5e6;
+    padding: 5px 12px;
+  }
+  .app .filters button:last-child {
+    padding: 5px 9px;
+  }
+  .app .filters button[aria-pressed="true"] {
+    color: white;
+    background: linear-gradient(115deg, #6434e5, #9144e6);
+    border-color: #b569ff80;
+  }
+  .app aside > .row {
+    border: 1px solid transparent;
+    margin: 2px 9px;
+    width: calc(100% - 18px);
+    padding: 9px 11px;
+    gap: 12px;
+    border-radius: 15px;
+  }
+  .app aside > .row.active {
+    border-color: #995aff;
+    background: linear-gradient(105deg, #30273f, #252430);
+    box-shadow:
+      0 0 16px #9256ff38,
+      inset 0 0 0 1px #8b54ec44;
+  }
+  .app aside > .row strong,
+  .app article .title strong {
+    font-size: 15px;
+    font-weight: 550;
+    color: #faf9ff;
+  }
+  .app aside > .row small,
+  .app article .title small {
+    font-size: 12.5px;
+    color: #b6b2c4;
+  }
+  .app .rowMembers {
+    display: block;
+  }
+  .app .row .avatar {
+    width: 46px;
+    height: 46px;
+  }
+  .app .avatar.peach {
+    background: #ffdbc9;
+    color: #b84b20;
+  }
+  .app .avatar.rose {
+    background: #ffd6e8;
+    color: #cf2870;
+  }
+  .app .avatar.blue {
+    background: #d3e9ff;
+    color: #366ca9;
+  }
+  .app .avatar.mint {
+    background: #d6f6ee;
+    color: #238573;
+  }
+  .app .avatar.violet,
+  .app .active .avatar,
+  .app .chatPhoto .avatar {
+    background: linear-gradient(130deg, #7259e5, #a44be9);
+    color: #ede6ff;
+  }
+  .app article:not([data-theme]) {
+    background: none;
+  }
+  .app article:not([data-theme]) .wallpaper {
+    display: none;
+  }
+  .app article > header {
+    height: 60px;
+    padding: 6px 12px;
+    gap: 5px;
+    border-radius: 0;
+    border: 0;
+    border-bottom: var(--edge);
+    background: linear-gradient(110deg, #181821, #191820 72%, #231d2b);
+  }
+  .app article > header .avatar {
+    width: 39px;
+    height: 39px;
+  }
+  .app article > header .chatPhoto {
+    padding: 0;
+  }
+  .app article > header .title {
+    margin-left: 3px;
+  }
+  .app article > header .callLauncher > button {
+    padding: 10px;
+    gap: 0;
+  }
+  .app article > header .callLauncher > button svg + svg {
+    display: none;
+  }
+  .app article .thread {
+    padding: 0 9px;
+    scrollbar-color: #393543 transparent;
+  }
+  .app .history {
+    padding: 6px 0;
+  }
+  .app .history .privacyThread {
+    margin: 0 auto 11px;
+    background: #17161e;
+    color: #b3adc1;
+    border: 1px solid #ffffff0e;
+    font-size: 12px;
+  }
+  .app .day,
+  .app .intro {
+    background: #1c1b24;
+    color: #bbb6ca;
+  }
+  .app .history .bubble {
+    background: #22212e;
+    border-radius: 11px;
+    margin-bottom: 5px;
+    box-shadow: 0 3px 10px #0002;
+    font-size: 14px;
+    padding: 7px 11px;
+  }
+  .app .history .bubble.mine {
+    background: var(--gradient);
+    color: white;
+  }
+  .app .history .bubble:before {
+    display: none;
+  }
+  .app .history .bubble b {
+    color: #94e3f4;
+    font-weight: 550;
+  }
+  .app .history .bubble time {
+    font-size: 10.5px;
+    color: #bbb8cf;
+    margin: 6px 0 0 10px;
+  }
+  .app .history .bubble.mine time {
+    color: #f5e7ff;
+  }
+  .app .receipt.seen {
+    color: #aaf5ff;
+  }
+  .app .history .bubble:has(.callMessage),
+  .app .history .bubble.callRecord {
+    background: linear-gradient(110deg, #203e38, #282539 60%, #443052);
+    border: 1px solid #8761aa;
+    width: fit-content;
+    max-width: 94%;
+    min-width: min(320px, 90%);
+  }
+  .app .history .mine:has(.callMessage) {
+    background: linear-gradient(110deg, #255747, #383957 60%, #4d3065);
+    border-color: #9273b6;
+  }
+  .app .callMessage {
+    gap: 8px;
+    padding: 2px 1px;
+    min-width: 0;
+  }
+  .app .callMessage strong {
+    white-space: normal;
+    font-size: 14px;
+    font-weight: 550;
+    overflow: visible;
+  }
+  .app .callMessage svg,
+  .app .callMessage a {
+    color: #70f6b9;
+  }
+  .app .callMessage a {
+    border-color: #ffffff23;
+    padding-top: 7px;
+  }
+  .app .bubble:has(.callMessage) time {
+    margin-top: 0;
+  }
+  .app article > footer {
+    background: #1a1922;
+    border: var(--edge);
+    padding: 6px 8px;
+    margin: 6px 7px;
+    border-radius: 32px;
+    gap: 0;
+  }
+  .app article > footer form {
+    background: none;
+    gap: 7px;
+    min-width: 0;
+  }
+  .app article > footer form input {
+    background: #100f16;
+    border: var(--edge);
+    padding: 9px 14px;
+    font-size: 14px;
+  }
+  .app article > footer > button[title="Emoji"] {
+    order: -1;
+  }
+  .app article > footer form button[title="Voice message"] {
+    color: #bfb8d0;
+    width: 26px;
+  }
+  .app article > footer form :is(.sendChat, .idleSend) {
+    display: inline-flex;
+    background: var(--gradient);
+    width: 36px;
+    height: 36px;
+    color: white;
+    order: 2;
+  }
+  .app .idleSend {
+    cursor: default;
+  }
+  @media (min-width: 761px) {
+    .app > main {
+      min-height: 0;
+      background: none;
+      color: var(--secondary);
+    }
+  }
+  @media (min-width: 761px) and (max-width: 1250px) {
+    .app aside .filters {
+      padding-inline: 10px;
+      gap: 5px;
+    }
+    .app aside .filters button {
+      padding-inline: 9px;
+    }
+    .app aside > header {
+      padding-inline: 9px;
+    }
+    .app article > header {
+      gap: 1px;
+      padding: 5px 8px;
+    }
+  }
+  @media (max-width: 760px) {
+    .app nav,
+    .app aside {
+      border-radius: 0;
+    }
+    .app aside .search {
+      margin: 0 10px;
+    }
+    .app aside .filters {
+      padding: 12px 9px;
+      gap: 5px;
+    }
+    .app aside .filters button {
+      padding-inline: 9px;
+    }
+    .app aside > .row {
+      gap: 9px;
+      margin: 2px 6px;
+      width: calc(100% - 12px);
+    }
+    .app article > header {
+      margin: 0;
+      gap: 1px;
+      padding: 5px;
+    }
+    .app article > header .chatPhoto {
+      width: 34px;
+    }
+    .app article > header .avatar {
+      width: 34px;
+      height: 34px;
+    }
+    .app article > header .callLauncher > button {
+      padding: 7px;
+    }
+    .app article > footer {
+      margin: 6px 5px max(7px, env(safe-area-inset-bottom));
+      padding: 4px;
+    }
+    .app article > footer form input {
+      font-size: 16px;
+      padding-inline: 9px;
+    }
+    .app article > footer > button:is(.clip, [title="Emoji"]) {
+      width: 33px;
+    }
+    .app .history .bubble {
+      max-width: 88%;
+    }
+    .app .history .bubble:has(.callMessage) {
+      max-width: 97%;
+    }
+  }
+}
+
+:root[data-appearance] {
+  .app .history .privacyThread {
+    margin: 0 auto auto;
+  }
+  &[data-appearance="dark"] {
+    .app .groupInfo {
+      --accent: #bc9eff;
+      --muted: #b8b4c7;
+      --line: #383546;
+      background: #100f16;
+    }
+    .app .groupInfo > header,
+    .app .giHero,
+    .app .giBlock {
+      background: #1a1923;
+    }
+    .app .giPhoto,
+    .app .giPhoto:hover,
+    .app .giInitial,
+    .app .giQuick svg {
+      background: #33274e;
+      color: #c9aaff;
+    }
+    .app .groupInfo input:not([type="checkbox"]),
+    .app .groupInfo button:not([data-theme]):hover {
+      background: #2b2939;
+    }
+  }
+  .app .history .bubble .callMessage strong {
+    font-weight: 500;
+  }
+  .app .history .bubble .callMessage a {
+    font-weight: 550;
+  }
+  .app .history .bubble:has(.callMessage) {
+    padding-bottom: 4px;
+  }
+  .app .history .bubble:has(.callMessage) time {
+    position: absolute;
+    bottom: 7px;
+    right: 10px;
+  }
+  .app .callMessage a {
+    padding: 8px 62px 3px;
+  }
+  @media (max-width: 480px) {
+    .app .history .bubble:has(.callMessage) time {
+      position: static;
+    }
+    .app .callMessage a {
+      padding: 8px 0 1px;
+    }
+  }
+}
+
+:root[data-appearance] {
+  .app {
+    grid-template: 62px minmax(0, 1fr) / clamp(305px, 32vw, 390px) minmax(
+        0,
+        1fr
+      );
+  }
+  .app:has(.groupInfo) {
+    grid-template-columns: 310px minmax(0, 1fr) clamp(340px, 29vw, 420px);
+  }
+  .app nav {
+    display: flex;
+    grid-column: 1/-1;
+    overflow: visible;
+    position: relative;
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 clamp(12px, 2vw, 32px);
+    background: var(--glass);
+    border: 0;
+    border-bottom: var(--edge);
+  }
+  .app nav :is(.tabs, .account, .wordmark) {
+    display: flex;
+    align-items: center;
+    gap: clamp(3px, 0.65vw, 14px);
+    margin: 0;
+    width: auto;
+    height: auto;
+  }
+  .app nav .brandIcon {
+    display: block;
+    width: 33px;
+    height: 33px;
+  }
+  .app nav .wordmark span {
+    font-size: clamp(21px, 2vw, 29px);
+  }
+  .app nav :is(.tabs, .account) > button {
+    background: none;
+    color: var(--secondary);
+    margin: 0;
+    width: auto;
+    height: auto;
+    padding: 6px;
+  }
+  .app nav .tabs > button {
+    flex-direction: column;
+    font-size: clamp(10px, 0.88vw, 12px);
+    gap: 3px;
+    min-width: clamp(43px, 4.6vw, 72px);
+    border-radius: 10px;
+    white-space: nowrap;
+  }
+  .app nav :is(.tabs, .account) > button:hover {
+    background: #9955ff20;
+  }
+  .app nav .tabs > button[aria-pressed="true"] {
+    background: var(--gradient);
+    color: white;
+    box-shadow: 0 3px 14px #9c42e655;
+  }
+  .app nav .account .createChat {
+    color: white;
+    background: #1cb37b;
+    border-radius: 100%;
+    width: 31px;
+    height: 31px;
+  }
+  .app nav .account button:last-child {
+    padding: 0;
+  }
+  .app nav .self {
+    background: var(--gradient);
+    color: white;
+    width: 32px;
+    height: 32px;
+  }
+  .app nav > button.dismiss {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+  }
+  .app nav .options :is(button, a) {
+    margin: 0;
+    justify-content: flex-start;
+    width: 100%;
+    text-decoration: none;
+    gap: 13px;
+    border-radius: 9px;
+    color: inherit;
+    padding: 10px 12px;
+  }
+  .app nav .options :is(button, a):hover {
+    background: #9454ea22;
+  }
+  .app nav button[title="Notifications"] {
+    position: relative;
+  }
+  .app nav button[title="Notifications"] strong {
+    position: absolute;
+    top: -1px;
+    right: -3px;
+    min-width: 16px;
+    padding: 2px 4px;
+    border-radius: 12px;
+    background: #8443e6;
+    color: white;
+    font-size: 10px;
+  }
+  .app nav .options button:first-child {
+    background: none;
+    color: inherit;
+  }
+  .app aside .privacyNotice {
+    margin-top: 12px;
+  }
+  .app .history .bubble:has(.callMessage) {
+    background: #22212b;
+    color: var(--text);
+    border: var(--edge);
+  }
+  @media (min-width: 761px) and (max-width: 1150px) {
+    .app:has(.groupInfo) {
+      grid-template-columns: minmax(0, 1fr) 340px;
+    }
+    .app:has(.groupInfo) > nav {
+      display: flex;
+    }
+  }
+  @media (max-width: 850px) {
+    .app nav .tabs {
+      gap: 1px;
+    }
+    .app nav .tabs > button {
+      padding: 6px 3px;
+    }
+  }
+  @media (min-width: 761px) {
+    .app {
+      --inset: clamp(5px, 0.45vw, 8px);
+      padding: var(--inset);
+      gap: var(--inset);
+      background: linear-gradient(130deg, #100f18, #090910 58%, #181221);
+    }
+    .app > :is(nav, aside, article, main, .groupInfo) {
+      border: var(--edge);
+      border-radius: 20px;
+      box-shadow: 0 5px 16px #0002;
+    }
+    .app > article:not([data-theme]),
+    .app > main {
+      background: #111017;
+    }
+    .app > article {
+      overflow: clip;
+    }
+    .app > .groupInfo {
+      overflow-x: hidden;
+    }
+    .app nav .options {
+      top: calc(100% + 5px);
+    }
+  }
+  @media (max-width: 760px) {
+    .app {
+      --dock: calc(64px + env(safe-area-inset-bottom));
+      grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr);
+    }
+    .app:not(.focused) {
+      padding-bottom: var(--dock);
+    }
+    .app nav {
+      position: static;
+      padding: 0 12px;
+    }
+    .app nav .tabs {
+      position: absolute;
+      inset: auto 0 0;
+      height: var(--dock);
+      padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+      border-top: var(--edge);
+      background: var(--glass);
+      box-shadow: 0 -4px 16px #0001;
+      gap: 0;
+    }
+    .app nav .tabs > button {
+      min-width: 0;
+      height: 100%;
+      flex: 1;
+      font-size: clamp(10px, 2.7vw, 12px);
+      padding: 0;
+      gap: 5px;
+    }
+    .app nav .tabs > button svg {
+      width: 21px;
+      height: 21px;
+    }
+    .app nav .themeToggle .modeLabel span {
+      display: none;
+    }
+    .app nav .options {
+      top: auto;
+      bottom: calc(var(--dock) + 4px);
+      right: 8px;
+    }
+    .app.focused {
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .app.focused nav {
+      display: none;
+    }
+    .app aside {
+      border: 0;
+    }
+    .app aside .search input {
+      font-size: 16px;
+    }
+  }
+}
+:root[data-appearance="dark"] {
+  .app aside .privacyNotice {
+    background: #2ab5871f;
+    color: #b2d4cb;
+    border-color: #31977552;
+  }
+  .app nav .tabs > button[aria-pressed="true"] {
+    background: #a058ff30;
+    color: #c38aff;
+    border: 1px solid #ad76ff40;
+  }
+}
+:root[data-appearance="light"] {
+  --edge: 1px solid #dedbe9;
+  --glass: linear-gradient(115deg, #fff, #fdfcffed);
+  --secondary: #575874;
+  --text: #22223a;
+  color: var(--text);
+  .app {
+    --soft: #f3f1fa;
+    --line: #e2deed;
+    --green: #773ade;
+  }
+  .app {
+    background: linear-gradient(110deg, #faf9fd, #fff 45%, #f8f5fb);
+  }
+  .app aside,
+  .app article .thread {
+    scrollbar-color: #d9d6e4 transparent;
+  }
+  .app aside .privacyNotice {
+    color: #7036aa;
+  }
+  .app aside .search,
+  .app article > footer form input {
+    background: #f5f4fa;
+  }
+  .app .filters button:not([aria-pressed="true"]),
+  .app header button:not(.createChat, .title),
+  .app footer button {
+    color: var(--secondary);
+  }
+  .app aside > .row.active {
+    background: linear-gradient(115deg, #f6f0ff, #f1effc);
+  }
+  .app aside > .row strong,
+  .app article .title strong {
+    color: var(--text);
+  }
+  .app aside > .row small,
+  .app article .title small,
+  .app .history .bubble:not(.mine) time {
+    color: var(--secondary);
+  }
+  .app article > header,
+  .app article > footer {
+    background: var(--glass);
+    box-shadow: 0 4px 18px #40276c10;
+  }
+  .app .history .bubble:not(.mine),
+  .app .intro,
+  .app .day,
+  .app .history .privacyThread {
+    background: #eeecf7;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .app .history .bubble b {
+    color: #7136c7;
+  }
+  .app .history .bubble:has(.callMessage),
+  .app .history .bubble.callRecord {
+    background: #edfbf5;
+    border: 1px solid #c0ecdc;
+    color: var(--text);
+  }
+  .app .history .bubble .callMessage :is(a, svg),
+  .app .history .bubble.callRecord time,
+  .app .history .bubble:has(.callMessage) time {
+    color: #08754c;
+    border-color: #bee7d5;
+  }
+  .app article > footer form :is(.sendChat, .idleSend) {
+    color: white;
+  }
+  .app :is(.row, .filters button):hover {
+    background-color: #f3eefd;
+  }
+}
+
+@media (min-width: 761px) {
+  :root[data-appearance="light"] {
+    .app {
+      background: linear-gradient(125deg, #ece9f7, #f5f4fb 50%, #ede7f8);
+    }
+    .app > :is(nav, aside, article, main, .groupInfo) {
+      box-shadow: 0 5px 16px #4121750d;
+    }
+    .app > article:not([data-theme]),
+    .app > main {
+      background: linear-gradient(120deg, #fff, #faf9fe);
+    }
+  }
+}

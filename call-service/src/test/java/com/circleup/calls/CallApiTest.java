@@ -71,7 +71,8 @@ class CallApiTest {
 
     @AfterEach
     void clearCalls() throws Exception {
-        db.createStatement().execute("TRUNCATE "+schema+".call_sessions, "+schema+".call_rooms");
+        db.createStatement().execute("TRUNCATE "+schema+".call_sessions, "+schema+".call_rooms, "+
+                schema+".call_invites, "+schema+".meeting_links, "+schema+".direct_reminders");
     }
 
     @AfterAll
@@ -189,7 +190,7 @@ class CallApiTest {
         assertEquals("2",jwt.getSubject());
         var grant = jwt.getClaim("video").asMap();
         assertEquals("circleup-"+path.substring(7),grant.get("room"));
-        assertEquals(java.util.List.of("microphone","camera"),grant.get("canPublishSources"));
+        assertEquals(java.util.List.of("microphone","camera","screen_share"),grant.get("canPublishSources"));
         assertNull(grant.get("roomAdmin"));
         request("POST",path+"/heartbeat",2,"",204);
         request("POST",path+"/leave",2,"",200);
@@ -207,7 +208,7 @@ class CallApiTest {
         var ticket = request("POST",path+"/token",1,"",200);
         var jwt = com.auth0.jwt.JWT.require(com.auth0.jwt.algorithms.Algorithm.HMAC256("test-secret"))
                 .withIssuer("test-key").build().verify(ticket.get("token").asText());
-        assertEquals(java.util.List.of("microphone","camera"),jwt.getClaim("video").asMap().get("canPublishSources"));
+        assertEquals(java.util.List.of("microphone","camera","screen_share"),jwt.getClaim("video").asMap().get("canPublishSources"));
         db.createStatement().execute("UPDATE " + schema + ".call_sessions SET media_seen=now()-interval '4 minutes' WHERE left_at IS NULL AND media_seen IS NOT NULL");
         server.getBean(SessionCleanup.class).cleanup();
         assertFalse(request("GET",path,1,"",200).get("active").asBoolean());

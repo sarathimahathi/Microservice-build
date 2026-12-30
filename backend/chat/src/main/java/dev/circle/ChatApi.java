@@ -64,8 +64,9 @@ public class ChatApi {
 
     @GetMapping("/{room}/messages")
     public List<ChatStore.Message> messages(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID room,
-            @RequestParam(required=false) Long before,@RequestParam(required=false) Long after) {
-        return store.history(room,store.user(jwt),before,after);
+            @RequestParam(required=false) Long before,@RequestParam(required=false) Long after,
+            @RequestParam(defaultValue="false") boolean attachments) {
+        return store.history(room,store.user(jwt),before,after,attachments);
     }
 
     @PostMapping("/{room}/messages")

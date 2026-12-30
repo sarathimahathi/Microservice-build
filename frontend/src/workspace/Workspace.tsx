@@ -41,8 +41,7 @@ function Contents({ children }: { children: ReactNode }) {
     <div className="serviceBody" ref={body}>
       {pathname.startsWith("/media") && (
         <p className="galleryNote">
-          Group gallery · Uploaded photos are scanned on the server and shared
-          with group members. Use chat attachments for end-to-end encryption.
+          Chat photos stay end-to-end encrypted. Album uploads are scanned on the server and shared with the group.
         </p>
       )}
       {children}
@@ -53,11 +52,13 @@ function Contents({ children }: { children: ReactNode }) {
 export default function Workspace({
   initial,
   groups = [],
+  preferences = {},
   selected,
   close,
 }: {
   initial: string;
   groups?: Group[];
+  preferences?: Record<string,{cleared?:number}>;
   selected?: string;
   close: () => void;
 }) {
@@ -169,7 +170,7 @@ export default function Workspace({
                             path="/settlements"
                             element={<SettlementsPage />}
                           />
-                          <Route path="/media" element={<MediaPage />} />
+                          <Route path="/media" element={<MediaPage cleared={preferences[id || '']?.cleared || 0} />} />
                           <Route
                             path="/media/:mediaId"
                             element={<MediaDetailPage />}

@@ -1,8 +1,9 @@
+import {CallHistory} from "./CallHistory";
 import { socketOrigin } from "./endpoints";
 import { EventPopup } from "./EventPopup";
 import "./features.css";
 import { CallWindow, CallEnded, IncomingCall, type Ended } from "./CallWindow";
-import { parseLink, type MeetingLink } from "./CallMenu";
+import { callUrl, parseLink, type MeetingLink } from "./CallMenu";
 import { readInvitation } from "./invitations";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +26,7 @@ export type Call = {
 };
 type Invitation = { room: string; call: Call; people: Record<string, string> };
 type Notice = {
+  eventId?: string;
   id: string;
   title: string;
   body: string;
@@ -45,6 +47,21 @@ type Panel = "Notifications" | "Events" | "Calls";
 const action = (call: Call, verb: string) =>
   api("calls/" + call.id + "/" + verb, "POST");
 const date = (value: string) => new Date(value).toLocaleString();
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function scheduled(n: Notice) {
+  return n.title === "Event reminder" &&
+    (n.eventId?.startsWith("direct-reminder-") || n.eventId?.startsWith("meeting:"));
+}
+function noticeText(notice: Notice) {
+  const match = /^(Voice call|Video call) starts at (.+)$/.exec(notice.body);
+  if (notice.title !== "Event reminder" || !match) return notice.body;
+  const start = Date.parse(match[2]);
+  if (!Number.isFinite(start)) return notice.body;
+  const remainingMs = start - Date.now();
+  if (remainingMs > 0 && remainingMs <= 61000)
+    return match[1] + (remainingMs < 30000 ? " starts in less than a minute" : " starts in 1 minute");
+  return match[1] + " · " + date(match[2]);
+}
 const label = (type: Kind) => (type === "VIDEO" ? "Video call" : "Voice call");
 
 export function useFeatures(
@@ -55,12 +72,13 @@ export function useFeatures(
   choose: (id: string) => void,
   preferences:Record<string,{quiet?:boolean}>,
   chatCounts: Record<string, number>,
+  stars: string[],
   joined: (group: Group) => void,
 ) {
   const [panel, open] = useState<Panel>();
   const [notices, inbox] = useState<Notice[]>([]);
   const [creating, setCreating] = useState(false);
-  const [calls, log] = useState<Call[]>([]);
+
   const [invite, ring] = useState<Invitation & { expiresAt: string }>();
   useEffect(() => {
     if (!invite) return;
@@ -135,6 +153,34 @@ export function useFeatures(
   const [linkBusy, resolving] = useState(false);
   function clearCallUrl() {
     if (parseLink(location.href)) window.history.replaceState({}, "", "/");
+  }
+  async function openReminder(id: string) {
+    if (!uuid.test(id)) return;
+    if (active.current || connecting.current) {
+      show("Finish your current call before joining another.");
+      return;
+    }
+    try {
+      const notice = await api<Notice>("notifications/" + id);
+      if (!scheduled(notice)) throw Error();
+      const ref = notice.eventId!;
+      let meeting: string;
+      if (ref.startsWith("direct-reminder-")) {
+        meeting = ref.slice("direct-reminder-".length);
+      } else {
+        const [, groupId, eventId] = ref.split(":");
+        if (!uuid.test(groupId) || !uuid.test(eventId)) throw Error();
+        const event = await api<{venue:string; cancelled:boolean}>("events/" + groupId + "/" + eventId);
+        const invitation = readInvitation(event.venue);
+        if (event.cancelled || invitation?.kind !== "meeting") throw Error();
+        meeting = invitation.id;
+      }
+      if (!uuid.test(meeting)) throw Error();
+      await visit(callUrl(meeting));
+    } catch {
+      open("Notifications");
+      warn("This call is unavailable. Check your account and connection or reopen the invitation in chat.");
+    }
   }
   async function visit(url: string, afterJoin = false) {
     const parsed = parseLink(url);
@@ -243,13 +289,20 @@ export function useFeatures(
   useEffect(() => {
     if (!enabled || !("serviceWorker" in navigator)) return;
     const url = new URL(location.href);
-    if (url.searchParams.get("inbox") === "1") {
+    const reminder = url.searchParams.get("reminder");
+    if (reminder && uuid.test(reminder)) {
+      url.searchParams.delete("reminder");
+      window.history.replaceState({}, "", url);
+      void openReminder(reminder);
+    } else if (url.searchParams.get("inbox") === "1") {
       url.searchParams.delete("inbox");
       window.history.replaceState({}, "", url);
       open("Notifications");
     }
     function clicked({ data }: MessageEvent) {
-      if (data?.type !== "loopzyy-notice" || (!data.inbox && data.uid !== me.uid)) return;
+      if (data?.type !== "loopzyy-notice") return;
+      if (data.reminder) return void openReminder(data.reminder);
+      if (!data.inbox && data.uid !== me.uid) return;
       if (data.room && groups.some((g) => g.id === data.room)) {
         open(undefined);
         choose(data.room);
@@ -304,13 +357,14 @@ export function useFeatures(
           if (stopped) return;
           const item = JSON.parse(data);
           if (item.type === "RING_STOP") {
+            window.dispatchEvent(new Event("calls-changed"));
             dismissed.current.add(item.callId);
             ring((old) => (old?.call.id === item.callId ? undefined : old));
           }
           if (item.title) {
-            show(item.title + " · " + item.body);
+            show(item.title + " · " + noticeText(item));
             if (item.category !== "CHAT" && item.category !== "CALL")
-              alertUser("You have a new notification.", "notice-" + item.id);
+              alertUser(item.title === "Event reminder" ? noticeText(item) : "You have a new notification.", "notice-" + item.id, undefined, scheduled(item) ? item.id : undefined);
           }
           if (item.category === "EVENT") reload();
           reconcile();
@@ -336,18 +390,12 @@ export function useFeatures(
   }, [enabled]);
 
   useEffect(() => {
-    if (!panel || panel === "Events") return;
+    if (panel !== "Notifications") return;
     let stop = false;
     warn("");
     async function load() {
-      if (panel === "Calls" && roomId) {
-        const data = await api<Call[]>("calls/rooms/" + roomId);
-        if (!stop) log(data);
-      }
-      if (panel === "Notifications") {
-        const data = await api<Notice[]>("notifications");
-        if (!stop) inbox(data);
-      }
+      const data = await api<Notice[]>("notifications");
+      if (!stop) inbox(data);
     }
     const run = () =>
       void load().catch((e) => {
@@ -362,7 +410,6 @@ export function useFeatures(
   }, [panel, roomId, revision]);
   useEffect(() => {
     open(old => old === "Notifications" ? old : undefined);
-    log([]);
   }, [roomId]);
 
   function leave(current: Session, verb = "leave") {
@@ -387,7 +434,12 @@ export function useFeatures(
       released: Promise.allSettled([
         current.room.disconnect(),
         ...(verb ? [action(current.call, verb)] : []),
-      ]),
+      ]).finally(() => {
+        const refresh = () => window.dispatchEvent(new Event("calls-changed"));
+        refresh();
+        // A remote disconnect can arrive just before the host commits the end time.
+        if (!verb) window.setTimeout(refresh, 1200);
+      }),
     };
   }
   useEffect(
@@ -666,9 +718,7 @@ export function useFeatures(
   const history = () =>
     active.current
       ? minimize(false)
-      : group
-        ? open("Calls")
-        : show("Choose a conversation to see its calls");
+      : open("Calls");
   const calendar = (create = false) => {
     if (!group || group.direct)
       return show("Choose a group to schedule an event");
@@ -972,8 +1022,9 @@ export function useFeatures(
                     {notices.map((n) => (
                       <div key={n.id}>
                         <strong>{n.title}</strong>
-                        <p>{n.body}</p>
+                        <p>{noticeText(n)}</p>
                         <small>{date(n.createdAt)}</small>
+                        {scheduled(n) && <button onClick={() => void openReminder(n.id)}>Open scheduled call</button>}
                         {!n.readAt && (
                           <button
                             onClick={() =>
@@ -989,26 +1040,13 @@ export function useFeatures(
                     ))}
                   </>
                 )}
-                {panel === "Calls" && group && (
+                {panel === "Calls" && (
                   <>
-                    <button onClick={() => start("AUDIO")}>Voice call</button>
-                    <button onClick={() => start("VIDEO")}>Video call</button>
-                    {calls.map((c) => (
-                      <div key={c.id}>
-                        {label(c.type)} · {date(c.startedAt)}{" "}
-                        {c.endedAt ? (
-                          c.outcome
-                        ) : (
-                          <button
-                            onClick={() =>
-                              void connect(group.id, group.name, c.type, c)
-                            }
-                          >
-                            Join
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                    {group && <><button onClick={() => start("AUDIO")}>Voice call</button>
+                    <button onClick={() => start("VIDEO")}>Video call</button></>}
+                    <CallHistory groups={groups} stars={stars}
+                      chat={id=>{open(undefined);choose(id)}}
+                      dial={(g,type,c)=>void connect(g.id,g.name,type,c)}/>
                   </>
                 )}
               </>

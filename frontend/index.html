@@ -2,13 +2,37 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+    <link rel="apple-touch-icon" href="/circle-192.png">
+    <link rel="icon" href="/circle-192.png">
     <meta name="theme-color" content="#05645b">
-    <link rel="manifest" href="/app.webmanifest">
+    <link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials">
     <title>LooPzyy</title>
   </head>
   <body style="margin:0">
-    <div id="root"><main style="font:16px system-ui;color:#075e54;text-align:center;padding:20vh 20px">LooPzyy · New messages and attachments are end-to-end encrypted.</main></div>
+    <div id="root">
+      <div id="opening" role="status" style="font:16px system-ui;color:#075e54;background:white;text-align:center;padding:20vh 20px">
+        <strong>Opening LooPzyy…</strong>
+        <p id="slow" hidden>Still waiting for the app. Check your connection and <a href="/">try again</a>.</p>
+        <noscript>Enable JavaScript in Chrome to open LooPzyy.</noscript>
+      </div>
+    </div>
+    <script>
+      function retryOpening() {
+        const slow = document.getElementById("slow");
+        if (!slow) return;
+        const url = new URL("/", location.origin);
+        const params = new URLSearchParams(location.search);
+        for (const key of ["meeting", "call", "join", "reminder", "inbox"]) {
+          if (params.has(key)) url.searchParams.set(key, params.get(key));
+        }
+        url.searchParams.set("retry", Date.now());
+        slow.querySelector("a").href = url.href;
+        slow.hidden = false;
+      }
+      window.addEventListener("error", retryOpening, true);
+      setTimeout(retryOpening, 12000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

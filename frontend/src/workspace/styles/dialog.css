@@ -92,3 +92,12 @@
     display: none;
   }
 }
+
+.groupPhotos {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr));gap:14px;margin:16px 0}
+.groupPhotos figure {margin:0;min-width:0}
+.groupPhotos figcaption {font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:6px}
+.groupPhotos .chatMedia,.groupPhotos .photoPending {position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;background:var(--color-bg-surface)}
+.groupPhotos img {width:100%;height:100%;object-fit:cover}
+.groupPhotos .photoDownload {position:absolute;right:8px;bottom:8px;border-radius:50%;padding:8px;display:flex;background:#121719ba;color:white}
+.groupPhotos .photoPending {display:grid;place-content:center;justify-items:center}
+.groupPhotos .chatFile {overflow-wrap:anywhere;max-width:100%}

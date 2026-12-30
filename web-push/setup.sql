@@ -57,9 +57,10 @@ END $$;
 CREATE OR REPLACE TRIGGER webpush_read AFTER UPDATE OF read_at ON chat.receipts
 FOR EACH ROW WHEN (NEW.read_at IS NOT NULL) EXECUTE FUNCTION webpush.clear_chat();
 \else
+ALTER TABLE webpush.queue ADD COLUMN IF NOT EXISTS starts_at timestamptz;
 CREATE OR REPLACE FUNCTION webpush.notice_arrival() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE category_name text;
+DECLARE category_name text; meeting_start timestamptz;
 BEGIN
  IF TG_TABLE_NAME='call_rings' THEN
    DELETE FROM webpush.queue WHERE uid=NEW.recipient AND ref=NEW.call_id AND kind='ring';
@@ -72,6 +73,18 @@ BEGIN
     AND (NOT enabled OR NOT push_enabled OR muted_until>now())) THEN RETURN NEW; END IF;
  IF TG_TABLE_NAME='call_rings' THEN
    INSERT INTO webpush.queue(uid,kind,ref,expires) VALUES(NEW.recipient,'ring',NEW.call_id,NEW.expires_at);
+ ELSIF NEW.category='EVENT' AND NEW.title='Event reminder'
+   AND (NEW.event_id LIKE 'meeting:%' OR NEW.event_id LIKE 'direct-reminder-%')
+   AND NEW.body ~ '^(Voice|Video) call starts at ' THEN
+   BEGIN
+     meeting_start := split_part(NEW.body,' starts at ',2)::timestamptz;
+   EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN
+     INSERT INTO webpush.queue(uid,kind,ref) VALUES(NEW.recipient,'notice',NEW.id);
+     RETURN NEW;
+   END;
+   INSERT INTO webpush.queue(uid,kind,ref,starts_at,expires)
+     VALUES(NEW.recipient,CASE WHEN NEW.body LIKE 'Video%' THEN 'scheduled-video' ELSE 'scheduled-voice' END,
+            NEW.id,meeting_start,least(now()+interval '1 hour',meeting_start+interval '5 minutes'));
  ELSE
    INSERT INTO webpush.queue(uid,kind,ref) VALUES(NEW.recipient,'notice',NEW.id);
  END IF;

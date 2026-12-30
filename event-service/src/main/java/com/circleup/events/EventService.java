@@ -242,7 +242,7 @@ public class EventService {
             """,id);
     }
 
-    @Scheduled(fixedDelayString="${circle.reminder-ms:15000}")
+    @Scheduled(fixedDelayString="${circle.reminder-ms:1000}")
     public void reminders() {
         var rows=db.queryForList("""
             SELECT e.id,r.due_at FROM events e JOIN event_reminders r ON e.id=r.event_id
@@ -256,7 +256,12 @@ public class EventService {
             db.update("""
                 INSERT INTO event_outbox(id,event_id,kind,due_at,payload)
                 SELECT ?,e.id,'ReminderDue',?::timestamptz,jsonb_build_object(
-                  'messageId',?::uuid,'type','ReminderDue','version',1,
+                  -- Keep the guest invitation out of the notification and push payload.
+                  -- The authenticated client resolves the venue via the current event.
+                  'messageId',CASE WHEN e.title IN ('Voice call','Video call')
+                    AND e.venue ~ '[?]meeting=[0-9a-f-]{36}$' AND e.group_id ~ '^[0-9a-f-]{36}$'
+                    THEN 'meeting:'||e.group_id||':'||e.id||':' ELSE '' END || ?::uuid::text,
+                  'type','ReminderDue','version',1,
                   'eventId',e.id,'groupId',e.group_id,'title',e.title,'startsAt',e.starts_at,
                   'dueAt',?::timestamptz,'organizer',e.organizer,
                   'attendeeIds',ARRAY(SELECT user_id FROM event_participants

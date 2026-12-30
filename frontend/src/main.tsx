@@ -5,6 +5,7 @@ import { useFeatures } from "./Features";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Bookmark,
   ArrowLeft,
   CalendarDays,
   LockKeyhole,
@@ -13,9 +14,10 @@ import {
   Phone,
   ReceiptText,
   Moon,
+  Plus,
+  Camera,
   Sun,
 
-  CircleDashed,
   Images,
   MessagesSquare,
   Star,
@@ -25,6 +27,7 @@ import {
   MessageSquarePlus,
   Search,
   Settings,
+  Smartphone,
   Users,
   UserRound,
   X,
@@ -48,14 +51,14 @@ import "./style.css";
 import "./messenger.css";
 import "./group.css";
 import "./appearance.css";
+import "./violet.css";
+import { BrandIcon } from "./GroupCard";
 import { ServicePanel } from "./ServicePanel";
 import {GroupInfo,type Preferences} from "./GroupInfo";
 
 const themeKey = "circleup-appearance";
 const savedTheme = localStorage.getItem(themeKey);
-const initialDark = savedTheme === null
-  ? window.matchMedia("(prefers-color-scheme: dark)").matches
-  : savedTheme === "dark";
+const initialDark = savedTheme !== "light";
 
 function applyTheme(dark: boolean) {
   document.documentElement.dataset.appearance = dark ? "dark" : "light";
@@ -80,6 +83,7 @@ function ThemeButton() {
       }}
     >
       {dark ? <Sun /> : <Moon />}
+      <span className="modeLabel">{dark ? "Light" : "Dark"}<span> Mode</span></span>
     </button>
   );
 }
@@ -98,6 +102,7 @@ function Avatar({ g }: { g: Group }) {
   );
 }
 function App() {
+  const picker = useRef<HTMLInputElement>(null);
   const [service, setService] = useState("");
   const [ready, unlocked] = useState(false);
   const [registered, setRegistered] = useState(false);
@@ -166,9 +171,12 @@ function App() {
     Record<string, { id: number; text: string }>
   >({});
   const key = "circle-stars-" + me.uid;
-  const [stars, star] = useState<string[]>(() =>
-    JSON.parse(localStorage.getItem(key) || "[]"),
-  );
+  const [stars, star] = useState<string[]>(() => {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(value) ? value : [];
+    } catch { return []; }
+  });
   function toggleStar(id: string) {
     const next = stars.includes(id)
       ? stars.filter((x) => x !== id)
@@ -324,7 +332,12 @@ function App() {
   const current = useRef("");
   const g = groups.find((item) => item.id === id);
   const prefKey="circle-preferences-"+me.uid;
-  const [prefs,setPrefs]=useState<Record<string,Preferences>>(()=>JSON.parse(localStorage.getItem(prefKey)||"{}"));
+  const [prefs,setPrefs]=useState<Record<string,Preferences>>(() => {
+    try {
+      const value = JSON.parse(localStorage.getItem(prefKey) || "{}");
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  });
   const pref=prefs[id]||{};
   function change(patch:Preferences){
     const next={...prefs,[id]:{...pref,...patch}};
@@ -334,7 +347,7 @@ function App() {
     if(patch.list!==undefined)filterBy("All");
   }
   const lists=[...new Set(rooms.map(r=>prefs[r.id]?.list).filter(Boolean))];
-  const features = useFeatures(registered, groups, g, show, choose, prefs, unread, (group) => {
+  const features = useFeatures(registered, groups, g, show, choose, prefs, unread, stars, (group) => {
     setGroups(old => [group, ...old.filter(item => item.id !== group.id)]);
     search("");
     choose(group.id);
@@ -487,124 +500,137 @@ function App() {
   return (
     <div className={"app " + (mobile && g ? "focused" : "")}>
       {features.overlay}
-      {service && <ServicePanel initial={service} groups={rooms} selected={!g?.direct ? g?.id : undefined} close={()=>setService("")}/>}
+      {service && <ServicePanel preferences={prefs} initial={service} groups={rooms} selected={!g?.direct ? g?.id : undefined} close={()=>setService("")}/>}
 
       <nav>
-        <button
-          title="Chats"
-          onClick={() => {
-            focus(false);
-            open("");
-            filterBy("All");
-            search("");
-          }}
-        >
-          <MessagesSquare />
-        </button>
-        <button title="Calls" onClick={features.history}>
-          <Phone />
-        </button>
-        <button title="Status" onClick={() => pending("Status")}>
-          <CircleDashed />
-        </button>
-        <button
-          title="Groups"
-          onClick={() => {
-            more(false);
-            open("Groups");
-            focus(false);
-            filterBy("All");
-            search("");
-          }}
-        >
-          <Users />
-        </button>
-        <hr />
-        <button title="Archived" onClick={archived}>
-          <Archive />
-        </button>
-        <ThemeButton />
-        <a title="Admin" href="/admin.html">
-          <Settings />
-        </a>
-        <button title="Expenses" onClick={() => setService("/expenses")}>
-          <ReceiptText />
-        </button>
-        <button title="Media" onClick={() => setService("/media")}>
-          <Images />
-        </button>
-        <button title="Sign out" onClick={logout}>
-          <LogOut />
-        </button>
-        <button
-          title="Edit display name"
-          onClick={async () => {
-            const name = prompt("Display name", me.name)?.trim();
-            if (!name) return;
-            try {
-              await api("groups/profile", "PUT", { name });
-              me.name = name;
-              await load();
-            } catch (e) {
-              warn((e as Error).message);
-            }
-          }}
-        >
-          <span className="self">{me.name[0].toUpperCase()}</span>
-        </button>
-      </nav>
-      <aside>
-
-        <header>
-          <h1 className="wordmark">
-            <img src="/loopzyy-wordmark.svg" width="800" height="186" alt="" />
-            <span>LooPzyy</span>
-          </h1>
-          {features.bell}
+        <h1 className="wordmark">
+          <BrandIcon />
+          <span>LooPzyy</span>
+        </h1>
+        <div className="tabs">
           <button
-            title="New private chat"
-            onClick={() => open("New private chat")}
+            title="Chats"
+            aria-pressed={filter !== "Favourites" && panel !== "Groups" && !service}
+            onClick={() => {
+              focus(false);
+              open("");
+              filterBy("All");
+              search("");
+            }}
           >
+            <MessagesSquare />
+            Chat
+          </button>
+          <button title="Calls" onClick={features.history}>
+            <Phone />
+            Calls
+          </button>
+          <button
+            title="Groups"
+            aria-pressed={panel === "Groups"}
+            onClick={() => {
+              more(false);
+              open("Groups");
+              focus(false);
+              filterBy("All");
+              search("");
+            }}
+          >
+            <Users />
+            Groups
+          </button>
+          <button title="Media" onClick={() => setService("/media")}>
+            <Images />
+            Media
+          </button>
+          <button
+            title="Favourites"
+            aria-pressed={filter === "Favourites"}
+            onClick={() => {
+              focus(false);
+              open("");
+              search("");
+              filterBy("Favourites");
+            }}
+          >
+            <Bookmark />
+            Saved
+          </button>
+          <ThemeButton />
+          <button title="Settings" aria-expanded={menu} onClick={() => more(!menu)}>
+            <Settings />
+            Settings
+          </button>
+        </div>
+        <div className="account">
+          {features.bell}
+          <button title="New private chat" onClick={() => open("New private chat")}>
             <UserRound />
           </button>
-          <button
-            title="Chat options"
-            aria-expanded={menu}
-            onClick={() => more(!menu)}
-          >
-            <EllipsisVertical />
+          <button className="createChat" title="New group" onClick={newGroup}>
+            <Plus />
           </button>
-          {menu && (
-            <>
+          <button
+            title="Edit display name"
+            onClick={async () => {
+              const name = prompt("Display name", me.name)?.trim();
+              if (!name) return;
+              try {
+                await api("groups/profile", "PUT", { name });
+                me.name = name;
+                await load();
+              } catch (e) {
+                warn((e as Error).message);
+              }
+            }}
+          >
+            <span className="self">{me.name?.[0]?.toUpperCase() || "?"}</span>
+          </button>
+        </div>
+        {menu && (
+          <>
+            <button
+              className="dismiss"
+              aria-label="Close options"
+              onClick={() => more(false)}
+            />
+            <div className="options">
               <button
-                className="dismiss"
-                aria-label="Close options"
-                onClick={() => more(false)}
-              />
-              <div className="options">
-                <button onClick={newGroup}>
-                  <MessageSquarePlus />
-                  New group
+                onClick={() => {
+                  more(false);
+                  setService("/expenses");
+                }}
+              >
+                <ReceiptText />
+                Expenses
+              </button>
+              <a href="/admin.html">
+                <Settings />
+                Admin
+              </a>
+              {!window.matchMedia("(display-mode: standalone)").matches && (
+                <button onClick={() => window.location.assign("/install.html")}>
+                  <Smartphone />
+                  Install LooPzyy
                 </button>
-                <button onClick={archived}>
-                  <Archive />
-                  Archived
-                </button>
-                <button onClick={logout}>
-                  <LogOut />
-                  Sign out
-                </button>
-              </div>
-            </>
-          )}
-          <button
-            className="createChat"
-            title="New group"
-            onClick={newGroup}
-          >
-            <MessageSquarePlus />
-          </button>
-        </header>
+              )}
+              <button onClick={newGroup}>
+                <MessageSquarePlus />
+                New group
+              </button>
+              <button onClick={archived}>
+                <Archive />
+                Archived
+              </button>
+              <button onClick={logout}>
+                <LogOut />
+                Sign out
+              </button>
+            </div>
+          </>
+        )}
+      </nav>
+      <aside>
         <button
           className="privacyNotice"
           title="Chat encryption"
@@ -700,6 +726,8 @@ function App() {
               <Avatar g={item} />
               <div>
                 <strong>{item.name}</strong>
+                {!item.direct && item === g && previews[item.id]?.id > (prefs[item.id]?.cleared || 0) &&
+                  <small className="rowMembers">{item.members.map(m => m.uid === me.uid ? "You" : m.name).join(", ")}</small>}
                 <small>
                   {(previews[item.id]?.id>(prefs[item.id]?.cleared||0)&&previews[item.id]?.text) ||
                     item.members
@@ -747,12 +775,20 @@ function App() {
                   : g.members.map((m) => m.name).join(", ")}
               </small>
             </button>
+            <CallMenu key={g.id} group={g} start={features.start} ready={ready} show={show}/>
             {!g.direct && (
               <button title="Group events" onClick={() => features.calendar()}>
                 <CalendarDays size={21} />
               </button>
             )}
-            <CallMenu key={g.id} group={g} start={features.start} ready={ready} show={show}/>
+            {ready && (!g.restricted || g.owner === me.uid) && (
+              <button title="Take a photo" className="quickCamera" onClick={() => {
+                if (!picker.current) return;
+                picker.current.accept = "image/jpeg,image/png";
+                picker.current.setAttribute("capture", "environment");
+                picker.current.click();
+              }}><Camera size={19}/></button>
+            )}
             <button
               title={g.direct ? "Private chat info" : "Group info"}
               onClick={() => open(g.direct ? "Private chat" : "Group info")}
@@ -777,7 +813,9 @@ function App() {
             </>
           ) : (
             <Chat
+              picker={picker}
               cleared={pref.cleared||0}
+              callsClearedAt={pref.callsClearedAt||0}
               visit={features.visit}
               key={g.id}
               g={g}
@@ -914,7 +952,19 @@ if (location.origin === "http://127.0.0.1:5173") {
   url.hostname = "localhost";
   location.replace(url.href);
 } else {
-  const root = createRoot(document.getElementById("root")!);
+  const container = document.getElementById("root")!;
+  const root = createRoot(container, {
+    onUncaughtError(error) {
+      console.error(error);
+      // React clears the failed tree. Keep recovery outside that tree.
+      const recovery = document.createElement("main");
+      const retry = document.createElement("a");
+      retry.href = "/?retry=" + Date.now();
+      retry.textContent = "LooPzyy couldn’t open. Tap to retry.";
+      recovery.append(retry);
+      container.replaceChildren(recovery);
+    },
+  });
   if (previewOnly) {
     root.render(
       <div className="circlePreview">
@@ -933,7 +983,7 @@ if (location.origin === "http://127.0.0.1:5173") {
     )
     .catch((e) =>
       root.render(
-        <main>Sign-in failed. Check Keycloak and reload. {String(e)}</main>,
+          <main><div>Sign-in failed. Check your connection and <a href="/">try again</a>.</div></main>,
       ),
     );
 }

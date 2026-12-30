@@ -12,7 +12,7 @@ function permission() {
     : "unsupported";
 }
 
-async function display(body: string, tag: string, room?: string) {
+async function display(body: string, tag: string, room?: string, reminder?: string) {
   await navigator.serviceWorker.register("/outbox-worker.js", {
     scope: "/",
     updateViaCache: "none",
@@ -30,16 +30,16 @@ async function display(body: string, tag: string, room?: string) {
     tag: key,
     renotify: true,
     requireInteraction: call,
-    data: { uid: me.uid, room, call, liveAt: Date.now() },
+    data: { uid: me.uid, room, call, reminder, liveAt: Date.now() },
   };
   await reg.showNotification("LooPzyy", options);
 }
 
-export function alertUser(body: string, tag: string, room?: string) {
+export function alertUser(body: string, tag: string, room?: string, reminder?: string) {
   if (pushActive() && tag.startsWith("notice-")) return;
   if (permission() !== "granted" || localStorage.getItem(setting()) !== "on")
     return;
-  void display(body, tag, room).catch(() =>
+  void display(body, tag, room, reminder).catch(() =>
     console.warn("Browser notification unavailable"),
   );
 }
@@ -90,6 +90,15 @@ export function BrowserAlerts() {
       await display("Browser notifications are on.", "test");
       localStorage.setItem(setting(), "on");
       setOn(true);
+      if (pushSupported()) {
+        try {
+          await enablePush();
+          setSubscribed(true);
+          setPushError("");
+        } catch {
+          setPushError("Alerts work while open. Closed-app delivery failed. Retry below in a regular browser or installed web app.");
+        }
+      }
     } catch {
       setError(true);
     } finally {
@@ -100,7 +109,7 @@ export function BrowserAlerts() {
     <div>
       <strong>Browser notifications</strong>
       {status === "unsupported" ? (
-        <p>This browser does not support website alerts.</p>
+        <p>For background alerts, install LooPzyy from your browser and open it from the home screen.</p>
       ) : status === "denied" ? (
         <p>
           Notifications are blocked. Open site settings, allow notifications and
@@ -109,8 +118,7 @@ export function BrowserAlerts() {
       ) : (
         <>
           <p>
-            Get alerts for messages, calls and events while this site is open,
-            even in a background tab.
+            Enable notifications on each laptop and phone. Scheduled call alerts open the invitation when tapped.
           </p>
           <button disabled={busy} onClick={toggle}>
             {busy
@@ -130,12 +138,13 @@ export function BrowserAlerts() {
               Send test notification
             </button>
           )}
+          {active && !pushSupported() && <p>This browser supports open-tab alerts only.</p>}
           {active && pushSupported() && (
             <>
               <p>
                 {subscribed
                   ? "Alerts are enabled even when all LooPzyy tabs are closed."
-                  : "Receive private alerts after closing LooPzyy. Your browser�s push service will deliver a generic alert to this device."}
+                  : "Enable background delivery to receive alerts when the app is closed."}
               </p>
               <button
                 disabled={busy}

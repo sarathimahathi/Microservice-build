@@ -143,5 +143,5 @@ export default defineConfig({
       "/api": { target: "http://127.0.0.1:9080" },
     },
   },
-  build: { rollupOptions: { input: ["index.html", "admin.html"] } },
+  build: { rollupOptions: { input: ["index.html", "admin.html", "install.html"] } },
 });

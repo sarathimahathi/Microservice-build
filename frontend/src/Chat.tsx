@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {CallCard,useChatCalls} from "./CallHistory";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CallMessage } from "./CallMenu";
 import { GroupTools } from "./Tools";
 import type { Group } from "./api";
 import {
   Send,
+  LockKeyhole,
   Clock3,
   Check,
   CheckCheck,
@@ -75,14 +77,18 @@ function dateLabel(value: string) {
   });
 }
 export function Chat({
+  picker,
   cleared,
+  callsClearedAt,
   visit,
   g,
   pending,
   onPreview,
 }: {
+  picker: React.RefObject<HTMLInputElement | null>;
   g: Group;
   cleared:number;
+  callsClearedAt:number;
   visit:(url:string)=>void;
   pending: (name: string) => void;
   onPreview: (id: number, text: string) => void;
@@ -104,7 +110,7 @@ export function Chat({
 
   const path = "chat/" + id + "/messages";
   const [file, attach] = useState<File>();
-  const picker = useRef<HTMLInputElement>(null);
+
   const [writers, setWriters] = useState<Record<string, string>>({});
   const [live, setLive] = useState(online);
   // Socket negotiation and encryption can still be running while online.
@@ -185,7 +191,15 @@ export function Chat({
     }
   }
 
-  const shown = messages.filter(m=>m.id>cleared);
+  const shown = useMemo(() => messages.filter(m => m.id > cleared), [messages, cleared]);
+  const calls = useChatCalls(id, feed);
+  const timeline = useMemo(() => {
+    const oldest = older && messages.length ? Date.parse(messages[0].sentAt) : 0;
+    const records = calls
+      .filter(c => Date.parse(c.endedAt!) > callsClearedAt && Date.parse(c.endedAt!) >= oldest)
+      .map(call => ({ id: call.id, sentAt: call.endedAt!, call }));
+    return [...shown, ...records].sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt));
+  }, [shown, calls, messages, older, callsClearedAt]);
   const latest = shown[shown.length - 1];
   useEffect(() => {
     if (latest)
@@ -432,29 +446,28 @@ export function Chat({
         aria-label={g.direct ? "Private messages" : "Group messages"}
       >
         <div className="history">
-          <div className="day privacyThread">
-            New messages and attachments are end-to-end encrypted.
-            {messages.some((m) => !m.encrypted && !m.deleted) &&
-              " Older messages in this chat were sent without encryption."}
-          </div>
+          {messages.some((m) => !m.encrypted && !m.deleted) && <div className="day privacyThread">
+            <LockKeyhole size={13} /> New messages and attachments are end-to-end encrypted.
+            Older messages in this chat were sent without encryption.
+          </div>}
           {older && messages.length > 0 && messages[0].id>cleared && (
             <button className="day" onClick={previous}>
               Earlier messages
             </button>
           )}
-          {loaded && !shown.length && (
+          {loaded && !timeline.length && (
             <div className="intro">
               <Users size={15} />
               Start the conversation in {g.name}
             </div>
           )}
-          {shown.map((m, i) => (
+          {timeline.map((m, i) => (
             <div key={m.id}>
               {(!i ||
-                dateLabel(m.sentAt) !== dateLabel(shown[i - 1].sentAt)) && (
+                dateLabel(m.sentAt) !== dateLabel(timeline[i - 1].sentAt)) && (
                 <div className="day">{dateLabel(m.sentAt)}</div>
               )}
-              <div
+              {"call" in m ? <CallCard call={m.call}/> : <div
                 tabIndex={0}
                 aria-haspopup="dialog"
                 onContextMenu={(e) => {
@@ -551,7 +564,7 @@ export function Chat({
                     </span>
                   )}
                 </time>
-              </div>
+              </div>}
             </div>
           ))}
           {outbox.map((item) => (
@@ -746,6 +759,7 @@ export function Chat({
             onBlur={stopTyping}
             onChange={(e) => change(e.target.value)}
           />
+          {!draft.trim() && !file && <button type="button" className="idleSend" title="Type a message to send" disabled><Send size={18}/></button>}
           {draft.trim() || file ? (
             <button
               className="sendChat"

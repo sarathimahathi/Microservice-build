@@ -167,7 +167,7 @@ export function CallMenu({
             startsAt: at.toISOString(),
             endsAt: new Date(at.getTime() + 3600000).toISOString(),
             capacity: Math.min(15, group.members.length),
-            reminderMinutes: 15,
+            reminderMinutes: 1,
           });
         }
         setLink(url);
@@ -323,8 +323,8 @@ export function CallMenu({
                     {scheduled
                       ? "Available for one hour from the scheduled start. " +
                         (!group.direct
-                          ? "Adds a group event with a 15-minute reminder."
-                          : "")
+                          ? "You and members marked Going get a reminder one minute before the call."
+                          : "Both of you get a reminder one minute before the call.")
                       : "Valid for 24 hours or until the call ends."}{" "}
                     The first person to join rings the chat.
                   </small>

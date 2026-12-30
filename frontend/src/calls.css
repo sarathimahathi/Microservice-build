@@ -764,3 +764,24 @@
     padding: 0 5px;
   }
 }
+
+.history .bubble.callRecord {width:min(325px,78%);padding:6px 6px 4px}
+.callSummary,.recentRow,.callGlyph,.callAvatar {display:flex;align-items:center}
+.callSummary {gap:12px;padding:15px 12px;border-radius:7px;background:#001d1914}
+.callSummary strong {font-weight:600}
+.callSummary strong+div {font-size:14px;opacity:.8;margin-top:3px}
+.callSummary .callGlyph,.callAvatar {justify-content:center;width:44px;height:44px;flex:none;border-radius:50%;background:#1e3334;color:white}
+.callGlyph svg+svg {margin-left:-3px;align-self:center;transform:translateY(-5px)}
+.callRecord time {display:block;text-align:right;padding-right:3px}
+.featureBackdrop section:has(.recentCalls) {background:var(--panel,white);color:var(--text,#172e35)}
+.featureBackdrop section .recentCalls {margin-top:14px;border-color:var(--line,#dae3e0)}
+.recentCalls input {width:100%;box-sizing:border-box;background:var(--field,#f1f5f4);color:inherit}
+.recentRow {gap:10px;padding:10px 0}
+.callAvatar {background:#087e641f;color:var(--accent,#087e64);overflow:hidden}
+.callAvatar img {width:100%;height:100%;object-fit:cover}
+.recentRow>strong,.recentRow .callDetails {flex:1;min-width:0;text-align:left}
+.featureBackdrop .recentRow button {background:transparent;color:inherit;padding:5px;margin:0;border-radius:8px}
+.featureBackdrop .recentRow button:hover {background:#19ac7e20}
+.featureBackdrop .recentRow small,.recentRow time {display:flex;align-items:center;gap:6px;color:var(--secondary,#536b70);font-weight:400;font-size:13px;margin-top:3px}
+.featureBackdrop .recentRow .missedCall,.callSummary .missedCall {color:#e44b60}
+:root[data-appearance="dark"] .callSummary {background:#0003}

@@ -4,7 +4,7 @@ import { attachment } from "./api";
 import { verifiedBlob } from "./secure";
 import type { Message } from "./realtime";
 
-export function Media({ message: m }: { message: Message }) {
+export function Media({ message: m, thumbnail = false }: { message: Message; thumbnail?: boolean }) {
   const [url, setUrl] = useState("");
   const [fetching, load] = useState(false);
   const [failed, fail] = useState("");
@@ -76,6 +76,10 @@ export function Media({ message: m }: { message: Message }) {
         <ImageIcon size={22} aria-hidden="true" /> Loading photo…
       </div>
     );
+  if (image && url && thumbnail)
+    return <a href={url} target="_blank" rel="noopener noreferrer" aria-label={"View " + m.filename}>
+      <img src={url} alt={m.filename}/>
+    </a>;
   if (image && url)
     return (
       <div className="chatMedia chatPhotoPreview">

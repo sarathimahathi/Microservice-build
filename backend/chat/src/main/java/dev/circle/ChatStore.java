@@ -66,13 +66,14 @@ class ChatStore {
             .orElseThrow(() -> new ResponseStatusException(FORBIDDEN));
     }
 
-    List<Message> history(UUID room, String uid, Long before, Long after) {
+    List<Message> history(UUID room, String uid, Long before, Long after, boolean attachments) {
         audience(room,uid);
         return db.sql("""
             SELECT * FROM timeline WHERE room=? AND id<? AND id>?
+            AND (NOT ? OR filename IS NOT NULL)
             AND NOT EXISTS (SELECT FROM hidden_messages WHERE uid=? AND message=timeline.id)
             ORDER BY id """ + (after==null ? " DESC" : " ASC") + " LIMIT 50")
-            .params(room,before==null ? Long.MAX_VALUE : before,after==null ? 0L : after,uid)
+            .params(room,before==null ? Long.MAX_VALUE : before,after==null ? 0L : after,attachments,uid)
             .query(Message.class).list().stream().sorted(Comparator.comparingLong(Message::id)).toList();
     }
 

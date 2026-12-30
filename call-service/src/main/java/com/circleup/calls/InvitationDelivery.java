@@ -17,6 +17,25 @@ class InvitationDelivery {
         this.kafka=kafka;
     }
 
+    // Group calls use the calendar. Private chats have no calendar.
+    @Scheduled(fixedDelay=1000)
+    void remind() throws Exception {
+        var batch=db.queryForList("""
+            SELECT d.link_id,l.starts_at>now() AS upcoming,
+              jsonb_build_object('messageId','direct-reminder-'||d.link_id,'version',1,
+                'type','ReminderDue','attendeeIds',d.recipients,'startsAt',l.starts_at,
+                'title',CASE l.kind WHEN 'VIDEO' THEN 'Video call' ELSE 'Voice call' END)::text AS payload
+            FROM direct_reminders d JOIN meeting_links l ON l.id=d.link_id
+            WHERE d.due_at<=now() ORDER BY d.due_at DESC LIMIT 100
+            """);
+        for(var item:batch) {
+            if(Boolean.TRUE.equals(item.get("upcoming")))
+                kafka.send("circleup.events.reminder-due.v1",item.get("link_id").toString(),
+                    item.get("payload").toString()).get(8,TimeUnit.SECONDS);
+            db.update("DELETE FROM direct_reminders WHERE link_id=?",item.get("link_id"));
+        }
+    }
+
     // Retry until broker acknowledgement. Notification deduplicates by recipient and eventId.
     @Scheduled(fixedDelay=750)
     void deliver() throws Exception {

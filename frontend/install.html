@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#05645b">
+    <link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials">
+    <link rel="apple-touch-icon" href="/circle-192.png">
+    <link rel="icon" href="/circle-192.png">
+    <title>Install LooPzyy</title>
+    <style>
+      * { box-sizing: border-box }
+      body { margin: 0; background: linear-gradient(165deg,#d6f6e9,#f9faf6 68%); color: #11362e;
+        font: 1rem/1.55 system-ui,sans-serif; display:grid; place-items:center; min-height:100dvh; padding:24px 16px }
+      main { width:min(100%, 420px); min-width:0; text-align:center }
+      img { border-radius:24%; box-shadow:0 8px 24px #05645b24 }
+      h1 { margin:12px 0 0; font-size:2rem; letter-spacing:-.045em }
+      p { color:#40605a; margin:8px 0 20px }
+      section { background:white; border-radius:22px; text-align:left; padding:20px; box-shadow:0 8px 32px #1740350c }
+      details + details { margin-top:14px; padding-top:14px; border-top:1px solid #deebe5 }
+      summary { cursor:pointer; font-weight:650; padding:6px 0 }
+      ol { padding-left:22px; margin:8px 0 }
+      li + li { margin-top:8px }
+      button,a { font:inherit; font-weight:650; cursor:pointer; color:#05645b; padding:13px; display:block; width:100%; margin-top:12px }
+      button { background:#05645b; border:none; color:white; border-radius:14px; margin-bottom:16px }
+      [hidden] { display:none }
+      footer { color:#40605a; font-size:.9rem }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/circle-192.png" width="84" height="84" alt="">
+      <h1>Install LooPzyy</h1>
+      <p>Open chats and calls from your home screen.</p>
+      <button hidden>Install LooPzyy</button>
+      <section>
+        <details id="android" open>
+          <summary>Android · Chrome</summary>
+          <ol>
+            <li>Open this page in Chrome and tap <b>⋮</b>.</li>
+            <li>Tap <b>Add to home screen</b>, then <b>Install</b> if offered.</li>
+          </ol>
+        </details>
+        <details id="ios">
+          <summary>iPhone or iPad · Safari</summary>
+          <ol>
+            <li>Open this page in Safari and tap <b>Share</b>.</li>
+            <li>Choose <b>Add to Home Screen</b>. Leave <b>Open as Web App</b> on if shown, then tap <b>Add</b>.</li>
+          </ol>
+        </details>
+      </section>
+      <a href="/">Open LooPzyy</a>
+      <footer>For alerts, open the app from your home screen, sign in and tap the bell. Enable notifications and closed-tab alerts on this phone.</footer>
+    </main>
+    <script type="module" src="/src/install.ts"></script>
+  </body>
+</html>

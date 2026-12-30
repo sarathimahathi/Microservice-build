@@ -79,7 +79,7 @@ try {
     if (r.url().endsWith("/api/webpush"))
       console.log("Web Push API", r.request().method(), r.status());
   });
-  await page.getByRole("button", { name: "Enable closed-tab alerts" }).click();
+  // Enabling notifications also subscribes this device for closed-tab alerts.
   await page
     .getByRole("button", { name: "Disable closed-tab alerts" })
     .or(page.getByRole("alert"))

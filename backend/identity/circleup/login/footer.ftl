@@ -37,5 +37,8 @@
       <p role="status"></p>
     </div>
     <script src="${url.resourcesPath}/circle.js"></script>
+    <#if client.clientId == "circle-web">
+      <script src="${url.resourcesPath}/install.js"></script>
+    </#if>
   </#if>
 </#macro>

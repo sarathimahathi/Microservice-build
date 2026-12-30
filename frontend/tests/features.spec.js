@@ -462,6 +462,11 @@ test("chat invitations, scheduling and selected people", async ({
   await b.page.getByTitle("End for everyone").click();
   for (const { page } of [a, b])
     await page.locator(".endStage").getByText("Close").click();
+  await expect(a.page.locator(".callRecord")).toContainText("Call ended", {timeout: 18000});
+  await expect(b.page.locator(".callRecord.mine")).toContainText("Voice call");
+  await b.page.getByTitle("Calls", {exact:true}).click();
+  await expect(b.page.locator(".callDetails").first()).toContainText("Outgoing");
+  await b.page.getByRole("dialog", {name:"Calls"}).getByLabel("Close", {exact:true}).click();
   await a.request(path, "GET", undefined, 410);
   await option("Schedule call");
   const start = new Date(Date.now() + 3600000);
@@ -479,7 +484,17 @@ test("chat invitations, scheduling and selected people", async ({
     await invite.last().getAttribute("href"),
   ).searchParams.get("meeting");
   await b.request("calls/links/" + scheduled + "/join", "POST", undefined, 409);
-  expect((await b.request("events/" + group.id))[0].venue).toContain(scheduled);
+  const meeting = (await b.request("events/" + group.id))[0];
+  expect(meeting.venue).toContain(scheduled);
+  expect(meeting.reminderMinutes).toBe(1);
+  await a.page.getByLabel("Attach", {exact:true}).click();
+  await a.page.getByText("Photos & videos", {exact:true}).click();
+  await a.page.getByLabel("Choose attachment").setInputFiles("public/circle-192.png");
+  await a.page.getByLabel("Send message").click();
+  await expect(b.page.locator(".chatMedia img")).toBeVisible();
+  await b.page.getByTitle("Media", {exact:true}).click();
+  await expect(b.page.locator(".groupPhotos img")).toHaveAttribute("alt","circle-192.png");
+  await b.page.getByLabel("Close services").click();
   await c.request("groups/join/" + group.invite, "POST", {});
   await expect(a.page.locator("article header .title")).toContainText(c.name);
   await option("Select people");

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ChatPhotos } from './ChatPhotos';
 import { Avatar } from '../../components/ui/Avatar';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
@@ -57,12 +58,23 @@ type MediaPageLoadState =
 const GALLERY_PAGE_SIZE = 12;
 const ALBUMS_PAGE_SIZE = 10;
 
-export function MediaPage() {
+export function MediaPage({cleared=0}:{cleared?:number}) {
+  const {activeGroupId}=useGroupWorkspace();
+  const [params]=useSearchParams();
+  const [albums,select]=useState(params.has("groupId"));
+  return <div className="dashboard-stack">
+    <div className="page-actions-row">
+      <button className={"btn btn-compact"+(!albums?" btn-primary":"")} aria-pressed={!albums} onClick={()=>select(false)}>Chat photos</button>
+      <button className={"btn btn-compact"+(albums?" btn-primary":"")} aria-pressed={albums} onClick={()=>select(true)}>Uploads &amp; albums</button>
+    </div>
+    {albums?<AlbumWorkspace/>:<ChatPhotos key={activeGroupId} room={activeGroupId} cleared={cleared}/>}
+  </div>
+}
+
+function AlbumWorkspace() {
   const { memberName, activeGroupId, activeGroupDetails } =
     useGroupWorkspace();
-  const [searchParams] = useSearchParams();
-  const urlGroupId = (searchParams.get('groupId') ?? '').trim();
-  const effectiveGroupId = urlGroupId || activeGroupId;
+  const effectiveGroupId = activeGroupId;
 
   const [trackedGroupId, setTrackedGroupId] = useState(effectiveGroupId);
   const [mediaPage, setMediaPage] = useState(0);

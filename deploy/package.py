@@ -12,7 +12,7 @@ paths = [
     "deploy/smoke.yaml", "docs/Deployment.md", "docs/Chat.md",
     "backend/.dockerignore", "backend/Dockerfile", "backend/api-gateway/config.yaml",
     "backend/api-gateway/apisix.yaml", "backend/identity/circle.json", "backend/chat/init.sh",
-    "frontend/.dockerignore", "frontend/Dockerfile", "frontend/admin.html", "frontend/index.html",
+    "frontend/.dockerignore", "frontend/Dockerfile", "frontend/admin.html", "frontend/index.html", "frontend/install.html",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json", "frontend/vite.config.js",
     "frontend/public/circle.svg", "frontend/public/hands.png", "frontend/public/circle-ring.wav", "frontend/public/app.webmanifest", "frontend/public/circle-192.png",
     "frontend/public/circle-512.png", "frontend/public/doodles.svg", "frontend/public/loopzyy-wordmark.svg",

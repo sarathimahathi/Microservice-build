@@ -166,7 +166,10 @@ async function deliver(job) {
       const TTL = Math.min(3600, Math.floor((job.expires - Date.now()) / 1000));
       if (TTL <= 0) return;
       try {
-        // No user, chat, message or event identifiers leave the server.
+        // Only the recipient's authenticated inbox can resolve this opaque UUID.
+        // Include it in the encrypted push so simultaneous reminders cannot collide.
+        const scheduled = ["scheduled-voice", "scheduled-video"].includes(kind)
+          && uuid.test(job.ref) && job.starts_at;
         const category = ["voice","video","chat","ring"].includes(kind) ? kind : "notice";
         const stored = await chat.query(
           `UPDATE webpush.devices SET alert_kind=$1,alert_until=now()+$2*interval '1 second'
@@ -174,7 +177,10 @@ async function deliver(job) {
           [category, Math.min(TTL, 60), sub.endpoint, job.uid]
         );
         if (!stored.rowCount) return;
-        await push.sendNotification(sub, "LooPzyy", {
+        const payload = scheduled
+          ? JSON.stringify({ kind, reminder: job.ref, startsAt: job.starts_at })
+          : "LooPzyy";
+        await push.sendNotification(sub, payload, {
           TTL,
           urgency: "high",
           timeout: 10000,

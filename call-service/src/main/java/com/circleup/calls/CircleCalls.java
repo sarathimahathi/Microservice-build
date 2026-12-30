@@ -33,6 +33,7 @@ class CircleCalls {
                 java.time.Instant expiresAt, UUID callId) {}
 
     @PostMapping("/rooms/{room}/links")
+    @Transactional
     Link createLink(@PathVariable UUID room,@RequestHeader("Authorization") String auth,
                     @RequestBody LinkRequest request) {
         var access=RoomAccess.require(chat,room,auth);
@@ -46,6 +47,10 @@ class CircleCalls {
         db.update("INSERT INTO meeting_links(id,room,kind,starts_at,expires_at,guest_issuer) VALUES(?,?,?,?,?,?)",
             link.id(),room,request.type().name(),start==null?null:java.sql.Timestamp.from(start),
             java.sql.Timestamp.from(link.expiresAt()),share?access.uid():null);
+        if(start!=null && access.direct()) {
+            db.update("INSERT INTO direct_reminders VALUES(?,?,?)",link.id(),
+                access.members().toArray(String[]::new),java.sql.Timestamp.from(start.minusSeconds(60)));
+        }
         return link;
     }
 
@@ -171,6 +176,31 @@ class CircleCalls {
             db.update("UPDATE call_rooms SET restricted=true WHERE id=?",call.id());
         for(String uid:others) db.update("INSERT INTO call_invites(call_id,recipient) VALUES(?,?)",call.id(),uid);
         return call;
+    }
+
+    record Recent(UUID id, String type, java.time.Instant startedAt, java.time.Instant answeredAt,
+                  java.time.Instant endedAt, String outcome, boolean outgoing, boolean joined) {}
+
+    @GetMapping("/rooms/{room}/recent")
+    List<Recent> recent(@PathVariable UUID room,@RequestHeader("Authorization") String auth) {
+        var access=RoomAccess.require(chat,room,auth);
+        return db.query("""
+            SELECT r.*, host.subject=? AS outgoing, EXISTS (
+                SELECT FROM call_sessions s JOIN demo_guests u ON u.id=s.user_id
+                WHERE s.call_id=r.id AND NOT s.pending AND u.subject=?
+            ) AS joined
+            FROM call_rooms r JOIN demo_groups g ON g.id=r.group_id
+            JOIN demo_guests host ON host.id=r.host_id
+            WHERE g.room=? AND (host.subject=? OR EXISTS (
+                SELECT FROM call_invites i WHERE i.call_id=r.id AND i.recipient=?
+            ) OR (NOT r.restricted AND r.recipient_id IS NULL))
+            ORDER BY r.started_at DESC LIMIT 100
+            """,(rs,n)->new Recent(rs.getObject("id",UUID.class),rs.getString("kind"),
+                rs.getTimestamp("started_at").toInstant(),
+                Optional.ofNullable(rs.getTimestamp("answered_at")).map(java.sql.Timestamp::toInstant).orElse(null),
+                Optional.ofNullable(rs.getTimestamp("ended_at")).map(java.sql.Timestamp::toInstant).orElse(null),
+                rs.getString("outcome"),rs.getBoolean("outgoing"),rs.getBoolean("joined")),
+            access.uid(),access.uid(),room,access.uid(),access.uid());
     }
 
     @GetMapping("/rooms/{room}")

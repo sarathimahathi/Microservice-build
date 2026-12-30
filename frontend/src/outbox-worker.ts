@@ -143,14 +143,33 @@ type AlertClick = Event & {
 if (typeof window === "undefined") {
   const worker = globalThis as unknown as {
     registration: ServiceWorkerRegistration;
-    addEventListener(name: "push", listener: (event: Event & { waitUntil(work:Promise<unknown>):void }) => void):void;
+    addEventListener(name: "push", listener: (event: Event & { data?: {text():string}; waitUntil(work:Promise<unknown>):void }) => void):void;
     clients: {
       matchAll(options: { type: "window"; includeUncontrolled: true }): Promise<AlertClient[]>;
       openWindow(url: string): Promise<unknown>;
     };
     addEventListener(name: "notificationclick", listener: (event: AlertClick) => void): void;
   };
-  async function pushAlert() {
+  const noticeId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  async function pushAlert(payload?: string) {
+    if (payload?.startsWith("{")) {
+      const { kind, reminder, startsAt } = JSON.parse(payload);
+      const start = Date.parse(startsAt);
+      if (noticeId.test(reminder) && Number.isFinite(start) &&
+          (kind === "scheduled-video" || kind === "scheduled-voice")) {
+        const remaining = start - Date.now();
+        const type = kind === "scheduled-video" ? "Video call" : "Voice call";
+        const time = new Date(start).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+        const title = remaining <= 0 ? type + " has started"
+          : remaining <= 61000 ? type + (remaining < 30000 ? " starts soon" : " starts in 1 minute")
+          : type + " reminder";
+        return worker.registration.showNotification(title, {
+          body: "LooPzyy · " + time + " · Tap to open the scheduled call",
+          icon: "/circle-192.png", tag: "meeting-" + reminder,
+          requireInteraction: true, data: {reminder},
+        });
+      }
+    }
     let kind = "notice";
     try {
       const sub = await worker.registration.pushManager.getSubscription();
@@ -181,13 +200,20 @@ if (typeof window === "undefined") {
     };
     await worker.registration.showNotification("LooPzyy",options);
   }
-  worker.addEventListener("push", (event) => event.waitUntil(pushAlert()));
+  worker.addEventListener("push", (event) => event.waitUntil(pushAlert(event.data?.text())));
   worker.addEventListener("notificationclick", (event) => {
     event.notification.close();
-    const { uid, room, inbox } = event.notification.data || {};
+    const { uid, room, inbox, reminder } = event.notification.data || {};
     event.waitUntil((async () => {
       const tabs = await worker.clients.matchAll({ type: "window", includeUncontrolled: true });
       const app = tabs.find(tab => new URL(tab.url).pathname === "/");
+      if (noticeId.test(reminder)) {
+        const target = "/?reminder=" + reminder;
+        if (!app) return worker.clients.openWindow(target);
+        await app.focus();
+        app.postMessage({type:"loopzyy-notice", reminder});
+        return;
+      }
       if (!app) return worker.clients.openWindow(inbox ? "/?inbox=1" : "/");
       await app.focus();
       if (event.notification.data?.call) return;

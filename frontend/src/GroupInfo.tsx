@@ -36,6 +36,7 @@ export type Preferences = {
   list?: string;
   quiet?: boolean;
   cleared?: number;
+  callsClearedAt?: number;
 };
 const themes = ["Sand", "Mint", "Sky", "Lavender"];
 async function crop(file: File) {
@@ -536,6 +537,7 @@ export function GroupInfo({
               void run(async () => {
                 const rows = await api<Message[]>(path);
                 change({
+                  callsClearedAt: Date.now(),
                   cleared: Math.max(
                     pref.cleared || 0,
                     ...rows.map((m) => m.id),
